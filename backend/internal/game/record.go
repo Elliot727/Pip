@@ -1,0 +1,132 @@
+package game
+
+import (
+	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/gamelog"
+)
+
+func (s *Session) initLog(openW, openB int8, first bg.Color) {
+	s.LogHeader = gamelog.Header{
+		Version:  gamelog.VersionV4,
+		Analysis: 1,
+		First:    gamelog.SideFromColor(first),
+		BotLevel: 2,
+		OpenW:    uint8(openW),
+		OpenB:    uint8(openB),
+	}
+	s.LogEvents = nil
+}
+
+func (s *Session) appendTurn(side bg.Color, d1, d2 int8, plays []bg.Play, before float64, decision bool, analysis *bg.MoveAnalysis) {
+	pr := bg.EstimateProbs(&s.Board)
+	eq := pr.Equity()
+	s.LogEvents = append(s.LogEvents, gamelog.Event{
+		Kind:              gamelog.KindTurn,
+		Side:              gamelog.SideFromColor(side),
+		D1:                uint8(d1),
+		D2:                uint8(d2),
+		Plays:             gamelog.PlaysFromBG(plays),
+		EquityMilli:       gamelog.EquityMilli(eq),
+		EquityBeforeMilli: gamelog.EquityMilli(before),
+		DeltaMilli:        gamelog.EquityMilli(eq - before),
+		Decision:          decision,
+		WinMilli:          gamelog.ProbMilli(pr.Win),
+		GammonMilli:       gamelog.ProbMilli(pr.Gammon),
+		BgMilli:           gamelog.ProbMilli(pr.Bg),
+		LoseGammonMilli:   gamelog.ProbMilli(pr.LoseGammon),
+		LoseBgMilli:       gamelog.ProbMilli(pr.LoseBg),
+	})
+	if analysis != nil {
+		e := &s.LogEvents[len(s.LogEvents)-1]
+		e.BestEquityMilli = gamelog.EquityMilli(analysis.BestEquity)
+		e.PlayedEquityMilli = gamelog.EquityMilli(analysis.PlayedEquity)
+		e.LossMilli = gamelog.LossMilli(analysis.EquityLoss)
+		e.LuckMilli = gamelog.EquityMilli(analysis.RollLuck)
+		e.WinMilli = gamelog.ProbMilli(analysis.PlayedProbs.Win)
+		e.GammonMilli = gamelog.ProbMilli(analysis.PlayedProbs.Gammon)
+		e.BgMilli = gamelog.ProbMilli(analysis.PlayedProbs.Bg)
+		e.LoseGammonMilli = gamelog.ProbMilli(analysis.PlayedProbs.LoseGammon)
+		e.LoseBgMilli = gamelog.ProbMilli(analysis.PlayedProbs.LoseBg)
+		for _, c := range analysis.Candidates {
+			e.Candidates = append(e.Candidates, gamelog.Candidate{
+				Plays:           gamelog.PlaysFromBG(c.Move.Plays),
+				EquityMilli:     gamelog.EquityMilli(c.Equity),
+				LossMilli:       gamelog.LossMilli(c.Loss),
+				WinMilli:        gamelog.ProbMilli(c.Probs.Win),
+				GammonMilli:     gamelog.ProbMilli(c.Probs.Gammon),
+				BgMilli:         gamelog.ProbMilli(c.Probs.Bg),
+				LoseGammonMilli: gamelog.ProbMilli(c.Probs.LoseGammon),
+				LoseBgMilli:     gamelog.ProbMilli(c.Probs.LoseBg),
+			})
+		}
+	}
+}
+
+func (s *Session) appendPass(side bg.Color, d1, d2 int8) {
+	s.LogEvents = append(s.LogEvents, gamelog.Event{
+		Kind: gamelog.KindPass,
+		Side: gamelog.SideFromColor(side),
+		D1:   uint8(d1),
+		D2:   uint8(d2),
+	})
+}
+
+func (s *Session) appendEnd() {
+	var w uint8
+	switch s.Winner {
+	case "white":
+		w = gamelog.SideWhite
+	case "black":
+		w = gamelog.SideBlack
+	}
+	eq := bg.Cubeless(&s.Board)
+	s.LogEvents = append(s.LogEvents, gamelog.Event{
+		Kind:        gamelog.KindEnd,
+		Winner:      w,
+		EquityMilli: gamelog.EquityMilli(eq),
+	})
+}
+
+func (s *Store) persist(sess *Session, status string) {
+	if s.db == nil {
+		return
+	}
+	winner := uint8(0)
+	if sess.Winner == "white" {
+		winner = gamelog.SideWhite
+	} else if sess.Winner == "black" {
+		winner = gamelog.SideBlack
+	}
+	eq := bg.Cubeless(&sess.Board)
+	_ = s.db.UpsertGame(
+		sess.ID,
+		sess.Created,
+		sess.BotName,
+		sess.LogHeader,
+		sess.LogEvents,
+		status,
+		winner,
+		eq,
+	)
+	// Starting a new game: drop other half-finished sessions from the history list
+	if status == "playing" {
+		_ = s.db.AbandonPlaying(sess.ID)
+	}
+}
+
+// ListHistory returns recent saved games.
+func (s *Store) ListHistory(limit int) ([]db.GameSummary, error) {
+	if s.db == nil {
+		return nil, nil
+	}
+	return s.db.ListGames(limit)
+}
+
+// GetHistory returns one game with decoded move log.
+func (s *Store) GetHistory(id string) (*db.GameDetail, error) {
+	if s.db == nil {
+		return nil, nil
+	}
+	return s.db.GetGame(id)
+}

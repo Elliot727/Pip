@@ -1,0 +1,287 @@
+// Dev: Vite proxies /api → :8080. Override with VITE_API_URL if needed.
+const BASE = import.meta.env.VITE_API_URL ?? '';
+
+export type Play = { from: number; to: number };
+export type Move = { plays: Play[] };
+
+export type GameState = {
+	id: string;
+	points: number[]; // index 1–24
+	barWhite: number;
+	barBlack: number;
+	offWhite: number;
+	offBlack: number;
+	turn: string;
+	dice: [number, number];
+	remaining: number[];
+	legalMoves: Move[];
+	botName: string;
+	message?: string;
+	gameOver: boolean;
+	winner?: string;
+	lastBotPlays?: Play[];
+	/** Dice the bot rolled on its last turn (independent of your dice) */
+	lastBotDice?: [number, number];
+	/** Every bot half-turn resolved by one request (more than one after forced passes). */
+	botTurns?: { dice: [number, number]; plays: Play[]; whitePassBefore?: [number, number] }[];
+	pipWhite: number;
+	pipBlack: number;
+	humanColor: string;
+	canMove?: boolean;
+	/** Cubeless money equity from your (white) view, about −3…+3 */
+	equity?: number;
+	/** P(you win) including gammons, 0–100 */
+	winPct?: number;
+	win?: number;
+	gammon?: number;
+	bg?: number;
+	loseGammon?: number;
+	loseBg?: number;
+	xgid?: string;
+	botLevel?: string;
+	/** Glicko-2 display rating (you) */
+	yourElo?: number;
+	yourRd?: number;
+	/** Current opponent bot rating */
+	botElo?: number;
+	botRd?: number;
+	deltaElo?: number;
+	/** After-move grade for your last checker decision */
+	lastGrade?: {
+		label: 'top' | 'good' | 'doubtful' | 'error' | 'blunder';
+		loss: number;
+		rank: number;
+		best?: Play[];
+		win?: number;
+		gammon?: number;
+		bg?: number;
+		loseGammon?: number;
+		loseBg?: number;
+		bestWin?: number;
+		bestGammon?: number;
+		bestBg?: number;
+	};
+};
+
+export type PlayerRating = {
+	id: string;
+	kind: string;
+	name: string;
+	botLevel?: number;
+	rating: number;
+	rd: number;
+	volatility: number;
+	games: number;
+	wins: number;
+	losses: number;
+	updatedAt: number;
+	elo: number;
+};
+
+export type PairStat = {
+	playerA: string;
+	playerB: string;
+	nameA: string;
+	nameB: string;
+	games: number;
+	aWins: number;
+	bWins: number;
+	aWinRate: number;
+	lastAt?: number;
+};
+
+export type RatingsResponse = {
+	players: PlayerRating[];
+	pairs: PairStat[];
+};
+
+/** Bot ladder ids (+ legacy aliases accepted by server). */
+export type Difficulty =
+	| 'random'
+	| 'basic'
+	| 'aggressive'
+	| 'ply1-narrow'
+	| 'ply1-full'
+	| 'ply1-plus'
+	| 'ply2-narrow'
+	| 'ply2-full'
+	| 'ply2-wide'
+	| 'rollout'
+	| 'ply3-narrow'
+	| 'ply3-full'
+	| 'ply4-narrow'
+	| 'ply3-rollout'
+	// legacy
+	| 'easy'
+	| 'medium'
+	| 'hard'
+	| 'expert';
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+	const res = await fetch(`${BASE}${path}`, {
+		...init,
+		headers: {
+			'Content-Type': 'application/json',
+			...(init?.headers ?? {})
+		}
+	});
+	const text = await res.text();
+	let data: unknown = null;
+	if (text) {
+		try {
+			data = JSON.parse(text);
+		} catch {
+			// Safari: non-JSON body (e.g. plain "404 page not found") throws
+			// "The string did not match the expected pattern." — surface status instead.
+			if (!res.ok) {
+				throw new Error(
+					`${res.status} ${res.statusText || 'error'} on ${path}` +
+						(text.trim() ? `: ${text.trim().slice(0, 120)}` : '') +
+						(res.status === 404
+							? ' — restart the Go backend (new routes like /ratings need a rebuild).'
+							: '')
+				);
+			}
+			throw new Error(`Invalid JSON from ${path}`);
+		}
+	}
+	if (!res.ok) {
+		const errMsg =
+			data && typeof data === 'object' && data !== null && 'error' in data
+				? String((data as { error: unknown }).error)
+				: res.statusText || `HTTP ${res.status}`;
+		throw new Error(errMsg);
+	}
+	return data as T;
+}
+
+export function startGame(difficulty: Difficulty = 'ply2-full') {
+	return req<GameState>('/api/v1/game/start', {
+		method: 'POST',
+		body: JSON.stringify({ difficulty })
+	});
+}
+
+export function loadXGID(xgid: string, difficulty: Difficulty = 'ply2-full') {
+	return req<GameState>('/api/v1/game/xgid', {
+		method: 'POST',
+		body: JSON.stringify({ xgid, difficulty })
+	});
+}
+
+export function getGame(id: string) {
+	return req<GameState>(`/api/v1/game/${id}`);
+}
+
+export function submitMove(id: string, plays: Play[]) {
+	return req<GameState>(`/api/v1/game/${id}/move`, {
+		method: 'POST',
+		body: JSON.stringify({ plays })
+	});
+}
+
+export function fetchRatings() {
+	return req<RatingsResponse>('/api/v1/ratings');
+}
+
+export type HistorySummary = {
+	id: string;
+	createdAt: number;
+	endedAt?: number;
+	status: string;
+	botName: string;
+	botLevel: number;
+	first: string;
+	winner?: string;
+	plyCount: number;
+	equity: number;
+	openW: number;
+	openB: number;
+};
+
+export type HistoryEvent = {
+	kind: number;
+	side?: number;
+	d1?: number;
+	d2?: number;
+	plays?: Play[];
+	equityMilli?: number;
+	equityBeforeMilli?: number;
+	deltaMilli?: number;
+	decision?: boolean;
+	bestEquityMilli?: number;
+	playedEquityMilli?: number;
+	lossMilli?: number;
+	luckMilli?: number;
+	candidates?: {
+		plays: Play[];
+		equityMilli: number;
+		lossMilli: number;
+		winMilli?: number;
+		gammonMilli?: number;
+		bgMilli?: number;
+		loseGammonMilli?: number;
+		loseBgMilli?: number;
+	}[];
+	winMilli?: number;
+	gammonMilli?: number;
+	bgMilli?: number;
+	loseGammonMilli?: number;
+	loseBgMilli?: number;
+	winner?: number;
+};
+
+export type HistoryDetail = HistorySummary & {
+	log: {
+		header: {
+			version: number;
+			first: number;
+			botLevel: number;
+			openW: number;
+			openB: number;
+			analysis?: number;
+		};
+		events: HistoryEvent[];
+	};
+};
+
+export function listHistory(limit?: number) {
+	return req<{ games: HistorySummary[] }>(`/api/v1/history${limit ? `?limit=${limit}` : ''}`);
+}
+
+export function getHistory(id: string) {
+	return req<HistoryDetail>(`/api/v1/history/${id}`);
+}
+
+export function getOpeningMoves(d1: number, d2: number) {
+	return req<{ legalMoves: Move[] }>(`/api/v1/trainer/opening?d1=${d1}&d2=${d2}`);
+}
+
+export function fetchLegalMoves(board: {
+	points: number[];
+	barWhite: number;
+	barBlack: number;
+	offWhite: number;
+	offBlack: number;
+	dice: [number, number];
+	turn?: string;
+}) {
+	return req<{ legalMoves: Move[] }>('/api/v1/moves', {
+		method: 'POST',
+		body: JSON.stringify({
+			points: board.points,
+			barWhite: board.barWhite,
+			barBlack: board.barBlack,
+			offWhite: board.offWhite,
+			offBlack: board.offBlack,
+			turn: board.turn ?? 'white',
+			dice: board.dice
+		})
+	});
+}
+
+export type SpectatorFrame = { points: number[]; barWhite: number; barBlack: number; offWhite: number; offBlack: number; side: 'white' | 'black'; dice: [number, number]; plays: Play[]; pipWhite: number; pipBlack: number };
+export type SpectatorMatch = { whiteName: string; blackName: string; winner: 'white' | 'black'; frames: SpectatorFrame[] };
+export function startSpectatorMatch(whiteDifficulty: Difficulty, blackDifficulty: Difficulty) {
+	return req<SpectatorMatch>('/api/v1/spectate', { method: 'POST', body: JSON.stringify({ whiteDifficulty, blackDifficulty }) });
+}

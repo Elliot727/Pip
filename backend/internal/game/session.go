@@ -1,0 +1,593 @@
+package game
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/gamelog"
+	"github.com/Elliot727/pip-backend/internal/rating"
+)
+
+type Session struct {
+	ID       string    `json:"id"`
+	Board    bg.Board  `json:"-"`
+	Created  time.Time `json:"created"`
+	BotName  string    `json:"botName"`
+	Message  string    `json:"message,omitempty"`
+	GameOver bool      `json:"gameOver"`
+	Winner   string    `json:"winner,omitempty"` // white|black|none
+	LastBot  []bg.Play `json:"lastBotPlays,omitempty"`
+	// LastBotDice is the roll the bot actually played (or passed on) this half-turn.
+	// Separate from Board.Dice, which is always the side currently to move.
+	LastBotDice [2]int8 `json:"-"`
+	// BotTurns contains every Black half-turn resolved by the latest request.
+	// Usually this has one item; forced White passes can produce several.
+	BotTurns         []BotTurn `json:"-"`
+	pendingWhitePass *[2]int8  `json:"-"`
+	HumanTurn        bool      `json:"humanTurn"` // white is human
+
+	// Persistent move log (custom binary via gamelog).
+	LogHeader gamelog.Header  `json:"-"`
+	LogEvents []gamelog.Event `json:"-"`
+	// Dice on the board at the start of the current side's turn (for logging).
+	TurnDice [2]int8 `json:"-"`
+
+	Diff bg.Difficulty `json:"-"`
+	bot  bg.Bot        `json:"-"`
+
+	// LastGrade is the most recent human decision (checker play with a choice).
+	LastGrade *MoveGrade `json:"-"`
+}
+
+// MoveGrade is the live after-move evaluation shown to the human.
+type MoveGrade struct {
+	Label      string    `json:"label"`
+	Loss       float64   `json:"loss"`
+	Rank       int       `json:"rank"`
+	Best       []bg.Play `json:"best,omitempty"`
+	Win        float64   `json:"win"`
+	Gammon     float64   `json:"gammon"`
+	Bg         float64   `json:"bg"`
+	LoseGammon float64   `json:"loseGammon"`
+	LoseBg     float64   `json:"loseBg"`
+	BestWin    float64   `json:"bestWin,omitempty"`
+	BestGammon float64   `json:"bestGammon,omitempty"`
+	BestBg     float64   `json:"bestBg,omitempty"`
+}
+
+type BotTurn struct {
+	Dice            [2]int8   `json:"dice"`
+	Plays           []bg.Play `json:"plays"`
+	WhitePassBefore *[2]int8  `json:"whitePassBefore,omitempty"`
+}
+
+// Public state for JSON.
+type State struct {
+	ID       string   `json:"id"`
+	Points   [25]int8 `json:"points"` // 1-24 used
+	BarWhite int8     `json:"barWhite"`
+	BarBlack int8     `json:"barBlack"`
+	OffWhite int8     `json:"offWhite"`
+	OffBlack int8     `json:"offBlack"`
+	Turn     string   `json:"turn"`
+	// Dice is the roll for the side currently to move (usually you, white).
+	Dice       [2]int8   `json:"dice"`
+	Remaining  []int8    `json:"remaining"`
+	LegalMoves []bg.Move `json:"legalMoves"`
+	BotName    string    `json:"botName"`
+	BotLevel   string    `json:"botLevel"`
+	Message    string    `json:"message,omitempty"`
+	GameOver   bool      `json:"gameOver"`
+	Winner     string    `json:"winner,omitempty"`
+	LastBot    []bg.Play `json:"lastBotPlays,omitempty"`
+	// LastBotDice is what the bot rolled for its last turn (not the same as dice).
+	LastBotDice [2]int8   `json:"lastBotDice"`
+	BotTurns    []BotTurn `json:"botTurns,omitempty"`
+	PipWhite    int       `json:"pipWhite"`
+	PipBlack    int       `json:"pipBlack"`
+	HumanColor  string    `json:"humanColor"`
+	CanMove     bool      `json:"canMove"`
+	// Equity is cubeless money from White's view, about −3…+3.
+	Equity float64 `json:"equity"`
+	// WinPct is P(White wins) including gammons, 0–100.
+	WinPct     float64 `json:"winPct"`
+	Win        float64 `json:"win"`
+	Gammon     float64 `json:"gammon"`
+	Bg         float64 `json:"bg"`
+	LoseGammon float64 `json:"loseGammon"`
+	LoseBg     float64 `json:"loseBg"`
+	XGID       string  `json:"xgid"`
+	// Glicko-2 ratings (you + current bot), if DB available.
+	YourElo int     `json:"yourElo,omitempty"`
+	YourRD  float64 `json:"yourRd,omitempty"`
+	BotElo  int     `json:"botElo,omitempty"`
+	BotRD   float64 `json:"botRd,omitempty"`
+	// DeltaElo is rating change from the game just finished (0 if still playing).
+	DeltaElo *int `json:"deltaElo,omitempty"`
+	// LastGrade is the human's most recent checker decision, if any.
+	LastGrade *MoveGrade `json:"lastGrade,omitempty"`
+}
+
+type Store struct {
+	mu   sync.Mutex
+	byID map[string]*Session
+	db   *db.DB
+}
+
+func NewStore(database *db.DB) *Store {
+	return &Store{byID: make(map[string]*Session), db: database}
+}
+
+func newID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+// cannotMove is true when the side to move has dice but no legal plays (must pass).
+func cannotMove(b *bg.Board) bool {
+	if b.Turn == bg.None || len(b.Remaining) == 0 {
+		return true
+	}
+	moves := b.LegalMoves()
+	if len(moves) == 0 {
+		return true
+	}
+	// Sole “empty” move = pass
+	if len(moves) == 1 && len(moves[0].Plays) == 0 {
+		return true
+	}
+	return false
+}
+
+func hasRealMoves(b *bg.Board) bool {
+	return !cannotMove(b)
+}
+
+// Start creates a new game. Human is White. Opening: both roll; higher starts with those dice.
+func (s *Store) Start(diff bg.Difficulty) (*Session, error) {
+	if !diff.Valid() {
+		diff = bg.DiffPly2Full
+	}
+	bot := bg.Bot{Diff: diff}
+	board := bg.NewStartingBoard()
+	var dW, dB int8
+	for {
+		dW, dB = rollDie(), rollDie()
+		if dW != dB {
+			break
+		}
+	}
+	msg := ""
+	var first bg.Color
+	// Opening: each side rolls one die; winner plays both as their first turn
+	// (standard backgammon — not the same as sharing rolls every turn).
+	if dW > dB {
+		first = bg.White
+		board.Turn = bg.White
+		board.SetDice(dW, dB)
+		// Standard BG: each rolls one die; winner uses both for the first turn only.
+		// After that every turn is a fresh independent 2-die roll (no shared die).
+		msg = fmt.Sprintf(
+			"Opening (one die each): you %d · bot %d — you start with %d–%d. Later turns: full independent rolls. [%s]",
+			dW, dB, dW, dB, bot.Name(),
+		)
+	} else {
+		first = bg.Black
+		board.Turn = bg.Black
+		board.SetDice(dB, dW)
+		msg = fmt.Sprintf(
+			"Opening (one die each): you %d · bot %d — bot starts with %d–%d. Later turns: full independent rolls. [%s]",
+			dW, dB, dB, dW, bot.Name(),
+		)
+	}
+
+	sess := &Session{
+		ID:        newID(),
+		Board:     board,
+		Created:   time.Now(),
+		BotName:   bot.Name(),
+		Message:   msg,
+		HumanTurn: board.Turn == bg.White,
+		TurnDice:  board.Dice,
+		Diff:      diff,
+		bot:       bot,
+	}
+	sess.initLog(dW, dB, first)
+	sess.LogHeader.BotLevel = uint8(diff)
+	if board.Turn == bg.Black {
+		sess.LastBotDice = board.Dice
+	}
+
+	s.mu.Lock()
+	s.byID[sess.ID] = sess
+	// Opening may force passes (rare) or bot first move
+	s.resolveTurnsLocked(sess)
+	s.persist(sess, "playing")
+	if sess.GameOver {
+		sess.appendEnd()
+		s.persist(sess, "finished")
+		s.recordHumanResult(sess)
+	}
+	s.mu.Unlock()
+
+	return sess, nil
+}
+
+// LoadXGID starts (or resets) a session from an XGID position, human to play if on roll.
+func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
+	if !diff.Valid() {
+		diff = bg.DiffPly2Full
+	}
+	board, err := bg.ParseXGID(xgid)
+	if err != nil {
+		return nil, err
+	}
+	// If no dice in XGID, roll for the side to move
+	if board.Dice[0] < 1 || board.Dice[1] < 1 {
+		d1, d2 := rollDice()
+		board.SetDice(d1, d2)
+	}
+	bot := bg.Bot{Diff: diff}
+	// Opening dice unknown — store turn die as open
+	openW, openB := board.Dice[0], board.Dice[1]
+	if board.Turn == bg.Black {
+		openW, openB = openB, openW
+	}
+	sess := &Session{
+		ID:        newID(),
+		Board:     board,
+		Created:   time.Now(),
+		BotName:   bot.Name(),
+		Message:   fmt.Sprintf("Loaded XGID. [%s] You are White.", bot.Name()),
+		HumanTurn: board.Turn == bg.White,
+		TurnDice:  board.Dice,
+		Diff:      diff,
+		bot:       bot,
+	}
+	sess.initLog(openW, openB, board.Turn)
+	sess.LogHeader.BotLevel = uint8(diff)
+	if board.Turn == bg.Black {
+		sess.LastBotDice = board.Dice
+	}
+
+	s.mu.Lock()
+	s.byID[sess.ID] = sess
+	// If bot to move, play through until human
+	if board.Turn == bg.Black {
+		s.resolveTurnsLocked(sess)
+	}
+	s.persist(sess, "playing")
+	if sess.GameOver {
+		if len(sess.LogEvents) == 0 || sess.LogEvents[len(sess.LogEvents)-1].Kind != gamelog.KindEnd {
+			sess.appendEnd()
+		}
+		s.persist(sess, "finished")
+		s.recordHumanResult(sess)
+	}
+	s.mu.Unlock()
+	return sess, nil
+}
+
+func (s *Store) Get(id string) (*Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.byID[id]
+	if !ok {
+		return nil, fmt.Errorf("game not found")
+	}
+	return sess, nil
+}
+
+func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.byID[id]
+	if !ok {
+		return nil, fmt.Errorf("game not found")
+	}
+	if sess.GameOver {
+		return nil, fmt.Errorf("game is over")
+	}
+	if sess.Board.Turn != bg.White {
+		return nil, fmt.Errorf("not your turn")
+	}
+	sess.BotTurns = nil
+	sess.pendingWhitePass = nil
+
+	// Pass: empty plays when no legal move
+	turnDice := sess.TurnDice
+	if len(m.Plays) == 0 {
+		if hasRealMoves(&sess.Board) {
+			return nil, fmt.Errorf("you have legal moves — play one")
+		}
+		sess.Board.Remaining = nil
+		sess.Message = "You cannot move — pass."
+		sess.appendPass(bg.White, turnDice[0], turnDice[1])
+	} else {
+		before := bg.Cubeless(&sess.Board)
+		decision := len(sess.Board.LegalMoves()) > 1
+		analysis, err := bg.AnalyzeMove(sess.Board, m, 5)
+		if err != nil {
+			return nil, err
+		}
+		if err := sess.Board.ApplyMove(m); err != nil {
+			return nil, err
+		}
+		sess.Message = "You moved."
+		sess.appendTurn(bg.White, turnDice[0], turnDice[1], m.Plays, before, decision, &analysis)
+		if decision {
+			g := &MoveGrade{
+				Label:      bg.GradeLabel(analysis.EquityLoss),
+				Loss:       analysis.EquityLoss,
+				Rank:       analysis.Rank,
+				Win:        analysis.PlayedProbs.Win,
+				Gammon:     analysis.PlayedProbs.Gammon,
+				Bg:         analysis.PlayedProbs.Bg,
+				LoseGammon: analysis.PlayedProbs.LoseGammon,
+				LoseBg:     analysis.PlayedProbs.LoseBg,
+				BestWin:    analysis.BestProbs.Win,
+				BestGammon: analysis.BestProbs.Gammon,
+				BestBg:     analysis.BestProbs.Bg,
+			}
+			if analysis.Rank > 1 && len(analysis.Candidates) > 0 {
+				g.Best = append([]bg.Play(nil), analysis.Candidates[0].Move.Plays...)
+			}
+			sess.LastGrade = g
+		}
+	}
+
+	sess.LastBot = nil
+	if w := sess.Board.Winner(); w != bg.None {
+		sess.GameOver = true
+		sess.Winner = w.String()
+		sess.Message = "You win!"
+		sess.appendEnd()
+		s.persist(sess, "finished")
+		s.recordHumanResult(sess)
+		return sess, nil
+	}
+
+	// Hand off to bot with a fresh independent roll (not your dice)
+	sess.Board.Turn = bg.Black
+	d1, d2 := rollDice()
+	sess.LastBotDice = [2]int8{d1, d2}
+	sess.TurnDice = [2]int8{d1, d2}
+	sess.Board.SetDice(d1, d2)
+	sess.Message += fmt.Sprintf(" Bot rolls %d–%d.", d1, d2)
+	s.resolveTurnsLocked(sess)
+	if sess.GameOver {
+		// end event may already be appended in applyBotTurn path
+		if len(sess.LogEvents) == 0 || sess.LogEvents[len(sess.LogEvents)-1].Kind != gamelog.KindEnd {
+			sess.appendEnd()
+		}
+		s.persist(sess, "finished")
+		s.recordHumanResult(sess)
+	} else {
+		s.persist(sess, "playing")
+	}
+	return sess, nil
+}
+
+// recordHumanResult updates Glicko-2 for human (White) vs the bot (Black).
+func (s *Store) recordHumanResult(sess *Session) {
+	if s.db == nil || sess.Winner == "" || sess.Winner == "none" {
+		return
+	}
+	botID := rating.BotID(sess.Diff)
+	// Snapshot human rating before for delta display
+	before, _ := s.db.GetRating(rating.HumanID)
+	if err := rating.ApplyMatch(s.db, rating.HumanID, botID, sess.Winner, "human", true); err != nil {
+		return
+	}
+	after, err := s.db.GetRating(rating.HumanID)
+	if err == nil && before != nil {
+		d := after.Elo - before.Elo
+		sess.Message += fmt.Sprintf("  Rating %d → %d (%+d).", before.Elo, after.Elo, d)
+	}
+}
+
+// resolveTurnsLocked runs from the current side-to-move with dice already set.
+// If they cannot move, pass and roll for the opponent; if bot can move, bot plays.
+// Stops when it is White's turn and White has a legal move (or game over).
+// Call with mu held.
+func (s *Store) resolveTurnsLocked(sess *Session) {
+	// Cap passes so a pathological state cannot spin forever
+	for i := 0; i < 64 && !sess.GameOver; i++ {
+		turn := sess.Board.Turn
+
+		if turn == bg.Black {
+			// Remember the dice currently on the board as the bot's roll
+			sess.LastBotDice = sess.Board.Dice
+			sess.TurnDice = sess.Board.Dice
+			if cannotMove(&sess.Board) {
+				sess.LastBot = nil
+				sess.appendBotResolution(sess.TurnDice, []bg.Play{})
+				sess.Board.Remaining = nil
+				sess.Message += " Bot cannot move — pass."
+				sess.appendPass(bg.Black, sess.TurnDice[0], sess.TurnDice[1])
+				// switch to white — new independent roll
+				d1, d2 := rollDice()
+				sess.Board.Turn = bg.White
+				sess.Board.SetDice(d1, d2)
+				sess.TurnDice = [2]int8{d1, d2}
+				sess.Message += fmt.Sprintf(" You roll %d–%d.", d1, d2)
+				continue
+			}
+			// Bot plays with LastBotDice already set
+			s.applyBotTurn(sess)
+			if sess.GameOver {
+				sess.appendEnd()
+				return
+			}
+			// After bot move, white gets a new independent roll
+			d1, d2 := rollDice()
+			sess.Board.Turn = bg.White
+			sess.Board.SetDice(d1, d2)
+			sess.TurnDice = [2]int8{d1, d2}
+			sess.Message += fmt.Sprintf(" You roll %d–%d.", d1, d2)
+			continue
+		}
+
+		// White's turn
+		sess.TurnDice = sess.Board.Dice
+		if cannotMove(&sess.Board) {
+			sess.Board.Remaining = nil
+			sess.Message += " You cannot move — pass."
+			sess.appendPass(bg.White, sess.TurnDice[0], sess.TurnDice[1])
+			passDice := sess.TurnDice
+			sess.pendingWhitePass = &passDice
+			d1, d2 := rollDice()
+			sess.LastBotDice = [2]int8{d1, d2}
+			sess.TurnDice = [2]int8{d1, d2}
+			sess.Board.Turn = bg.Black
+			sess.Board.SetDice(d1, d2)
+			sess.Message += fmt.Sprintf(" Bot rolls %d–%d.", d1, d2)
+			continue
+		}
+
+		// White can move — wait for human
+		sess.HumanTurn = true
+		return
+	}
+	// Safety: give human the turn even if loop cap hit
+	if !sess.GameOver {
+		sess.Board.Turn = bg.White
+		if len(sess.Board.Remaining) == 0 {
+			d1, d2 := rollDice()
+			sess.Board.SetDice(d1, d2)
+			sess.TurnDice = [2]int8{d1, d2}
+		}
+		sess.HumanTurn = true
+	}
+}
+
+func (s *Store) applyBotTurn(sess *Session) {
+	dice := sess.TurnDice
+	if cannotMove(&sess.Board) {
+		sess.LastBot = nil
+		sess.appendBotResolution(dice, []bg.Play{})
+		sess.Board.Remaining = nil
+		sess.appendPass(bg.Black, dice[0], dice[1])
+		return
+	}
+	before := bg.Cubeless(&sess.Board)
+	decision := len(sess.Board.LegalMoves()) > 1
+	m := sess.bot.Choose(sess.Board)
+	// Bot might return empty if Choose is confused — treat as pass
+	if len(m.Plays) == 0 {
+		sess.LastBot = nil
+		sess.appendBotResolution(dice, []bg.Play{})
+		sess.Board.Remaining = nil
+		sess.Message += " Bot passes."
+		sess.appendPass(bg.Black, dice[0], dice[1])
+		return
+	}
+	sess.LastBot = append([]bg.Play(nil), m.Plays...)
+	sess.appendBotResolution(dice, m.Plays)
+	sess.Board.ApplyMoveForced(m)
+	sess.Message += " Bot moved."
+	sess.appendTurn(bg.Black, dice[0], dice[1], m.Plays, before, decision, nil)
+	if w := sess.Board.Winner(); w != bg.None {
+		sess.GameOver = true
+		sess.Winner = w.String()
+		if w == bg.Black {
+			sess.Message = "Bot wins."
+		} else {
+			sess.Message = "You win!"
+		}
+	}
+}
+
+func (sess *Session) appendBotResolution(dice [2]int8, plays []bg.Play) {
+	turn := BotTurn{
+		Dice:            dice,
+		Plays:           append([]bg.Play(nil), plays...),
+		WhitePassBefore: sess.pendingWhitePass,
+	}
+	sess.pendingWhitePass = nil
+	sess.BotTurns = append(sess.BotTurns, turn)
+}
+
+func (s *Store) Public(sess *Session) State {
+	b := sess.Board
+	legal := []bg.Move{}
+	can := false
+	if !sess.GameOver && b.Turn == bg.White {
+		legal = b.LegalMoves()
+		can = hasRealMoves(&b)
+		// Always expose a pass option when stuck
+		if !can && len(legal) == 0 {
+			legal = []bg.Move{{Plays: []bg.Play{}}}
+		}
+	}
+	rem := append([]int8(nil), b.Remaining...)
+	pr := bg.EstimateProbs(&b)
+	eq := pr.Equity()
+	winPct := pr.Win * 100
+	st := State{
+		ID:          sess.ID,
+		Points:      b.Points,
+		BarWhite:    b.BarWhite,
+		BarBlack:    b.BarBlack,
+		OffWhite:    b.OffWhite,
+		OffBlack:    b.OffBlack,
+		Turn:        b.Turn.String(),
+		Dice:        b.Dice,
+		Remaining:   rem,
+		LegalMoves:  legal,
+		BotName:     sess.BotName,
+		BotLevel:    sess.Diff.String(),
+		Message:     sess.Message,
+		GameOver:    sess.GameOver,
+		Winner:      sess.Winner,
+		LastBot:     sess.LastBot,
+		LastBotDice: sess.LastBotDice,
+		BotTurns:    append([]BotTurn(nil), sess.BotTurns...),
+		PipWhite:    b.PipCount(bg.White),
+		PipBlack:    b.PipCount(bg.Black),
+		HumanColor:  "white",
+		CanMove:     can,
+		Equity:      eq,
+		WinPct:      winPct,
+		Win:         pr.Win,
+		Gammon:      pr.Gammon,
+		Bg:          pr.Bg,
+		LoseGammon:  pr.LoseGammon,
+		LoseBg:      pr.LoseBg,
+		XGID:        bg.EncodeXGID(&b),
+		LastGrade:   sess.LastGrade,
+	}
+	if s.db != nil {
+		if you, err := s.db.GetRating(rating.HumanID); err == nil {
+			st.YourElo = you.Elo
+			st.YourRD = you.RD
+		}
+		if bot, err := s.db.GetRating(rating.BotID(sess.Diff)); err == nil {
+			st.BotElo = bot.Elo
+			st.BotRD = bot.RD
+		}
+	}
+	return st
+}
+
+// Ratings returns full ladder ratings + pair stats.
+func (s *Store) Ratings() (*db.RatingSummary, error) {
+	if s.db == nil {
+		return &db.RatingSummary{}, nil
+	}
+	players, err := s.db.ListRatings()
+	if err != nil {
+		return nil, err
+	}
+	pairs, err := s.db.ListPairStats(false)
+	if err != nil {
+		return nil, err
+	}
+	return &db.RatingSummary{Players: players, Pairs: pairs}, nil
+}

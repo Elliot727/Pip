@@ -1,0 +1,277 @@
+import type { GameState, Move, Play } from './api';
+
+/** Local board for painting partial turns. */
+export type LocalBoard = {
+	points: number[]; // length 25, index 1–24
+	barWhite: number;
+	barBlack: number;
+	offWhite: number;
+	offBlack: number;
+};
+
+export type Side = 'white' | 'black';
+
+export type FlySpec = {
+	id: number;
+	play: Play;
+	color: 'w' | 'b';
+	/**
+	 * Undo flight: play is reversed (dest→origin).
+	 * Point 0 means OFF when leaving and BAR when arriving (swapped vs normal).
+	 */
+	reverse?: boolean;
+	/** Capture animation: point 0 is the bar destination, not the off tray. */
+	toBar?: boolean;
+};
+
+export function fromGame(g: GameState): LocalBoard {
+	return {
+		points: [...g.points],
+		barWhite: g.barWhite,
+		barBlack: g.barBlack,
+		offWhite: g.offWhite,
+		offBlack: g.offBlack
+	};
+}
+
+export function cloneBoard(b: LocalBoard): LocalBoard {
+	return {
+		points: [...b.points],
+		barWhite: b.barWhite,
+		barBlack: b.barBlack,
+		offWhite: b.offWhite,
+		offBlack: b.offBlack
+	};
+}
+
+/** Standard opening position. */
+export function startingBoard(): LocalBoard {
+	const points = Array(25).fill(0);
+	points[24] = 2;
+	points[13] = 5;
+	points[8] = 3;
+	points[6] = 5;
+	points[1] = -2;
+	points[12] = -5;
+	points[17] = -3;
+	points[19] = -5;
+	return { points, barWhite: 0, barBlack: 0, offWhite: 0, offBlack: 0 };
+}
+
+export function applyPlay(b: LocalBoard, play: Play, side: Side): LocalBoard {
+	const points = [...b.points];
+	let barWhite = b.barWhite;
+	let barBlack = b.barBlack;
+	let offWhite = b.offWhite;
+	let offBlack = b.offBlack;
+
+	if (side === 'white') {
+		if (play.from === 0) barWhite -= 1;
+		else points[play.from] -= 1;
+
+		if (play.to === 0) {
+			offWhite += 1;
+		} else {
+			if (points[play.to] === -1) {
+				points[play.to] = 0;
+				barBlack += 1;
+			}
+			points[play.to] += 1;
+		}
+	} else {
+		if (play.from === 0) barBlack -= 1;
+		else points[play.from] += 1; // remove black checker
+
+		if (play.to === 0) {
+			offBlack += 1;
+		} else {
+			if (points[play.to] === 1) {
+				points[play.to] = 0;
+				barWhite += 1;
+			}
+			points[play.to] -= 1;
+		}
+	}
+
+	return { points, barWhite, barBlack, offWhite, offBlack };
+}
+
+export function applyPlays(base: LocalBoard, plays: Play[], side: Side = 'white'): LocalBoard {
+	return plays.reduce((acc, p) => applyPlay(acc, p, side), base);
+}
+
+export function pipCount(b: LocalBoard, side: Side): number {
+	let pips = 0;
+	if (side === 'white') {
+		pips += b.barWhite * 25;
+		for (let p = 1; p <= 24; p++) {
+			if (b.points[p] > 0) pips += b.points[p] * p;
+		}
+	} else {
+		pips += b.barBlack * 25;
+		for (let p = 1; p <= 24; p++) {
+			if (b.points[p] < 0) pips += -b.points[p] * (25 - p);
+		}
+	}
+	return pips;
+}
+
+/**
+ * eXtreme Gammon position id. Same layout as backend EncodeXGID.
+ * Pass dice only when that side still has them to play; otherwise the id uses 00.
+ */
+export function encodeXGID(board: LocalBoard, turn: Side, dice?: [number, number] | null): string {
+	const pos = Array<string>(26).fill('-');
+	for (let p = 1; p <= 24; p++) {
+		const v = board.points[p] ?? 0;
+		if (v > 0) pos[p - 1] = String.fromCharCode(97 + v - 1);
+		else if (v < 0) pos[p - 1] = String.fromCharCode(65 + -v - 1);
+	}
+	if (board.barBlack > 0) pos[24] = String.fromCharCode(65 + board.barBlack - 1);
+	if (board.barWhite > 0) pos[25] = String.fromCharCode(97 + board.barWhite - 1);
+
+	const turnField = turn === 'black' ? -1 : 1;
+	const d1 = dice?.[0] ?? 0;
+	const d2 = dice?.[1] ?? 0;
+	const diceField = d1 >= 1 && d2 >= 1 ? `${d1}${d2}` : '00';
+	return `XGID=${pos.join('')}:0:0:${turnField}:${diceField}:0:0:0:0:10`;
+}
+
+/**
+ * Rough equity from White's view (-1…+1), aligned with the Go heuristic.
+ * Used for live updates mid-turn; server equity is authoritative after commits.
+ */
+export function equityEstimate(b: LocalBoard): number {
+	if (b.offWhite >= 15) return 1;
+	if (b.offBlack >= 15) return -1;
+	let score = 0;
+	const wp = pipCount(b, 'white');
+	const bp = pipCount(b, 'black');
+	score += (bp - wp) * 0.15;
+	score += (b.offWhite - b.offBlack) * 4;
+	score -= b.barWhite * 8;
+	score += b.barBlack * 8;
+	// clamp via tanh like the server
+	return Math.tanh(score / 40);
+}
+
+export function formatEquity(eq: number): string {
+	const sign = eq > 0.005 ? '+' : eq < -0.005 ? '' : '';
+	return `${sign}${eq.toFixed(2)}`;
+}
+
+export function winPctFromEquity(eq: number): number {
+	return (eq + 1) * 50;
+}
+
+export function formatWGB(win?: number, gammon?: number, bg?: number): string {
+	if (win == null) return '';
+	const pct = (x: number | undefined) => `${Math.round((x ?? 0) * 100)}%`;
+	return `W ${pct(win)} · G ${pct(gammon)} · BG ${pct(bg)}`;
+}
+
+export function milliToPct(milli?: number): number | undefined {
+	if (milli == null) return undefined;
+	return milli / 1000;
+}
+
+export function matchingMoves(legal: Move[] | undefined, partial: Play[]): Move[] {
+	if (!legal) return [];
+	return legal.filter((m) => {
+		if (partial.length > m.plays.length) return false;
+		for (let i = 0; i < partial.length; i++) {
+			if (partial[i].from !== m.plays[i].from || partial[i].to !== m.plays[i].to) return false;
+		}
+		return true;
+	});
+}
+
+export function legalFroms(legal: Move[] | undefined, partial: Play[]): number[] {
+	const set = new Set<number>();
+	for (const m of matchingMoves(legal, partial)) {
+		const next = m.plays[partial.length];
+		if (next) set.add(next.from);
+	}
+	return [...set];
+}
+
+/**
+ * Destinations from `from` (1–24, or 0 = bar): include single-die hops AND
+ * further landings if the same checker can use both dice (e.g. 4+5 → highlight 4-away and 9-away).
+ * Values: 1–24 or 0 (bear off).
+ */
+export function legalTos(legal: Move[] | undefined, partial: Play[], from: number): number[] {
+	const set = new Set<number>();
+	for (const m of matchingMoves(legal, partial)) {
+		const rest = m.plays.slice(partial.length);
+		if (!rest.length) continue;
+
+		// Immediate next hop only if it leaves `from`
+		const next = rest[0];
+		if (next.from !== from) continue;
+		set.add(next.to);
+
+		// Same-checker chain:  from → a → b  (e.g. bar→enter→continue, or 4 then 5)
+		let pos = next.to;
+		for (let i = 1; i < rest.length; i++) {
+			const p = rest[i];
+			if (p.from !== pos) break;
+			set.add(p.to);
+			pos = p.to;
+			if (pos === 0) break;
+		}
+	}
+	return [...set];
+}
+
+/**
+ * Plays to append after `partial` to go from `from` to `to` (may be multiple hops
+ * when both dice are used with the same checker).
+ */
+export function playsToDestination(
+	legal: Move[] | undefined,
+	partial: Play[],
+	from: number,
+	to: number
+): Play[] | null {
+	const matches = matchingMoves(legal, partial);
+
+	// Prefer a single next hop when possible
+	for (const m of matches) {
+		const next = m.plays[partial.length];
+		if (next && next.from === from && next.to === to) {
+			return [next];
+		}
+	}
+
+	// Multi-hop chain with the same checker
+	for (const m of matches) {
+		const rest = m.plays.slice(partial.length);
+		if (!rest.length || rest[0].from !== from) continue;
+		const chain: Play[] = [];
+		let pos = from;
+		for (const p of rest) {
+			if (p.from !== pos) break;
+			chain.push(p);
+			pos = p.to;
+			if (p.to === to) return chain;
+			if (pos === 0) break;
+		}
+	}
+	return null;
+}
+
+export function isTurnComplete(legal: Move[] | undefined, partial: Play[]): Move | null {
+	const matches = matchingMoves(legal, partial);
+	const done = matches.filter((m) => m.plays.length === partial.length);
+	if (done.length === 0) return null;
+	if (matches.every((m) => m.plays.length === partial.length)) return done[0];
+	if (done.length === 1 && matches.length === 1) return done[0];
+	return null;
+}
+
+export function formatPlay(p: Play): string {
+	const f = p.from === 0 ? 'bar' : String(p.from);
+	const t = p.to === 0 ? 'off' : String(p.to);
+	return `${f}→${t}`;
+}

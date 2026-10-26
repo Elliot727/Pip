@@ -1,0 +1,274 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/game"
+)
+
+type Server struct {
+	Store *game.Store
+}
+
+func New(store *game.Store) *Server {
+	return &Server{Store: store}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", s.health)
+	mux.HandleFunc("POST /api/v1/game/start", s.start)
+	mux.HandleFunc("GET /api/v1/game/{id}", s.get)
+	mux.HandleFunc("POST /api/v1/game/{id}/move", s.move)
+	mux.HandleFunc("POST /api/v1/game/xgid", s.loadXGID)
+	mux.HandleFunc("POST /api/v1/xgid/encode", s.encodeXGID)
+	mux.HandleFunc("GET /api/v1/history", s.historyList)
+	mux.HandleFunc("GET /api/v1/history/{id}", s.historyGet)
+	mux.HandleFunc("GET /api/v1/ratings", s.ratings)
+	mux.HandleFunc("GET /api/v1/trainer/opening", s.openingTrainer)
+	mux.HandleFunc("POST /api/v1/moves", s.legalMoves)
+	mux.HandleFunc("POST /api/v1/spectate", s.spectate)
+	return cors(mux)
+}
+
+type spectateReq struct {
+	WhiteDifficulty string `json:"whiteDifficulty"`
+	BlackDifficulty string `json:"blackDifficulty"`
+}
+
+func (s *Server) spectate(w http.ResponseWriter, r *http.Request) {
+	var req spectateReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	white := bg.Bot{Diff: bg.ParseDifficulty(req.WhiteDifficulty)}
+	black := bg.Bot{Diff: bg.ParseDifficulty(req.BlackDifficulty)}
+	writeJSON(w, http.StatusOK, bg.PlaySpectatorMatch(white, black))
+}
+
+func (s *Server) openingTrainer(w http.ResponseWriter, r *http.Request) {
+	d1, err1 := strconv.Atoi(r.URL.Query().Get("d1"))
+	d2, err2 := strconv.Atoi(r.URL.Query().Get("d2"))
+	if err1 != nil || err2 != nil || d1 < 1 || d1 > 6 || d2 < 1 || d2 > 6 || d1 == d2 {
+		writeErr(w, http.StatusBadRequest, "opening dice must be two different values from 1 to 6")
+		return
+	}
+	b := bg.NewStartingBoard()
+	b.Turn = bg.White
+	b.SetDice(int8(d1), int8(d2))
+	writeJSON(w, http.StatusOK, map[string]any{"legalMoves": b.LegalMoves()})
+}
+
+type legalMovesReq struct {
+	Points   []int  `json:"points"`
+	BarWhite int    `json:"barWhite"`
+	BarBlack int    `json:"barBlack"`
+	OffWhite int    `json:"offWhite"`
+	OffBlack int    `json:"offBlack"`
+	Turn     string `json:"turn"`
+	Dice     [2]int `json:"dice"`
+}
+
+func (s *Server) legalMoves(w http.ResponseWriter, r *http.Request) {
+	var req legalMovesReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if req.Dice[0] < 1 || req.Dice[0] > 6 || req.Dice[1] < 1 || req.Dice[1] > 6 {
+		writeErr(w, http.StatusBadRequest, "dice must be 1–6")
+		return
+	}
+	var b bg.Board
+	for i := 1; i <= 24; i++ {
+		if i < len(req.Points) {
+			b.Points[i] = int8(req.Points[i])
+		}
+	}
+	b.BarWhite = int8(req.BarWhite)
+	b.BarBlack = int8(req.BarBlack)
+	b.OffWhite = int8(req.OffWhite)
+	b.OffBlack = int8(req.OffBlack)
+	if strings.EqualFold(req.Turn, "black") {
+		b.Turn = bg.Black
+	} else {
+		b.Turn = bg.White
+	}
+	b.SetDice(int8(req.Dice[0]), int8(req.Dice[1]))
+	writeJSON(w, http.StatusOK, map[string]any{"legalMoves": b.LegalMoves()})
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+type startReq struct {
+	Difficulty string `json:"difficulty"`
+}
+
+func (s *Server) start(w http.ResponseWriter, r *http.Request) {
+	diff := bg.DiffPly2Full
+	var req startReq
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Difficulty != "" {
+			diff = bg.ParseDifficulty(req.Difficulty)
+		}
+	}
+	sess, err := s.Store.Start(diff)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Store.Public(sess))
+}
+
+func (s *Server) get(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	sess, err := s.Store.Get(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Store.Public(sess))
+}
+
+type moveReq struct {
+	Plays []bg.Play `json:"plays"`
+}
+
+func (s *Server) move(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req moveReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	sess, err := s.Store.ApplyHuman(id, bg.Move{Plays: req.Plays})
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeErr(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Store.Public(sess))
+}
+
+type xgidReq struct {
+	XGID       string `json:"xgid"`
+	Difficulty string `json:"difficulty"`
+}
+
+func (s *Server) loadXGID(w http.ResponseWriter, r *http.Request) {
+	var req xgidReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	diff := bg.DiffPly2Full
+	if req.Difficulty != "" {
+		diff = bg.ParseDifficulty(req.Difficulty)
+	}
+	sess, err := s.Store.LoadXGID(req.XGID, diff)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Store.Public(sess))
+}
+
+type encodeReq struct {
+	// optional: encode from live game id
+	ID string `json:"id"`
+}
+
+func (s *Server) encodeXGID(w http.ResponseWriter, r *http.Request) {
+	var req encodeReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == "" {
+		writeErr(w, http.StatusBadRequest, "need {\"id\": \"<game id>\"}")
+		return
+	}
+	sess, err := s.Store.Get(req.ID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"xgid": bg.EncodeXGID(&sess.Board)})
+}
+
+func (s *Server) historyList(w http.ResponseWriter, r *http.Request) {
+	limit := 50
+	if requested, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && requested > 0 {
+		limit = requested
+	}
+	list, err := s.Store.ListHistory(limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if list == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"games": []any{}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"games": list})
+}
+
+func (s *Server) historyGet(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	detail, err := s.Store.GetHistory(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if detail == nil {
+		writeErr(w, http.StatusNotFound, "history unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+func (s *Server) ratings(w http.ResponseWriter, r *http.Request) {
+	sum, err := s.Store.Ratings()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if sum.Players == nil {
+		sum.Players = []db.PlayerRating{}
+	}
+	if sum.Pairs == nil {
+		sum.Pairs = []db.PairStat{}
+	}
+	writeJSON(w, http.StatusOK, sum)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

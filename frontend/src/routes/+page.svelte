@@ -1,0 +1,1700 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import Board from '$lib/components/Board.svelte';
+	import BotPicker from '$lib/components/BotPicker.svelte';
+	import HistoryPanel from '$lib/components/HistoryPanel.svelte';
+	import RatingsPanel from '$lib/components/RatingsPanel.svelte';
+	import ThemePicker from '$lib/components/ThemePicker.svelte';
+	import {
+		loadXGID,
+		fetchLegalMoves,
+		getHistory,
+		listHistory,
+		startGame,
+		startSpectatorMatch,
+		submitMove,
+		type Difficulty,
+		type GameState, type Move,
+		type Play, type SpectatorMatch
+	} from '$lib/api';
+	import {
+		applyPlay,
+		applyPlays,
+		cloneBoard,
+		equityEstimate,
+		formatEquity,
+		formatPlay,
+		formatWGB,
+		fromGame,
+		isTurnComplete,
+		legalFroms,
+		legalTos,
+		matchingMoves,
+		pipCount,
+		playsToDestination,
+		startingBoard,
+		winPctFromEquity,
+		type FlySpec,
+		type LocalBoard
+	} from '$lib/boardLogic';
+	import { BOTS } from '$lib/bots';
+	import {
+		applyReview,
+		bankErrorRate,
+		dueCards,
+		extractBlunders,
+		gradeAttempt,
+		loadBank,
+		mergeCards,
+		nextDueAt,
+		pickCard,
+		saveBank,
+		updateCard,
+		type BlunderBank,
+		type BlunderCard
+	} from '$lib/blunderBank';
+	import {
+		getTheme,
+		loadThemeId,
+		saveThemeId,
+		themeStyle,
+		type ThemeId
+	} from '$lib/themes';
+
+	let themeId = $state(loadThemeId() as ThemeId);
+	const themeCss = $derived(themeStyle(getTheme(themeId)));
+
+	function setTheme(id: ThemeId) {
+		themeId = id;
+		saveThemeId(id);
+	}
+
+	let game = $state(null as GameState | null);
+	let local = $state(null as LocalBoard | null);
+	let errMsg = $state(null as string | null);
+	let loading = $state(false);
+	let animating = $state(false);
+	let selectedFrom = $state(null as number | null);
+	let partial = $state([] as Play[]);
+	let fly = $state(null as FlySpec | null);
+	let flyWait = $state(null as (() => void) | null);
+	let statusLine = $state('');
+	let flyId = 0;
+	/** Dice shown on the board — bot's roll while it animates, then yours */
+	let displayDice = $state([1, 1] as [number, number]);
+	let diceOwner = $state('you' as 'you' | 'bot');
+	/** Monotonic key so Board remounts dice on every fresh roll (even if a face matches). */
+	let diceRollId = $state(0);
+	let historyOpen = $state(false);
+	let ratingsOpen = $state(false);
+	let trainerOpen = $state(false);
+	let trainerMoves = $state([] as Move[]);
+	let trainerBoard = $state(startingBoard() as LocalBoard);
+	let trainerResult = $state(null as null | { label: string; lossMilli: number; rating: number });
+	let trainerReturn = $state(null as null | { board: LocalBoard; partial: Play[]; selected: number | null; dice: [number, number]; owner: 'you' | 'bot' });
+	let drillBank = $state(loadBank() as BlunderBank);
+	let drillCard = $state(null as BlunderCard | null);
+	let drillEmpty = $state('');
+	let difficulty = $state('ply2-full' as Difficulty);
+	let xgidInput = $state('');
+	let xgidOpen = $state(false);
+	let xgidMsg = $state(null as string | null);
+	/** Mobile overflow menu (History / Ratings / XGID / Theme) */
+	let moreOpen = $state(false);
+	let raceSeen = $state(false);
+	let raceAlert = $state(false);
+	let equityTrail = $state([] as number[]);
+	let resultOpen = $state(false);
+	let spectatorOpen = $state(false);
+	let spectator = $state(null as SpectatorMatch | null);
+	let spectatorIndex = $state(0);
+	let spectatorPlaying = $state(false);
+	let spectatorSpeed = $state(700);
+	let spectatorTimer: ReturnType<typeof setTimeout> | null = null;
+	let shownGrade = $state(null as GameState['lastGrade'] | null);
+	let gradeFading = $state(false);
+	let gradeTimer: ReturnType<typeof setTimeout> | null = null;
+	const GRADE_MS = 4000;
+	const GRADE_FADE_MS = 400;
+
+	function clearGradeTimer() {
+		if (gradeTimer) {
+			clearTimeout(gradeTimer);
+			gradeTimer = null;
+		}
+	}
+
+	function revealGrade(g: GameState['lastGrade'] | undefined) {
+		clearGradeTimer();
+		if (!g) {
+			shownGrade = null;
+			gradeFading = false;
+			return;
+		}
+		shownGrade = g;
+		gradeFading = false;
+		gradeTimer = setTimeout(() => {
+			gradeFading = true;
+			gradeTimer = setTimeout(() => {
+				shownGrade = null;
+				gradeFading = false;
+				gradeTimer = null;
+			}, GRADE_FADE_MS);
+		}, GRADE_MS);
+	}
+
+	$effect(() => {
+		return () => clearGradeTimer();
+	});
+
+	const yourTurn = $derived(trainerOpen ? !loading && !animating && !trainerResult && !!drillCard : !!game && !game.gameOver && game.turn === 'white' && !loading && !animating);
+	const activeMoves = $derived(trainerOpen ? trainerMoves : game?.legalMoves);
+	const selectableFrom = $derived(
+		yourTurn && selectedFrom === null
+			? legalFroms(activeMoves, partial)
+			: selectedFrom !== null
+				? [selectedFrom]
+				: []
+	);
+	const selectableTo = $derived(
+		yourTurn && selectedFrom !== null ? legalTos(activeMoves, partial, selectedFrom) : []
+	);
+	const spectatorFrame = $derived(spectator?.frames[spectatorIndex] ?? null);
+	const spectatorBoard = $derived(spectatorFrame ? { points: [...spectatorFrame.points], barWhite: spectatorFrame.barWhite, barBlack: spectatorFrame.barBlack, offWhite: spectatorFrame.offWhite, offBlack: spectatorFrame.offBlack } : null);
+	const shownBoard = $derived(spectatorOpen ? spectatorBoard : trainerOpen ? trainerBoard : local);
+	const drillDue = $derived(dueCards(drillBank).length);
+	const drillErr = $derived(bankErrorRate(drillBank));
+	const drillCardErr = $derived(drillCard ? drillCard.reviews.slice(-8).filter((r) => r.rating === 1).length / Math.max(1, drillCard.reviews.slice(-8).length) : 0);
+
+	const pipW = $derived(local ? pipCount(local, 'white') : 0);
+	const pipB = $derived(local ? pipCount(local, 'black') : 0);
+	const pipDiff = $derived(pipB - pipW); // positive = you ahead in race
+	const pipTotal = $derived(Math.max(1, pipW + pipB));
+	const pipYouPct = $derived(Math.round((pipB / pipTotal) * 100)); // more bot pips ⇒ you “ahead” bar
+
+	// Live equity while you hop; server equity after full turns
+	const liveEquity = $derived(
+		local
+			? partial.length > 0
+				? equityEstimate(local)
+				: (game?.equity ?? equityEstimate(local))
+			: 0
+	);
+	const liveWinPct = $derived(
+		partial.length > 0 ? winPctFromEquity(liveEquity) : (game?.winPct ?? winPctFromEquity(liveEquity))
+	);
+	const pureRace = $derived(!!local && local.barWhite === 0 && local.barBlack === 0 && (() => {
+		let furthestWhite = 0, furthestBlack = 25;
+		for (let p = 1; p <= 24; p++) { if (local!.points[p] > 0) furthestWhite = Math.max(furthestWhite, p); if (local!.points[p] < 0) furthestBlack = Math.min(furthestBlack, p); }
+		return furthestWhite < furthestBlack;
+	})());
+
+	$effect(() => {
+		if (pureRace && !raceSeen && !trainerOpen && !spectatorOpen && game && !game.gameOver) {
+			raceSeen = true; raceAlert = true;
+			setTimeout(() => (raceAlert = false), 3200);
+		}
+	});
+
+	$effect(() => {
+		if (!spectatorPlaying || !spectator) return;
+		if (spectatorIndex >= spectator.frames.length - 1) { spectatorPlaying = false; return; }
+		spectatorTimer = setTimeout(() => spectatorIndex += 1, spectatorSpeed);
+		return () => { if (spectatorTimer) clearTimeout(spectatorTimer); };
+	});
+
+	onMount(() => {
+		try {
+			const saved = localStorage.getItem('pip-bot-v1');
+			if (saved && BOTS.some((b) => b.id === saved)) difficulty = saved as Difficulty;
+		} catch { /* ignore */ }
+		drillBank = loadBank();
+		local = startingBoard();
+	});
+
+	function trainerNotation(plays: Play[]) {
+		return plays.map((p) => formatPlay(p)).join(' · ');
+	}
+
+	async function harvestBlunders() {
+		const all = (await listHistory(10000)).games ?? [];
+		let bank = loadBank();
+		const missing = all.filter((g) => !bank.harvested.includes(g.id));
+		for (let i = 0; i < missing.length; i += 6) {
+			const batch = missing.slice(i, i + 6);
+			const settled = await Promise.allSettled(batch.map((g) => getHistory(g.id)));
+			for (const item of settled) {
+				if (item.status !== 'fulfilled') continue;
+				const found = extractBlunders(item.value);
+				bank = mergeCards(bank, found, item.value.id);
+			}
+		}
+		saveBank(bank);
+		drillBank = bank;
+		return bank;
+	}
+
+	async function startTrainer() {
+		if (loading || animating) return;
+		if (local) trainerReturn = { board: cloneBoard(local), partial: [...partial], selected: selectedFrom, dice: [...displayDice], owner: diceOwner };
+		trainerOpen = true;
+		xgidOpen = false;
+		partial = [];
+		selectedFrom = null;
+		fly = null;
+		errMsg = null;
+		drillEmpty = '';
+		await nextTrainer(true);
+	}
+
+	function closeTrainer() {
+		trainerOpen = false;
+		partial = [];
+		selectedFrom = null;
+		trainerResult = null;
+		errMsg = null;
+		statusLine = '';
+		drillCard = null;
+		drillEmpty = '';
+		if (trainerReturn) {
+			local = cloneBoard(trainerReturn.board);
+			partial = [...trainerReturn.partial];
+			selectedFrom = trainerReturn.selected;
+			displayDice = [...trainerReturn.dice];
+			diceOwner = trainerReturn.owner;
+			diceRollId += 1;
+		} else if (game) {
+			local = fromGame(game);
+			showYourDice(game);
+		}
+		trainerReturn = null;
+	}
+
+	async function nextTrainer(_initial = false) {
+		partial = [];
+		selectedFrom = null;
+		trainerResult = null;
+		drillEmpty = '';
+		loading = true;
+		errMsg = null;
+		try {
+			const bank = await harvestBlunders();
+			const card = pickCard(bank, drillCard?.id);
+			if (!card) {
+				drillCard = null;
+				trainerMoves = [];
+				const next = nextDueAt(bank);
+				drillEmpty = bank.cards.length
+					? `Caught up. Next review ${next ? 'in ' + formatDue(next) : 'soon'}. Error rate ${(bankErrorRate(bank) * 100).toFixed(0)}%.`
+					: 'No misses stored yet. Play a game — errors and blunders become your only quiz source.';
+				statusLine = drillEmpty;
+				return;
+			}
+			drillCard = card;
+			trainerBoard = cloneBoard(card.board);
+			displayDice = [...card.dice];
+			diceOwner = 'you';
+			diceRollId += 1;
+			trainerMoves = (await fetchLegalMoves({ ...card.board, dice: card.dice, turn: 'white' })).legalMoves ?? [];
+			statusLine = '';
+		} catch (e) {
+			errMsg = e instanceof Error ? e.message : String(e);
+		} finally {
+			loading = false;
+		}
+	}
+
+	function formatDue(at: number) {
+		const ms = Math.max(0, at - Date.now());
+		const min = Math.round(ms / 60000);
+		if (min < 60) return `${Math.max(1, min)}m`;
+		const hr = Math.round(min / 60);
+		if (hr < 48) return `${hr}h`;
+		return `${Math.round(hr / 24)}d`;
+	}
+
+	function scoreTrainer(plays: Play[]) {
+		if (!drillCard) return;
+		const grade = gradeAttempt(drillCard, plays);
+		const updated = applyReview(drillCard, grade.rating, grade.lossMilli);
+		drillBank = updateCard(drillBank, updated);
+		saveBank(drillBank);
+		drillCard = updated;
+		trainerResult = { label: grade.label, lossMilli: grade.lossMilli, rating: grade.rating };
+	}
+
+	function sleep(ms: number) {
+		return new Promise((r) => setTimeout(r, ms));
+	}
+
+	async function holdLivePass(who: 'you' | 'bot') {
+		statusLine = `${who === 'you' ? 'You' : 'Bot'} cannot move — pass`;
+		await sleep(1300);
+	}
+
+	function onFlyEnd() {
+		const done = flyWait;
+		if (!done) return;
+		flyWait = null;
+		// Resolve only — keep fly painted until board updates under it
+		done();
+	}
+
+	function animateFly(play: Play, color: 'w' | 'b', reverse = false, toBar = false): Promise<void> {
+		const isBot = color === 'b';
+		const safetyMs = reverse ? 900 : isBot ? 1600 : 1100;
+		return new Promise((resolve) => {
+			flyId += 1;
+			const id = flyId;
+			flyWait = resolve;
+			fly = { id, play, color, reverse, toBar };
+			setTimeout(() => {
+				if (fly?.id === id && flyWait) onFlyEnd();
+			}, safetyMs);
+		});
+	}
+
+	async function playSequence(plays: Play[], side: 'white' | 'black', board: LocalBoard) {
+		const color = side === 'white' ? 'w' : 'b';
+		const isBot = side === 'black';
+		let b = cloneBoard(board);
+		for (const p of plays) {
+			const captured =
+				p.to !== 0 &&
+				((side === 'black' && b.points[p.to] === 1) ||
+					(side === 'white' && b.points[p.to] === -1));
+			statusLine = `${isBot ? 'Bot' : 'You'}: ${formatPlay(p)}`;
+			await animateFly(p, color);
+			// Landed at exact stack slot → commit board and drop fly together
+			b = applyPlay(b, p, side);
+			local = b;
+			fly = null;
+			if (captured) {
+				const victim = color === 'b' ? 'w' : 'b';
+				statusLine = `${isBot ? 'Bot' : 'You'} hit a checker`;
+				await animateFly({ from: p.to, to: 0 }, victim, false, true);
+				fly = null;
+			}
+			await sleep(isBot ? 300 : 120);
+		}
+		if (isBot) await sleep(200);
+		return b;
+	}
+
+	async function newGame() {
+		closeSpectator();
+		errMsg = null;
+		loading = true;
+		animating = true;
+		selectedFrom = null;
+		partial = [];
+		raceSeen = false; raceAlert = false; equityTrail = []; resultOpen = false;
+		revealGrade(undefined);
+		statusLine = 'Starting…';
+		try {
+			try { localStorage.setItem('pip-bot-v1', difficulty); } catch { /* ignore */ }
+			const g = await startGame(difficulty);
+			game = g;
+			equityTrail = [g.equity ?? 0];
+			// If bot moved first, animate from opening with bot's dice
+			if (g.botTurns?.length || g.lastBotPlays?.length) {
+				local = startingBoard();
+				await animateBotResponse(g, local);
+				local = fromGame(g);
+				showYourDice(g);
+			} else {
+				local = fromGame(g);
+				showYourDice(g);
+			}
+			statusLine = '';
+			await autoPassIfNeeded();
+		} catch (e) {
+			errMsg = e instanceof Error ? e.message : String(e);
+		} finally {
+			loading = false;
+			animating = false;
+			statusLine = '';
+		}
+	}
+
+	function whiteCannotMove(g: GameState): boolean {
+		if (g.gameOver || g.turn !== 'white') return false;
+		if (g.canMove === false) return true;
+		const moves = g.legalMoves ?? [];
+		if (moves.length === 0) return true;
+		return moves.length === 1 && (moves[0].plays?.length ?? 0) === 0;
+	}
+
+	function showYourDice(g: GameState) {
+		// Fresh independent 2-die roll from server — remount so both dice re-toss
+		// (shared faces with the previous roll used to look "stuck" / carried over)
+		displayDice = [g.dice[0], g.dice[1]];
+		diceOwner = 'you';
+		diceRollId += 1;
+	}
+
+	function showBotDice(g: GameState) {
+		const d = g.lastBotDice;
+		if (d && d.length >= 2 && (d[0] || d[1])) {
+			displayDice = [d[0], d[1]];
+		}
+		diceOwner = 'bot';
+		diceRollId += 1;
+	}
+
+	async function animateBotResponse(g: GameState, base: LocalBoard) {
+		const turns = g.botTurns?.length
+			? g.botTurns
+			: g.lastBotPlays?.length || g.lastBotDice
+				? [{ dice: g.lastBotDice ?? ([0, 0] as [number, number]), plays: g.lastBotPlays ?? [] }]
+				: [];
+		let board = cloneBoard(base);
+		for (const turn of turns) {
+			if (turn.whitePassBefore) {
+				displayDice = [turn.whitePassBefore[0], turn.whitePassBefore[1]];
+				diceOwner = 'you';
+				diceRollId += 1;
+				await holdLivePass('you');
+			}
+			displayDice = [turn.dice[0], turn.dice[1]];
+			diceOwner = 'bot';
+			diceRollId += 1;
+			statusLine = `Bot rolls ${displayDice[0]}–${displayDice[1]}`;
+			await sleep(400);
+			if (turn.plays?.length) board = await playSequence(turn.plays, 'black', board);
+			else {
+				await holdLivePass('bot');
+			}
+		}
+		return board;
+	}
+
+	async function autoPassIfNeeded() {
+		// If you (or chained after bot) cannot move, pass until you can or game ends
+		let guard = 0;
+		while (game && whiteCannotMove(game) && guard < 32) {
+			guard++;
+			await holdLivePass('you');
+			const after = local ? cloneBoard(local) : null;
+			const g = await submitMove(game.id, []);
+			game = g;
+			if ((g.botTurns?.length || g.lastBotPlays?.length || g.lastBotDice) && after) {
+				await animateBotResponse(g, after);
+			}
+			local = fromGame(g);
+			showYourDice(g);
+			statusLine = `You roll ${g.dice[0]}–${g.dice[1]}`;
+		}
+	}
+
+	async function commit(plays: Play[]) {
+		if (!game || !local) return;
+		loading = true;
+		animating = true;
+		errMsg = null;
+		// Board already shows human plays; snapshot after human for bot anim
+		const afterHuman = cloneBoard(local);
+		try {
+			statusLine = 'Sending…';
+			const g = await submitMove(game.id, plays);
+			partial = [];
+			selectedFrom = null;
+			game = g;
+			equityTrail = [...equityTrail, g.equity ?? 0];
+			if (g.gameOver) {
+				resultOpen = true;
+				void harvestBlunders();
+			}
+			revealGrade(g.lastGrade);
+
+			// Show BOT's dice while it moves — not your next roll
+			if (g.botTurns?.length || g.lastBotPlays?.length || (g.lastBotDice && (g.lastBotDice[0] || g.lastBotDice[1]))) {
+				await animateBotResponse(g, afterHuman);
+			}
+			local = fromGame(g);
+			// Now switch to YOUR independent roll
+			showYourDice(g);
+			statusLine = `You roll ${g.dice[0]}–${g.dice[1]}`;
+			await sleep(200);
+			statusLine = '';
+			await autoPassIfNeeded();
+		} catch (e) {
+			errMsg = e instanceof Error ? e.message : String(e);
+			partial = [];
+			selectedFrom = null;
+			if (game) {
+				local = fromGame(game);
+				showYourDice(game);
+			}
+		} finally {
+			loading = false;
+			animating = false;
+			statusLine = '';
+		}
+	}
+
+	function gameStory(): string {
+		if (!game) return '';
+		const won = game.winner === 'white';
+		let swing = 0, at = 0;
+		for (let i = 1; i < equityTrail.length; i++) { const d = Math.abs(equityTrail[i] - equityTrail[i - 1]); if (d > swing) { swing = d; at = i; } }
+		const race = game.offWhite + game.offBlack > 0 ? `The bear-off finished ${game.offWhite}–${game.offBlack}.` : `The final pip count was ${game.pipWhite}–${game.pipBlack}.`;
+		const turning = swing > 0.12 ? `The biggest momentum change came around turn ${at}, swinging winning chances by about ${Math.round(swing * 50)} points.` : 'The game stayed relatively balanced without one decisive swing.';
+		return `${won ? 'You converted the position for the win.' : `${game.botName} took the game.`} ${turning} ${race}`;
+	}
+
+	function shareResult() {
+		if (!game) return;
+		const c = document.createElement('canvas'); c.width = 1200; c.height = 630;
+		const x = c.getContext('2d'); if (!x) return;
+		const grad = x.createLinearGradient(0, 0, 1200, 630); grad.addColorStop(0, '#17110d'); grad.addColorStop(1, '#332417'); x.fillStyle = grad; x.fillRect(0, 0, 1200, 630);
+		x.fillStyle = '#e8c57a'; x.font = '900 54px system-ui'; x.fillText('PIP', 72, 90);
+		x.fillStyle = '#f3ebe0'; x.font = '700 64px system-ui'; x.fillText(game.winner === 'white' ? 'Victory' : 'Game complete', 72, 190);
+		x.font = '600 30px system-ui'; x.fillText(`You vs ${game.botName}`, 72, 250);
+		x.fillStyle = '#b9aa9b'; x.font = '26px system-ui'; x.fillText(`Final bear-off  ${game.offWhite}–${game.offBlack}`, 72, 320); x.fillText(`Pips  ${game.pipWhite}–${game.pipBlack}`, 72, 365); x.fillText(`Win chance  ${(game.winPct ?? liveWinPct).toFixed(0)}%`, 72, 410);
+		x.fillStyle = '#f3ebe0'; x.font = '24px system-ui'; const story = gameStory(); x.fillText(story.slice(0, 78), 72, 495); x.fillText(story.slice(78, 156), 72, 530);
+		x.fillStyle = '#e8c57a'; x.font = '600 22px system-ui'; x.fillText('pip · backgammon', 72, 585);
+		const a = document.createElement('a'); a.download = `pip-result-${game.id}.png`; a.href = c.toDataURL('image/png'); a.click();
+	}
+
+	async function startSpectating() {
+		if (loading) return;
+		loading = true; errMsg = null; moreOpen = false;
+		try { spectator = await startSpectatorMatch(difficulty, difficulty === 'random' ? 'ply2-full' : 'random'); spectatorIndex = 0; spectatorOpen = true; spectatorPlaying = true; trainerOpen = false; }
+		catch (e) { errMsg = e instanceof Error ? e.message : String(e); }
+		finally { loading = false; }
+	}
+	function closeSpectator() { spectatorOpen = false; spectatorPlaying = false; spectator = null; if (spectatorTimer) clearTimeout(spectatorTimer); }
+
+	async function onPoint(id: number) {
+		if (trainerOpen) { await onTrainerPoint(id); return; }
+		if (!game || !yourTurn || !local) return;
+
+		const asFrom = id === 25 ? -999 : id;
+		const asTo = id === 25 ? 0 : id;
+
+		if (selectedFrom === null) {
+			const froms = legalFroms(game.legalMoves, partial);
+			if (froms.includes(asFrom) || (id === 0 && froms.includes(0))) {
+				selectedFrom = id === 25 ? null : id;
+			}
+			return;
+		}
+
+		if (id === selectedFrom) {
+			selectedFrom = null;
+			return;
+		}
+
+		const tos = legalTos(game.legalMoves, partial, selectedFrom);
+		const dest = asTo;
+		if (!tos.includes(dest)) {
+			const froms = legalFroms(game.legalMoves, partial);
+			if (froms.includes(asFrom)) selectedFrom = asFrom;
+			else selectedFrom = null;
+			return;
+		}
+
+		// One hop or full same-checker chain (e.g. 4+5 → jump straight to the 9)
+		const chain = playsToDestination(game.legalMoves, partial, selectedFrom, dest);
+		if (!chain?.length) {
+			selectedFrom = null;
+			return;
+		}
+		selectedFrom = null;
+
+		animating = true;
+		let nextPartial = [...partial];
+		try {
+			for (const play of chain) {
+				statusLine = `You: ${formatPlay(play)}`;
+				await animateFly(play, 'w');
+				if (!local) break;
+				local = applyPlay(local, play, 'white');
+				fly = null;
+				nextPartial = [...nextPartial, play];
+				partial = nextPartial;
+			}
+
+			const done = isTurnComplete(game.legalMoves, nextPartial);
+			if (done) {
+				await commit(done.plays);
+				return;
+			}
+			if (matchingMoves(game.legalMoves, nextPartial).length === 0) {
+				partial = [];
+				errMsg = 'Illegal move sequence';
+				local = fromGame(game);
+			}
+		} finally {
+			animating = false;
+			fly = null;
+		}
+	}
+
+	async function onTrainerPoint(id: number) {
+		if (!yourTurn) return;
+		const point = id === 25 ? 0 : id;
+		if (selectedFrom === null) { if (legalFroms(trainerMoves, partial).includes(point)) selectedFrom = point; return; }
+		if (point === selectedFrom) { selectedFrom = null; return; }
+		const chain = playsToDestination(trainerMoves, partial, selectedFrom, point);
+		if (!chain?.length) { selectedFrom = legalFroms(trainerMoves, partial).includes(point) ? point : null; return; }
+		selectedFrom = null; animating = true; let next = [...partial];
+		try {
+			for (const play of chain) { statusLine = `You: ${formatPlay(play)}`; await animateFly(play, 'w'); trainerBoard = applyPlay(trainerBoard, play, 'white'); fly = null; next = [...next, play]; partial = next; }
+			const done = isTurnComplete(trainerMoves, next); if (done) scoreTrainer(done.plays);
+		} finally { animating = false; fly = null; statusLine = ''; }
+	}
+
+	async function undoPartial() {
+		if (trainerOpen) {
+			if (animating || !partial.length || trainerResult || !drillCard) return;
+			partial = partial.slice(0, -1);
+			trainerBoard = applyPlays(cloneBoard(drillCard.board), partial);
+			selectedFrom = null;
+			return;
+		}
+		if (animating || !game || !local || partial.length === 0) return;
+		animating = true;
+		errMsg = null;
+		selectedFrom = null;
+		statusLine = 'Undo…';
+
+		// Reverse-animate the last half-move only (smooth, step-by-step)
+		const last = partial[partial.length - 1];
+		const nextPartial = partial.slice(0, -1);
+		const rev: Play = { from: last.to, to: last.from };
+
+		try {
+			await animateFly(rev, 'w', true);
+			// Rebuild board from server start-of-turn + remaining partial
+			local = applyPlays(fromGame(game), nextPartial);
+			fly = null;
+			partial = nextPartial;
+			statusLine = nextPartial.length ? 'Undid last hop' : '';
+		} catch {
+			// fallback snap
+			partial = [];
+			local = fromGame(game);
+			fly = null;
+			statusLine = '';
+		} finally {
+			animating = false;
+		}
+	}
+
+	function movesLeft(): number {
+		if (!activeMoves) return 0;
+		const matches = matchingMoves(activeMoves, partial);
+		if (!matches.length) return 0;
+		return Math.max(0, (matches[0].plays?.length ?? 0) - partial.length);
+	}
+
+	function gradeWord(label: string) {
+		switch (label) {
+			case 'top':
+				return 'Top';
+			case 'good':
+				return 'Good';
+			case 'doubtful':
+				return 'Doubtful';
+			case 'error':
+				return 'Error';
+			default:
+				return 'Blunder';
+		}
+	}
+
+	const bannerMsg = $derived.by(() => {
+		if (trainerOpen && !errMsg) {
+			if (drillEmpty) return drillEmpty;
+			if (trainerResult && drillCard) {
+				const best = trainerNotation(drillCard.best);
+				if (trainerResult.rating >= 3) return `Correct · ${trainerResult.label} · Best: ${best}`;
+				return `${trainerResult.label} · loss ${(trainerResult.lossMilli / 1000).toFixed(3)} · Best: ${best}`;
+			}
+			if (drillCard) {
+				const tags = drillCard.tags.slice(0, 2).join(' · ').toLowerCase();
+				return `Play the position you missed${tags ? ` (${tags})` : ''} · ${drillCard.dice[0]}–${drillCard.dice[1]}`;
+			}
+			return 'Loading your blunder bank…';
+		}
+		if (errMsg) return errMsg;
+		if (!game && !spectatorOpen) return 'Choose a bot to start — or New game for the same one';
+		if (animating && statusLine) return statusLine;
+		if (game?.lastBotPlays?.length) {
+			return `Last bot: ${game.lastBotPlays.map((p: Play) => formatPlay(p)).join(' · ')}`;
+		}
+		if (game?.message) return game.message;
+		return '';
+	});
+	const showGrade = $derived(!!shownGrade && !trainerOpen && !spectatorOpen);
+
+	function raceLabel(): string {
+		if (pipDiff > 0) return `You lead by ${pipDiff}`;
+		if (pipDiff < 0) return `Bot leads by ${-pipDiff}`;
+		return 'Even race';
+	}
+
+	async function copyXGID() {
+		const id = game?.xgid;
+		if (!id) return;
+		try {
+			await navigator.clipboard.writeText(id);
+			xgidMsg = 'XGID copied';
+			setTimeout(() => (xgidMsg = null), 1500);
+		} catch {
+			xgidInput = id;
+			xgidOpen = true;
+			xgidMsg = 'Copy failed — paste from the box';
+		}
+	}
+
+	async function applyXGID() {
+		const raw = xgidInput.trim();
+		if (!raw) return;
+		errMsg = null;
+		loading = true;
+		animating = true;
+		selectedFrom = null;
+		partial = [];
+		try {
+			const g = await loadXGID(raw, difficulty);
+			game = g;
+			local = fromGame(g);
+			showYourDice(g);
+			if (g.lastBotPlays?.length) {
+				// bot may have moved if XGID was bot-to-play
+				showBotDice(g);
+				statusLine = `Bot rolls ${displayDice[0]}–${displayDice[1]}`;
+				// board already final; just set display
+				showYourDice(g);
+			}
+			xgidOpen = false;
+			xgidMsg = 'Position loaded';
+			setTimeout(() => (xgidMsg = null), 1500);
+			await autoPassIfNeeded();
+		} catch (e) {
+			errMsg = e instanceof Error ? e.message : String(e);
+		} finally {
+			loading = false;
+			animating = false;
+			statusLine = '';
+		}
+	}
+</script>
+
+<div class="app" data-theme={themeId} style={themeCss}>
+	<header class="chrome">
+		<div class="brand">
+			<span class="logo">PIP</span>
+			{#if spectatorOpen}
+				<span class="mode">Spectator</span>
+			{:else if trainerOpen}
+				<span class="mode">Drill · {drillDue} due</span>
+			{:else if game?.yourElo}
+				<button
+					type="button"
+					class="you-elo"
+					title="Your Glicko-2 rating (click for ladder)"
+					onclick={() => (ratingsOpen = true)}
+				>
+					{game.yourElo}
+					{#if game.yourRd}<span class="rd">±{Math.round(game.yourRd)}</span>{/if}
+				</button>
+			{/if}
+		</div>
+
+		<div class="hud">
+			{#if spectatorOpen && spectator}
+				<div class="hud-card quiet">
+					<strong>{spectator.whiteName} vs {spectator.blackName}</strong>
+					<span>Turn {spectatorIndex + 1}/{spectator.frames.length} · {spectatorFrame?.pipWhite}–{spectatorFrame?.pipBlack}</span>
+				</div>
+			{:else if trainerOpen}
+				<div class="hud-card quiet">
+					<strong>Blunder bank</strong>
+					<span>{drillBank.cards.length} cards · {(drillErr * 100).toFixed(0)}% recent misses{#if drillCard && drillCard.reviews.length} · this {(drillCardErr * 100).toFixed(0)}%{/if}</span>
+				</div>
+			{:else if game && local}
+				<div class="hud-card" title="Pip race and cubeless money equity (W + G + BG − opponent)">
+					<div class="race">
+						<span class="you-lab">You <b>{pipW}</b></span>
+						<div class="race-bar">
+							<div class="race-you" style:width="{pipYouPct}%"></div>
+						</div>
+						<span class="bot-lab">Bot <b>{pipB}</b></span>
+						<span class="race-mid">{raceLabel()}</span>
+					</div>
+					<span class="hud-split" aria-hidden="true"></span>
+					<div class="equity">
+						<span
+							class="eq-val"
+							class:up={liveEquity > 0.02}
+							class:down={liveEquity < -0.02}
+						>
+							{formatEquity(liveEquity)}
+						</span>
+						<span class="eq-pct" title="Chance you win, including gammons">{liveWinPct.toFixed(0)}%</span>
+						{#if game && !partial.length && game.gammon != null}
+							<span class="eq-wgb" title={formatWGB(game.win, game.gammon, game.bg)}
+								>G {(game.gammon * 100).toFixed(0)}% · BG {((game.bg ?? 0) * 100).toFixed(0)}%</span
+							>
+						{/if}
+					</div>
+				</div>
+			{/if}
+		</div>
+
+		<div class="actions">
+			{#if spectatorOpen}
+				<button class="ghost" onclick={() => spectatorIndex = Math.max(0, spectatorIndex - 1)}>‹</button>
+				<button class="ghost" onclick={() => spectatorPlaying = !spectatorPlaying}>{spectatorPlaying ? 'Pause' : 'Play'}</button>
+				<button class="ghost" onclick={() => spectatorIndex = Math.min((spectator?.frames.length ?? 1) - 1, spectatorIndex + 1)}>›</button>
+				<select class="speed" bind:value={spectatorSpeed} aria-label="Playback speed"><option value={1200}>0.5×</option><option value={700}>1×</option><option value={320}>2×</option><option value={120}>4×</option></select>
+				<button class="new" onclick={closeSpectator}>Exit</button>
+			{:else if trainerOpen}
+				{#if partial.length && !trainerResult}
+					<button type="button" class="ghost" onclick={undoPartial} disabled={animating}>Undo</button>
+				{/if}
+				{#if trainerResult || drillEmpty}
+					<button type="button" class="new" onclick={() => nextTrainer()} disabled={loading || animating}>Next</button>
+				{:else}
+					<button type="button" class="ghost" onclick={() => nextTrainer()} disabled={loading || animating || !!partial.length}>Skip</button>
+				{/if}
+				<button type="button" class="ghost" onclick={closeTrainer}>Exit drill</button>
+			{:else}
+			<BotPicker
+				value={difficulty}
+				onChange={(id) => {
+					if (id === difficulty) {
+						if (!game || game.gameOver) void newGame();
+						return;
+					}
+					difficulty = id;
+					try { localStorage.setItem('pip-bot-v1', id); } catch { /* ignore */ }
+					void newGame();
+				}}
+				disabled={loading || animating}
+			/>
+			{#if partial.length && !animating}
+				<button type="button" class="ghost" onclick={undoPartial}>Undo</button>
+			{/if}
+			<button type="button" class="new" onclick={newGame} disabled={loading || animating}>
+				New game
+			</button>
+			<div class="more-wrap">
+				<button
+					type="button"
+					class="ghost more-btn"
+					aria-expanded={moreOpen}
+					aria-haspopup="menu"
+					onclick={() => (moreOpen = !moreOpen)}
+					title="More"
+				>
+					···
+				</button>
+				{#if moreOpen}
+					<button
+						type="button"
+						class="more-backdrop"
+						aria-label="Close menu"
+						onclick={() => (moreOpen = false)}
+					></button>
+					<ul class="more-menu" role="menu">
+						<li><button type="button" role="menuitem" onclick={startSpectating}>Spectator mode</button></li>
+						<li>
+							<button type="button" role="menuitem" onclick={() => { moreOpen = false; void startTrainer(); }}>Drill mistakes</button>
+						</li>
+						<li>
+							<button
+								type="button"
+								role="menuitem"
+								onclick={() => {
+									moreOpen = false;
+									historyOpen = true;
+								}}>History</button
+							>
+						</li>
+						<li>
+							<button
+								type="button"
+								role="menuitem"
+								onclick={() => {
+									moreOpen = false;
+									ratingsOpen = true;
+								}}>Ratings</button
+							>
+						</li>
+						<li>
+							<button
+								type="button"
+								role="menuitem"
+								onclick={() => {
+									moreOpen = false;
+									xgidOpen = !xgidOpen;
+								}}>XGID</button
+							>
+						</li>
+						<li class="more-theme">
+							<span class="more-lab">Theme</span>
+							<ThemePicker
+								value={themeId}
+								onChange={(id) => {
+									setTheme(id);
+									moreOpen = false;
+								}}
+							/>
+						</li>
+					</ul>
+				{/if}
+			</div>
+			{/if}
+		</div>
+	</header>
+
+	{#if xgidOpen}
+		<div class="xgid-bar">
+			<input
+				class="xgid-in"
+				type="text"
+				placeholder="Paste XGID=… here"
+				bind:value={xgidInput}
+				spellcheck="false"
+			/>
+			<button type="button" class="ghost" onclick={applyXGID} disabled={loading || !xgidInput.trim()}
+				>Load</button
+			>
+			<button type="button" class="ghost" onclick={copyXGID} disabled={!game?.xgid}>Copy</button>
+			<button type="button" class="ghost" onclick={() => (xgidOpen = false)}>Close</button>
+			{#if xgidMsg}
+				<span class="xgid-msg">{xgidMsg}</span>
+			{/if}
+		</div>
+	{/if}
+
+	<HistoryPanel open={historyOpen} onClose={() => (historyOpen = false)} />
+	<RatingsPanel open={ratingsOpen} onClose={() => (ratingsOpen = false)} />
+
+	{#if raceAlert}<div class="race-alert" role="status"><strong>Pure race</strong><span>Contact has ended — every pip counts now.</span></div>{/if}
+	{#if resultOpen && game?.gameOver}
+		<div class="result-scrim" role="presentation"></div>
+		<dialog open class="result-card" aria-labelledby="result-title">
+			<span class="result-kicker">Game story</span>
+			<h2 id="result-title">{game.winner === 'white' ? 'You won' : `${game.botName} won`}</h2>
+			<p>{gameStory()}</p>
+			<div class="result-stats"><span><b>{game.offWhite}–{game.offBlack}</b> borne off</span><span><b>{game.pipWhite}–{game.pipBlack}</b> pips</span>{#if game.deltaElo !== undefined}<span><b>{game.deltaElo >= 0 ? '+' : ''}{game.deltaElo}</b> rating</span>{/if}</div>
+			<div class="result-actions"><button class="ghost" onclick={() => resultOpen = false}>Close</button><button class="new" onclick={shareResult}>Export result card</button><button class="new" onclick={newGame}>New game</button></div>
+		</dialog>
+	{/if}
+
+	<!-- Always reserve one status row so the board never resizes mid-animation -->
+	<div
+		class="banner"
+		class:err={!!errMsg}
+		class:botlog={!errMsg && !!game?.lastBotPlays?.length && !animating}
+		class:info={!errMsg && !(game?.lastBotPlays?.length && !animating) && !!statusLine}
+		class:empty={!errMsg && !bannerMsg && !showGrade}
+	>
+		<div class="banner-main">
+			<span class="banner-cluster">
+				{#if showGrade && shownGrade}
+					<span
+						class="grade-inline"
+						class:gone={gradeFading}
+						class:top={shownGrade.label === 'top'}
+						class:good={shownGrade.label === 'good'}
+						class:doubtful={shownGrade.label === 'doubtful'}
+						class:error={shownGrade.label === 'error'}
+						class:blunder={shownGrade.label === 'blunder'}
+						title={shownGrade.best?.length
+							? `Best: ${shownGrade.best.map((p) => formatPlay(p)).join(' · ')}${shownGrade.bestWin != null ? ` · ${formatWGB(shownGrade.bestWin, shownGrade.bestGammon, shownGrade.bestBg)}` : ''}`
+							: 'Best play on the roll'}
+					>
+						<strong>{gradeWord(shownGrade.label)}</strong>
+						{#if shownGrade.label !== 'top'}
+							<span class="g-loss">−{shownGrade.loss.toFixed(3)}</span>
+						{/if}
+						{#if shownGrade.win != null}
+							<span class="g-wgb">{formatWGB(shownGrade.win, shownGrade.gammon, shownGrade.bg)}</span>
+						{/if}
+					</span>
+					{#if bannerMsg}<span class="g-dot" class:gone={gradeFading}>·</span>{/if}
+				{/if}
+				{#if bannerMsg}
+					<span class="banner-msg">{bannerMsg}</span>
+				{:else if !showGrade}
+					&nbsp;
+				{/if}
+			</span>
+		</div>
+		<div class="banner-rail" aria-hidden="true"></div>
+	</div>
+
+	<div class="stage">
+		{#if shownBoard}
+			<Board
+				board={shownBoard}
+				dice={spectatorOpen ? [...(spectatorFrame?.dice ?? [1, 1])] : game || trainerOpen ? [...displayDice] : []}
+				diceKey={diceRollId}
+				movesLeft={spectatorOpen ? 0 : movesLeft()}
+				{selectableFrom}
+				{selectableTo}
+				{selectedFrom}
+				turn={spectatorOpen ? (spectatorFrame?.side ?? 'white') : trainerOpen ? 'white' : diceOwner === 'bot' || (animating && !statusLine.startsWith('You'))
+					? 'black'
+					: (game?.turn ?? 'white')}
+				gameOver={spectatorOpen ? spectatorIndex === (spectator?.frames.length ?? 1) - 1 : trainerOpen ? false : !!game?.gameOver}
+				disabled={spectatorOpen || !yourTurn}
+				{fly}
+				{statusLine}
+				{onFlyEnd}
+				onPoint={onPoint}
+			/>
+
+		{:else}
+			<div class="loading">{errMsg ? 'Could not connect to server (:8080)' : 'Starting…'}</div>
+		{/if}
+	</div>
+</div>
+
+<style>
+	:global(html),
+	:global(body) {
+		margin: 0;
+		height: 100%;
+		overflow: hidden;
+		background: #0e0c0a;
+		color: #f3ebe0;
+		font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+		font-size: 16px;
+		font-weight: 400;
+		-webkit-font-smoothing: antialiased;
+		text-rendering: optimizeLegibility;
+	}
+	:global(#svelte),
+	:global(body > div) {
+		height: 100%;
+	}
+
+	.app {
+		--ui-1: 0.25rem;
+		--ui-2: 0.5rem;
+		--ui-3: 0.75rem;
+		--ui-4: 1rem;
+		--control-h: 2.125rem;
+		--control-radius: 0.5625rem;
+		height: 100%;
+		max-height: 100%;
+		display: grid;
+		grid-template-rows: auto auto minmax(0, 1fr);
+		min-height: 0;
+		background: var(--app-bg, #0e0c0a);
+		color: var(--ink, #f3ebe0);
+		overflow: hidden;
+		transition: background 0.35s ease, color 0.25s ease;
+	}
+
+	.chrome {
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
+		align-items: center;
+		gap: 1.25rem 2rem;
+		padding: 0.7rem clamp(1.25rem, 2.4vw, 2.5rem);
+		background: linear-gradient(180deg, var(--chrome-0), var(--chrome-1));
+		border-bottom: 1px solid var(--chrome-border);
+		flex-shrink: 0;
+		position: relative;
+		z-index: 50;
+		overflow: visible;
+		min-height: 4rem;
+	}
+	@media (min-width: 1800px) {
+		.chrome {
+			padding: 0.8rem 2.75rem;
+			min-height: 4.35rem;
+			gap: 1.5rem 2.5rem;
+		}
+		.race-bar {
+			width: 13.5rem;
+		}
+		.logo {
+			font-size: 1.28rem;
+		}
+	}
+	.brand {
+		display: flex;
+		align-items: center;
+		gap: 0.7rem;
+		min-width: 0;
+		justify-self: start;
+	}
+	.logo {
+		font-weight: 900;
+		font-size: 1.2rem;
+		letter-spacing: 0.18em;
+		color: var(--accent);
+		line-height: 1;
+	}
+	.mode {
+		font-size: 0.78rem;
+		font-weight: 650;
+		color: var(--muted);
+		white-space: nowrap;
+	}
+	.you-elo {
+		border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--chrome-border));
+		background: color-mix(in srgb, var(--accent) 10%, transparent);
+		color: var(--ink);
+		font-size: 0.72rem;
+		font-weight: 800;
+		padding: 0.22rem 0.55rem;
+		border-radius: 999px;
+		cursor: pointer;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+	.you-elo:hover {
+		border-color: var(--accent);
+	}
+	.you-elo .rd {
+		font-weight: 600;
+		opacity: 0.65;
+		margin-left: 0.15rem;
+	}
+
+	.hud {
+		justify-self: center;
+		min-width: 0;
+	}
+	.hud-card {
+		display: flex;
+		align-items: center;
+		gap: 1.15rem;
+		padding: 0.42rem 1rem;
+		border-radius: 999px;
+		border: 1px solid color-mix(in srgb, var(--chrome-border) 85%, transparent);
+		background: color-mix(in srgb, var(--chrome-1) 55%, #000);
+		box-shadow: inset 0 1px 0 #fff1;
+		white-space: nowrap;
+	}
+	.hud-card.quiet {
+		gap: 0.85rem;
+		color: var(--muted);
+		font-size: 0.82rem;
+	}
+	.hud-card.quiet strong {
+		color: var(--ink);
+		font-weight: 750;
+	}
+	.race {
+		display: flex;
+		align-items: center;
+		gap: 0.7rem;
+	}
+	.you-lab {
+		color: var(--count-you, var(--ink));
+		font-weight: 700;
+		font-size: 0.82rem;
+	}
+	.you-lab b,
+	.bot-lab b {
+		font-variant-numeric: tabular-nums;
+	}
+	.bot-lab {
+		color: var(--count-bot, var(--muted));
+		font-weight: 700;
+		font-size: 0.82rem;
+	}
+	.race-mid {
+		color: var(--ui-from, var(--accent));
+		font-size: 0.72rem;
+		font-weight: 700;
+		letter-spacing: 0.02em;
+	}
+	.race-bar {
+		height: 8px;
+		width: 11rem;
+		min-width: 7rem;
+		max-width: 16rem;
+		border-radius: 99px;
+		background: var(--race-dark);
+		overflow: hidden;
+		box-shadow: inset 0 1px 3px #0008;
+		border: 1px solid color-mix(in srgb, var(--ui-from, var(--accent)) 25%, transparent);
+	}
+	.race-you {
+		height: 100%;
+		background: linear-gradient(
+			90deg,
+			var(--point-light),
+			var(--race-light),
+			var(--ui-from, var(--accent))
+		);
+		border-radius: 99px;
+		transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+	.hud-split {
+		width: 1px;
+		align-self: stretch;
+		margin: 0.15rem 0;
+		background: color-mix(in srgb, var(--chrome-border) 80%, transparent);
+	}
+	.equity {
+		display: flex;
+		align-items: baseline;
+		gap: 0.45rem;
+		min-width: 5.2rem;
+	}
+	.eq-val {
+		font-weight: 800;
+		font-variant-numeric: tabular-nums;
+		color: var(--ink);
+		font-size: 0.95rem;
+	}
+	.eq-val.up {
+		color: var(--ui-to, #7dcea0);
+	}
+	.eq-val.down {
+		color: #e07070;
+	}
+	.eq-pct {
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+		font-size: 0.75rem;
+		font-weight: 650;
+	}
+	.eq-wgb {
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+		font-size: 0.68rem;
+		font-weight: 650;
+		white-space: nowrap;
+	}
+
+	.actions {
+		display: flex;
+		gap: var(--ui-2);
+		align-items: center;
+		justify-self: end;
+		justify-content: flex-end;
+		min-width: 0;
+	}
+	.xgid-bar {
+		display: flex;
+		align-items: center;
+		gap: var(--ui-2);
+		padding: var(--ui-2) var(--ui-4);
+		background: var(--chrome-1, #100c0a);
+		border-bottom: 1px solid var(--chrome-border, #3d2e22);
+		flex-wrap: wrap;
+	}
+	.xgid-in {
+		flex: 1;
+		min-width: 12rem;
+		background: #0006;
+		border: 1px solid var(--chrome-border, #3d2e22);
+		border-radius: var(--control-radius);
+		color: var(--ink, #f3ebe0);
+		padding: var(--ui-2) var(--ui-3);
+		font-family: ui-monospace, monospace;
+		font-size: 0.75rem;
+	}
+	.xgid-msg {
+		font-size: 0.75rem;
+		color: var(--ui-to, #7dcea0);
+		font-weight: 600;
+	}
+
+	@media (max-width: 1280px) {
+		.chrome {
+			grid-template-columns: auto 1fr auto;
+			gap: 0.75rem 1rem;
+			padding: 0.5rem 1rem;
+			min-height: 3.4rem;
+		}
+		.race-mid {
+			display: none;
+		}
+		.race-bar {
+			width: 6.5rem;
+			min-width: 4.5rem;
+		}
+		.hud-card {
+			gap: 0.75rem;
+			padding: 0.32rem 0.75rem;
+		}
+	}
+	.new,
+	.ghost {
+		border: none;
+		border-radius: var(--control-radius);
+		min-height: var(--control-h);
+		padding: 0.4rem 0.8rem;
+		font-weight: 650;
+		cursor: pointer;
+		font-family: inherit;
+		font-size: 0.8125rem;
+		font-weight: 650;
+		line-height: 1.15;
+		letter-spacing: 0.005em;
+	}
+	.new {
+		background: linear-gradient(180deg, var(--btn-hi), var(--btn));
+		color: #f4fff9;
+		box-shadow: 0 1px 0 #ffffff22 inset, 0 2px 8px #0006;
+	}
+	.new:hover:not(:disabled) {
+		filter: brightness(1.08);
+	}
+	.new:disabled {
+		opacity: 0.5;
+		cursor: wait;
+	}
+	.ghost {
+		background: transparent;
+		color: var(--accent);
+		border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+	}
+	.ghost:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--accent) 10%, transparent);
+		border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+	}
+	.new:focus-visible,
+	.ghost:focus-visible,
+	.you-elo:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+
+	.banner {
+		display: grid;
+		grid-template-columns: 1fr clamp(56px, 7.5vw, 96px);
+		gap: clamp(4px, 0.6vw, 10px);
+		align-items: center;
+		margin: 0;
+		padding: 0 clamp(2px, 0.5vw, 8px);
+		height: 1.65rem;
+		font-size: 0.75rem;
+		overflow: hidden;
+		white-space: nowrap;
+		background: var(--banner-bg);
+		color: var(--banner-fg);
+		flex-shrink: 0;
+	}
+	.banner-main {
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		min-width: 0;
+		height: 100%;
+	}
+	.banner-cluster {
+		display: flex;
+		align-items: baseline;
+		justify-content: center;
+		gap: 0.45rem;
+		min-width: 0;
+		max-width: 100%;
+		overflow: hidden;
+	}
+	.banner-msg {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.banner-rail {
+		min-width: 0;
+	}
+	.banner.err {
+		background: #3d1818;
+		color: #f0b4b4;
+	}
+	.banner.info {
+		background: var(--banner-bg);
+		color: var(--banner-fg);
+	}
+	.banner.botlog {
+		background: var(--botlog-bg);
+		color: var(--botlog-fg);
+		font-weight: 600;
+		letter-spacing: 0.02em;
+	}
+	.banner.empty {
+		background: var(--chrome-1);
+		color: transparent;
+	}
+
+	.stage {
+		min-height: 0;
+		height: 100%;
+		max-height: 100%;
+		overflow: hidden;
+		position: relative;
+		z-index: 1;
+		display: flex;
+		flex-direction: column;
+	}
+	.stage > :global(*) {
+		flex: 1;
+		min-height: 0;
+	}
+	.grade-inline {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 0.35rem;
+		flex-shrink: 0;
+		opacity: 1;
+		transition: opacity 0.4s ease;
+	}
+	.grade-inline strong {
+		font-size: 0.68rem;
+		font-weight: 800;
+		letter-spacing: 0.07em;
+		text-transform: uppercase;
+	}
+	.grade-inline.top strong { color: var(--ui-to, #7dcea0); }
+	.grade-inline.good strong { color: #b8d47a; }
+	.grade-inline.doubtful strong { color: var(--accent, #e8c57a); }
+	.grade-inline.error strong { color: #e09050; }
+	.grade-inline.blunder strong { color: #e07070; }
+	.grade-inline.gone,
+	.g-dot.gone {
+		opacity: 0;
+	}
+	.g-dot {
+		color: var(--muted, #a89888);
+		transition: opacity 0.4s ease;
+	}
+	.g-loss {
+		font-variant-numeric: tabular-nums;
+		font-weight: 800;
+		color: var(--ink);
+	}
+	.g-wgb {
+		font-variant-numeric: tabular-nums;
+		font-weight: 650;
+		font-size: 0.78em;
+		color: var(--muted, #a89888);
+	}
+	.loading {
+		height: 100%;
+		display: grid;
+		place-items: center;
+		color: var(--muted);
+		font-size: 1.1rem;
+	}
+	.speed {
+		min-height: var(--control-h);
+		border: 1px solid var(--chrome-border);
+		border-radius: var(--control-radius);
+		background: var(--chrome-1);
+		color: var(--ink);
+		padding: 0 var(--ui-2);
+		font-family: inherit;
+		font-size: 0.8125rem;
+		font-weight: 650;
+	}
+	.race-alert {
+		position: fixed;
+		z-index: 19000;
+		top: 6.5rem;
+		left: 50%;
+		transform: translateX(-50%);
+		display: flex;
+		align-items: center;
+		gap: var(--ui-3);
+		padding: var(--ui-3) var(--ui-4);
+		border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--chrome-0) 94%, transparent);
+		box-shadow: 0 12px 32px #000a;
+		animation: alert-in 0.25s ease-out;
+	}
+	.race-alert strong { color: var(--accent); }
+	.race-alert span { color: var(--muted); font-size: 0.8125rem; }
+	.result-scrim { position: fixed; inset: 0; z-index: 21000; background: #000a; backdrop-filter: blur(4px); }
+	.result-card {
+		position: fixed;
+		z-index: 21001;
+		left: 50%; top: 50%; transform: translate(-50%, -50%);
+		margin: 0;
+		width: min(34rem, calc(100vw - 2rem));
+		padding: 1.5rem;
+		border: 1px solid var(--chrome-border);
+		border-radius: 16px;
+		background: linear-gradient(145deg, var(--chrome-0), var(--chrome-1));
+		color: var(--ink);
+		box-shadow: 0 24px 70px #000d;
+	}
+	.result-kicker { color: var(--accent); font-size: 0.7rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+	.result-card h2 { margin: var(--ui-2) 0; font-size: 1.75rem; }
+	.result-card p { margin: 0 0 var(--ui-4); color: var(--muted); line-height: 1.55; }
+	.result-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--ui-2); margin-bottom: var(--ui-4); }
+	.result-stats span { padding: var(--ui-3); border-radius: var(--control-radius); background: #0003; color: var(--muted); font-size: 0.75rem; }
+	.result-stats b { display: block; color: var(--ink); font-size: 1rem; }
+	.result-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--ui-2); }
+	@keyframes alert-in { from { opacity: 0; transform: translate(-50%, -8px); } }
+
+	.more-wrap {
+		display: block;
+		position: relative;
+	}
+	.more-btn {
+		min-width: 2.25rem;
+		padding-left: 0.45rem;
+		padding-right: 0.45rem;
+		letter-spacing: 0.06em;
+	}
+	.more-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 20000;
+		border: none;
+		padding: 0;
+		margin: 0;
+		background: transparent;
+	}
+	.more-menu {
+		position: absolute;
+		z-index: 20001;
+		/* directly under the ··· button */
+		top: calc(100% + 6px);
+		right: 0;
+		left: auto;
+		bottom: auto;
+		margin: 0;
+		padding: var(--ui-2);
+		list-style: none;
+		min-width: 11rem;
+		max-height: min(55vh, 360px);
+		overflow-y: auto;
+		-webkit-overflow-scrolling: touch;
+		background: var(--chrome-0, #241810);
+		border: 1px solid var(--chrome-border, #3d2e22);
+		border-radius: 10px;
+		box-shadow: 0 12px 32px #000c;
+	}
+	.more-menu button {
+		display: block;
+		width: 100%;
+		text-align: left;
+		border: none;
+		background: transparent;
+		color: var(--ink, #f3ebe0);
+		padding: var(--ui-2) var(--ui-3);
+		border-radius: var(--control-radius);
+		font-weight: 700;
+		font-size: 0.9rem;
+		cursor: pointer;
+	}
+	.more-menu button:hover {
+		background: color-mix(in srgb, var(--accent, #e8c57a) 18%, transparent);
+	}
+	.more-theme {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--ui-2);
+		padding: var(--ui-2) var(--ui-3);
+		border-top: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 80%, transparent);
+		margin-top: 0.25rem;
+	}
+	.more-lab {
+		font-size: 0.7rem;
+		font-weight: 700;
+		color: var(--muted, #a89888);
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+	}
+
+	/* ========== MOBILE only ========== */
+	@media (max-width: 720px) {
+		.app {
+			grid-template-rows: auto auto minmax(0, 1fr);
+			padding-top: env(safe-area-inset-top, 0);
+		}
+		.chrome {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 0.4rem 0.5rem;
+			padding: 0.45rem 0.6rem;
+			padding-left: max(0.6rem, env(safe-area-inset-left));
+			padding-right: max(0.6rem, env(safe-area-inset-right));
+			min-height: 0;
+		}
+		.brand {
+			flex: 1 1 auto;
+			min-width: 0;
+			gap: 0.4rem;
+		}
+		.logo {
+			font-size: 1.05rem;
+		}
+		.you-elo {
+			font-size: 0.65rem;
+			padding: 0.15rem 0.45rem;
+		}
+		.hud {
+			order: 3;
+			flex: 1 1 100%;
+			width: 100%;
+		}
+		.hud-card {
+			width: 100%;
+			justify-content: space-between;
+			border-radius: 10px;
+			padding: 0.35rem 0.65rem;
+			gap: 0.5rem;
+		}
+		.race-mid {
+			display: none;
+		}
+		.race-bar {
+			width: 3.5rem;
+			min-width: 2.8rem;
+			max-width: 5rem;
+			height: 5px;
+		}
+		.actions {
+			flex: 0 0 auto;
+			gap: 0.35rem;
+			margin-left: auto;
+		}
+		.new {
+			padding: 0.38rem 0.65rem;
+			font-size: 0.78rem;
+		}
+		.banner {
+			height: 1.25rem;
+			line-height: 1.25rem;
+			font-size: 0.68rem;
+		}
+		.xgid-bar {
+			padding: 0.35rem 0.55rem;
+			flex-wrap: wrap;
+		}
+		.xgid-in {
+			min-width: 0;
+			flex: 1 1 100%;
+			font-size: 0.7rem;
+		}
+	}
+
+	/* Short laptop displays (for example a 13-inch MacBook with browser chrome). */
+	@media (min-width: 721px) and (max-height: 820px) {
+		.chrome {
+			min-height: 0;
+			padding-top: 0.35rem;
+			padding-bottom: 0.3rem;
+			row-gap: 0.35rem;
+		}
+		.app { --control-h: 2rem; }
+		.hud-card { padding: 0.28rem 0.8rem; }
+		.banner {
+			height: 1.25rem;
+			line-height: 1.25rem;
+		}
+	}
+</style>

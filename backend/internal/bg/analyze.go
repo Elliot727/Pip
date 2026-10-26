@@ -1,0 +1,174 @@
+package bg
+
+import (
+	"fmt"
+	"sort"
+)
+
+// CandidateAnalysis is a legal checker play evaluated cubeless.
+// Equity is White's money equity from W/G/BG; Loss is the mover's loss
+// relative to the best candidate.
+type CandidateAnalysis struct {
+	Move   Move
+	Equity float64
+	Loss   float64
+	Probs  Probs
+}
+
+type MoveAnalysis struct {
+	BestEquity   float64
+	PlayedEquity float64
+	EquityLoss   float64
+	RollLuck     float64
+	Rank         int // 1 = best
+	Candidates   []CandidateAnalysis
+	BestProbs    Probs
+	PlayedProbs  Probs
+}
+
+// GradeLabel matches the history panel bands (loss in equity).
+func GradeLabel(loss float64) string {
+	switch {
+	case loss < 0.01:
+		return "top"
+	case loss < 0.02:
+		return "good"
+	case loss < 0.04:
+		return "doubtful"
+	case loss < 0.08:
+		return "error"
+	default:
+		return "blunder"
+	}
+}
+
+func moverEquity(eq float64, side Color) float64 {
+	if side == Black {
+		return -eq
+	}
+	return eq
+}
+
+func sameMove(a, b Move) bool {
+	if len(a.Plays) != len(b.Plays) {
+		return false
+	}
+	for i := range a.Plays {
+		if a.Plays[i] != b.Plays[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func positionID(b *Board) (id [28]byte) {
+	for i := 1; i <= 24; i++ {
+		id[i-1] = byte(b.Points[i])
+	}
+	id[24] = byte(b.BarWhite)
+	id[25] = byte(b.BarBlack)
+	id[26] = byte(b.OffWhite)
+	id[27] = byte(b.OffBlack)
+	return
+}
+
+func positionKey(b *Board) string {
+	id := positionID(b)
+	return string(id[:])
+}
+
+func afterMove(b Board, m Move) Board {
+	nb := b.Clone()
+	if len(m.Plays) > 0 {
+		nb.ApplyMoveForced(m)
+	} else {
+		nb.Remaining = nil
+	}
+	return nb
+}
+
+func sameResult(b Board, a, c Move) bool {
+	if sameMove(a, c) {
+		return true
+	}
+	x := afterMove(b, a)
+	y := afterMove(b, c)
+	return positionKey(&x) == positionKey(&y)
+}
+
+func rankedStaticMoves(b Board) []CandidateAnalysis {
+	legal := b.LegalMoves()
+	bestByPos := make(map[string]CandidateAnalysis, len(legal))
+	out := make([]CandidateAnalysis, 0, len(legal))
+	for _, m := range legal {
+		nb := afterMove(b, m)
+		key := positionKey(&nb)
+		if _, seen := bestByPos[key]; seen {
+			continue
+		}
+		pr := EstimateProbs(&nb)
+		cand := CandidateAnalysis{Move: m, Equity: pr.Equity(), Probs: pr}
+		bestByPos[key] = cand
+		out = append(out, cand)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return moverEquity(out[i].Equity, b.Turn) > moverEquity(out[j].Equity, b.Turn)
+	})
+	if len(out) > 0 {
+		best := moverEquity(out[0].Equity, b.Turn)
+		for i := range out {
+			out[i].Loss = best - moverEquity(out[i].Equity, b.Turn)
+		}
+	}
+	return out
+}
+
+// AnalyzeMove separates checker choice from roll luck using the current static
+// evaluator. Roll luck compares the best play for the actual roll with the
+// weighted expectation over all 36 dice outcomes.
+func AnalyzeMove(b Board, played Move, limit int) (MoveAnalysis, error) {
+	ranked := rankedStaticMoves(b)
+	if len(ranked) == 0 {
+		return MoveAnalysis{}, fmt.Errorf("no legal checker move")
+	}
+	playedIndex := -1
+	for i := range ranked {
+		if sameResult(b, ranked[i].Move, played) {
+			playedIndex = i
+			break
+		}
+	}
+	if playedIndex < 0 {
+		return MoveAnalysis{}, fmt.Errorf("played move is not legal")
+	}
+
+	actualBest := moverEquity(ranked[0].Equity, b.Turn)
+	expected := 0.0
+	for d1 := int8(1); d1 <= 6; d1++ {
+		for d2 := d1; d2 <= 6; d2++ {
+			probe := b
+			probe.SetDice(d1, d2)
+			choices := rankedStaticMoves(probe)
+			best := moverEquity(Cubeless(&probe), b.Turn)
+			if len(choices) > 0 {
+				best = moverEquity(choices[0].Equity, b.Turn)
+			}
+			weight := 1.0
+			if d1 != d2 {
+				weight = 2
+			}
+			expected += weight * best / 36.0
+		}
+	}
+
+	all := ranked
+	if limit > 0 && len(all) > limit {
+		all = all[:limit]
+	}
+	return MoveAnalysis{
+		BestEquity: ranked[0].Equity, PlayedEquity: ranked[playedIndex].Equity,
+		EquityLoss: ranked[playedIndex].Loss, RollLuck: actualBest - expected,
+		Rank: playedIndex + 1, Candidates: all,
+		BestProbs: ranked[0].Probs, PlayedProbs: ranked[playedIndex].Probs,
+	}, nil
+}
