@@ -19,7 +19,7 @@ import (
 )
 
 // TestRatingHistory migrates a database from before rating_history, finishes
-// two rated games, and checks the history endpoint's order and limit.
+// three rated games, and checks that limit keeps the newest rows, oldest first.
 func TestRatingHistory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pip.db")
 	seedOldSchema(t, path)
@@ -74,6 +74,11 @@ func TestRatingHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	id3 := resignQuiet(t, store, bg.DiffPly1Narrow)
+	r3, err := database.GetRating(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := store.Resign(id1); !errors.Is(err, game.ErrFinished) {
 		t.Fatalf("second resign: %v", err)
 	}
@@ -81,6 +86,7 @@ func TestRatingHistory(t *testing.T) {
 	want := map[string]db.RatingHistory{
 		id1: {GameID: id1, Bot: bg.DiffBasic0.String(), Result: "resigned", Rating: r1.Rating, RD: r1.RD},
 		id2: {GameID: id2, Bot: bg.DiffAggressive0.String(), Result: "resigned", Rating: r2.Rating, RD: r2.RD},
+		id3: {GameID: id3, Bot: bg.DiffPly1Narrow.String(), Result: "resigned", Rating: r3.Rating, RD: r3.RD},
 	}
 	tests := []struct {
 		name    string
@@ -88,9 +94,9 @@ func TestRatingHistory(t *testing.T) {
 		status  int
 		wantIDs []string
 	}{
-		{name: "oldest first", query: "", status: http.StatusOK, wantIDs: []string{id1, id2}},
-		{name: "limit one is the oldest", query: "?limit=1", status: http.StatusOK, wantIDs: []string{id1}},
-		{name: "limit two", query: "?limit=2", status: http.StatusOK, wantIDs: []string{id1, id2}},
+		{name: "oldest first", query: "", status: http.StatusOK, wantIDs: []string{id1, id2, id3}},
+		{name: "limit one is the newest", query: "?limit=1", status: http.StatusOK, wantIDs: []string{id3}},
+		{name: "limit two is the most recent", query: "?limit=2", status: http.StatusOK, wantIDs: []string{id2, id3}},
 		{name: "invalid limit", query: "?limit=0", status: http.StatusBadRequest},
 	}
 	for _, tc := range tests {
@@ -127,8 +133,8 @@ func TestRatingHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if human.Games != 9 || human.Wins != 4 || human.Losses != 5 {
-		t.Fatalf("human record after two games: %+v", human)
+	if human.Games != 10 || human.Wins != 4 || human.Losses != 6 {
+		t.Fatalf("human record after three games: %+v", human)
 	}
 }
 

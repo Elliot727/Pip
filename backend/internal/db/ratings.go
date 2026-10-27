@@ -471,17 +471,16 @@ VALUES (?, ?, ?, ?, ?, ?)`,
 	return err
 }
 
-// ListHumanRatingHistory returns rating history oldest first.
+// ListHumanRatingHistory returns the most recent limit rows, oldest first.
 // limit uses the same default and cap as the game history list.
 func (d *DB) ListHumanRatingHistory(limit int) ([]RatingHistory, error) {
 	if limit <= 0 || limit > HistoryMaxLimit {
 		limit = HistoryDefaultLimit
 	}
 	rows, err := d.sql.Query(`
-SELECT game_id, played_at, bot, result, rating, rd
-FROM rating_history
-ORDER BY played_at ASC, id ASC
-LIMIT ?`, limit)
+SELECT game_id, played_at, bot, result, rating, rd FROM (
+  SELECT * FROM rating_history ORDER BY played_at DESC, id DESC LIMIT ?
+) ORDER BY played_at ASC, id ASC`, limit)
 	if err != nil {
 		return nil, err
 	}
