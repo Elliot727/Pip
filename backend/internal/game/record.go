@@ -116,12 +116,13 @@ func (s *Store) persist(sess *Session, status string) {
 	}
 }
 
-// ListHistory returns recent saved games.
-func (s *Store) ListHistory(limit int) ([]db.GameSummary, error) {
+// ListHistory returns saved games for the history list.
+// The second result is an opaque cursor for the next page, or "" when the page is the last.
+func (s *Store) ListHistory(q db.HistoryQuery) ([]db.GameSummary, string, error) {
 	if s.db == nil {
-		return nil, nil
+		return nil, "", nil
 	}
-	return s.db.ListGames(limit)
+	return s.db.ListGames(q)
 }
 
 // GetHistory returns one game with decoded move log.

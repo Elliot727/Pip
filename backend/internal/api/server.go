@@ -252,20 +252,20 @@ func (s *Server) positionEncode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) historyList(w http.ResponseWriter, r *http.Request) {
-	limit := 50
-	if requested, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && requested > 0 {
-		limit = requested
+	q, err := parseHistoryQuery(r.URL.Query())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	list, err := s.Store.ListHistory(limit)
+	list, next, err := s.Store.ListHistory(q)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if list == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"games": []any{}})
-		return
+		list = []db.GameSummary{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"games": list})
+	writeJSON(w, http.StatusOK, historyListResponse{Games: list, NextCursor: next})
 }
 
 func (s *Server) historyGet(w http.ResponseWriter, r *http.Request) {
