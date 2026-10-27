@@ -41,6 +41,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/moves", s.legalMoves)
 	mux.HandleFunc("POST /api/v1/analyze", s.analyze)
 	mux.HandleFunc("POST /api/v1/quiz/answer", s.quizAnswer)
+	mux.HandleFunc("GET /api/v1/quiz/next", s.quizNext)
 	mux.HandleFunc("POST /api/v1/spectate", s.spectate)
 	return cors(mux)
 }
