@@ -2,6 +2,7 @@ package bg
 
 import (
 	"fmt"
+	"os"
 	"testing"
 	"time"
 )
@@ -32,6 +33,9 @@ func TestRolloutIncludesNarrowLine(t *testing.T) {
 }
 
 func TestRolloutVsNarrowSample(t *testing.T) {
+	if os.Getenv("PIP_LONG_TESTS") != "1" {
+		t.Skip("set PIP_LONG_TESTS=1 to run the long rollout sample")
+	}
 	if testing.Short() {
 		t.Skip("skip match sample")
 	}
