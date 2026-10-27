@@ -123,6 +123,13 @@ func NewStore(database *db.DB) *Store {
 	return &Store{byID: make(map[string]*Session), db: database}
 }
 
+// SessionCount returns the number of live in-memory games.
+func (s *Store) SessionCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.byID)
+}
+
 func newID() string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
