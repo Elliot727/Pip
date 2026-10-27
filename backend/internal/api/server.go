@@ -36,6 +36,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/history", s.historyList)
 	mux.HandleFunc("GET /api/v1/history/{id}", s.historyGet)
 	mux.HandleFunc("GET /api/v1/ratings", s.ratings)
+	mux.HandleFunc("GET /api/v1/ratings/human/history", s.humanRatingHistory)
 	mux.HandleFunc("GET /api/v1/bots", s.bots)
 	mux.HandleFunc("GET /api/v1/config/grades", s.grades)
 	mux.HandleFunc("GET /api/v1/trainer/opening", s.openingTrainer)
@@ -289,6 +290,23 @@ func (s *Server) historyGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
+}
+
+func (s *Server) humanRatingHistory(w http.ResponseWriter, r *http.Request) {
+	limit, err := parseListLimit(r.URL.Query().Get("limit"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	list, err := s.Store.HumanRatingHistory(limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if list == nil {
+		list = []db.RatingHistory{}
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 func (s *Server) ratings(w http.ResponseWriter, r *http.Request) {

@@ -433,10 +433,31 @@ func (s *Store) recordHumanResult(sess *Session) {
 		return
 	}
 	after, err := s.db.GetRating(rating.HumanID)
-	if err == nil && before != nil {
+	if err != nil {
+		return
+	}
+	if before != nil {
 		d := after.Elo - before.Elo
 		sess.Message += fmt.Sprintf("  Rating %d → %d (%+d).", before.Elo, after.Elo, d)
 	}
+	_ = s.db.AppendRatingHistory(db.RatingHistory{
+		GameID: sess.ID,
+		Bot:    sess.Diff.String(),
+		Result: ratingHistoryResult(sess),
+		Rating: after.Rating,
+		RD:     after.RD,
+	})
+}
+
+// ratingHistoryResult matches the game-history vocabulary: win, loss, or resigned.
+func ratingHistoryResult(sess *Session) string {
+	if sess.Result == "resigned" {
+		return "resigned"
+	}
+	if sess.Winner == bg.White.String() {
+		return "win"
+	}
+	return "loss"
 }
 
 // resolveTurnsLocked runs from the current side-to-move with dice already set.
@@ -638,4 +659,12 @@ func (s *Store) Ratings() (*db.RatingSummary, error) {
 		return nil, err
 	}
 	return &db.RatingSummary{Players: players, Pairs: pairs}, nil
+}
+
+// HumanRatingHistory returns the human rating after each finished game, oldest first.
+func (s *Store) HumanRatingHistory(limit int) ([]db.RatingHistory, error) {
+	if s.db == nil {
+		return []db.RatingHistory{}, nil
+	}
+	return s.db.ListHumanRatingHistory(limit)
 }

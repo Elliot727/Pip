@@ -120,6 +120,17 @@ CREATE TABLE IF NOT EXISTS rating_match (
 );
 CREATE INDEX IF NOT EXISTS idx_rating_match_at ON rating_match(played_at DESC);
 CREATE INDEX IF NOT EXISTS idx_rating_elo ON rating(rating DESC);
+-- Human rating after each rated game. Existing rows are left alone; no backfill.
+CREATE TABLE IF NOT EXISTS rating_history (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id   TEXT NOT NULL UNIQUE,
+  played_at INTEGER NOT NULL,
+  bot       TEXT NOT NULL,
+  result    TEXT NOT NULL,
+  rating    REAL NOT NULL,
+  rd        REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rating_history_played ON rating_history(played_at, id);
 `)
 	if err != nil {
 		return err
@@ -434,6 +445,55 @@ ON CONFLICT(player_a, player_b) DO UPDATE SET
 		}
 	}
 	return tx.Commit()
+}
+
+// RatingHistory is the human rating and RD after one finished rated game.
+type RatingHistory struct {
+	GameID   string  `json:"gameId"`
+	PlayedAt int64   `json:"playedAt"`
+	Bot      string  `json:"bot"`
+	Result   string  `json:"result"` // win | loss | resigned
+	Rating   float64 `json:"rating"`
+	RD       float64 `json:"rd"`
+}
+
+// AppendRatingHistory stores the human rating after a rated game.
+// playedAt defaults to now. game_id is unique, so a game is recorded once.
+func (d *DB) AppendRatingHistory(h RatingHistory) error {
+	played := h.PlayedAt
+	if played == 0 {
+		played = time.Now().Unix()
+	}
+	_, err := d.sql.Exec(`
+INSERT INTO rating_history (game_id, played_at, bot, result, rating, rd)
+VALUES (?, ?, ?, ?, ?, ?)`,
+		h.GameID, played, h.Bot, h.Result, h.Rating, h.RD)
+	return err
+}
+
+// ListHumanRatingHistory returns the most recent limit rows, oldest first.
+// limit uses the same default and cap as the game history list.
+func (d *DB) ListHumanRatingHistory(limit int) ([]RatingHistory, error) {
+	if limit <= 0 || limit > HistoryMaxLimit {
+		limit = HistoryDefaultLimit
+	}
+	rows, err := d.sql.Query(`
+SELECT game_id, played_at, bot, result, rating, rd FROM (
+  SELECT * FROM rating_history ORDER BY played_at DESC, id DESC LIMIT ?
+) ORDER BY played_at ASC, id ASC`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RatingHistory
+	for rows.Next() {
+		var h RatingHistory
+		if err := rows.Scan(&h.GameID, &h.PlayedAt, &h.Bot, &h.Result, &h.Rating, &h.RD); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
 }
 
 func (d *DB) ListRecentMatches(limit int) ([]MatchRow, error) {
