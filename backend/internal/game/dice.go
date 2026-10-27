@@ -4,6 +4,7 @@ import (
 	crand "crypto/rand"
 	"encoding/binary"
 	"math/big"
+	"math/rand"
 	mrand "math/rand/v2"
 )
 
@@ -46,4 +47,17 @@ func seedFromCrypto() uint64 {
 		return mrand.Uint64()
 	}
 	return binary.LittleEndian.Uint64(b[:])
+}
+
+// newDiceRNG returns a per-game generator. seed is the full int64 bit pattern.
+func newDiceRNG(seed int64) *rand.Rand {
+	return rand.New(rand.NewSource(seed))
+}
+
+func (sess *Session) rollDie() int8 {
+	return int8(sess.rng.Intn(6) + 1)
+}
+
+func (sess *Session) rollDice() (int8, int8) {
+	return sess.rollDie(), sess.rollDie()
 }
