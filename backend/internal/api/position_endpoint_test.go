@@ -1,0 +1,244 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/game"
+)
+
+// XGIDs from TestXGIDRealRoundTrip, including the no-roll "00" dice.
+var rulesAuditXGIDS = []string{
+	"XGID=-b----E-C---eE---c-e----B-:0:0:1:31:0:0:0:0:10",
+	"XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:10",
+	"XGID=-b----E-C---eE---c-e----B-:0:0:-1:00:0:0:0:0:10",
+	"XGID=-b----E-C---eE---c-e----AA:0:0:1:51:0:0:0:0:10",
+	"XGID=-E----------------------e-:0:0:-1:66:0:0:0:0:10",
+	"XGID=aBaB--C-A---dE--ac-e----B-:0:0:1:42:0:0:0:0:10",
+}
+
+func TestPositionParseEncodeRoundTrip(t *testing.T) {
+	store := game.NewStore(nil)
+	h := New(store).Handler()
+	before := store.SessionCount()
+
+	for _, id := range rulesAuditXGIDS {
+		t.Run(id, func(t *testing.T) {
+			board, err := bg.ParseXGID(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			parseRec := postJSON(t, h, "/api/v1/position/parse", map[string]string{"xgid": id})
+			if parseRec.Code != http.StatusOK {
+				t.Fatalf("parse status %d body %s", parseRec.Code, parseRec.Body.Bytes())
+			}
+			var parsed struct {
+				Position positionReq `json:"position"`
+				PipWhite int         `json:"pipWhite"`
+				PipBlack int         `json:"pipBlack"`
+			}
+			if err := json.Unmarshal(parseRec.Body.Bytes(), &parsed); err != nil {
+				t.Fatal(err)
+			}
+			if parsed.PipWhite != board.PipCount(bg.White) || parsed.PipBlack != board.PipCount(bg.Black) {
+				t.Fatalf("pips %d/%d, board %d/%d", parsed.PipWhite, parsed.PipBlack, board.PipCount(bg.White), board.PipCount(bg.Black))
+			}
+			if len(parsed.Position.Points) != 25 || parsed.Position.Points[0] != 0 {
+				t.Fatalf("points %+v", parsed.Position.Points)
+			}
+
+			encodeRec := postJSON(t, h, "/api/v1/position/encode", parsed.Position)
+			if encodeRec.Code != http.StatusOK {
+				t.Fatalf("encode status %d body %s", encodeRec.Code, encodeRec.Body.Bytes())
+			}
+			var encoded struct {
+				XGID string `json:"xgid"`
+			}
+			if err := json.Unmarshal(encodeRec.Body.Bytes(), &encoded); err != nil {
+				t.Fatal(err)
+			}
+			if encoded.XGID != id {
+				t.Fatalf("round-trip\n got %s\nwant %s", encoded.XGID, id)
+			}
+		})
+	}
+
+	if store.SessionCount() != before {
+		t.Fatalf("sessions %d, want %d", store.SessionCount(), before)
+	}
+}
+
+func TestPositionParseEncodeErrors(t *testing.T) {
+	store := game.NewStore(nil)
+	h := New(store).Handler()
+	before := store.SessionCount()
+
+	tests := []struct {
+		name    string
+		path    string
+		body    string
+		wantErr string
+	}{
+		{
+			name:    "parse bad xgid",
+			path:    "/api/v1/position/parse",
+			body:    `{"xgid":"not an xgid"}`,
+			wantErr: "invalid XGID: need position and fields",
+		},
+		{
+			name:    "parse empty xgid",
+			path:    "/api/v1/position/parse",
+			body:    `{"xgid":""}`,
+			wantErr: "invalid XGID: need position and fields",
+		},
+		{
+			name:    "parse invalid json",
+			path:    "/api/v1/position/parse",
+			body:    `{`,
+			wantErr: "invalid json",
+		},
+		{
+			name:    "encode invalid json",
+			path:    "/api/v1/position/encode",
+			body:    `{`,
+			wantErr: "invalid json",
+		},
+		{
+			name:    "encode points longer than 25",
+			path:    "/api/v1/position/encode",
+			body:    `{"points":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"barWhite":0,"barBlack":0,"offWhite":0,"offBlack":0,"turn":"white","dice":[1,2]}`,
+			wantErr: "points must have length 25",
+		},
+		{
+			name:    "encode non-zero points[0]",
+			path:    "/api/v1/position/encode",
+			body:    `{"points":[1,0,0,0,0,0,5,0,3,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,2],"barWhite":0,"barBlack":0,"offWhite":0,"offBlack":0,"turn":"white","dice":[3,1]}`,
+			wantErr: "points[0] must be zero",
+		},
+		{
+			name:    "encode dice of 0",
+			path:    "/api/v1/position/encode",
+			body:    `{"points":[0,-2,0,0,0,0,5,0,3,0,0,0,-5,5,0,0,0,-3,0,-5,0,0,0,0,2],"barWhite":0,"barBlack":0,"offWhite":0,"offBlack":0,"turn":"white","dice":[0,1]}`,
+			wantErr: "dice must be 1–6",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tt.path, bytes.NewBufferString(tt.body))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status %d, want 400, body %s", rec.Code, rec.Body.Bytes())
+			}
+			var got struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("body %s: %v", rec.Body.Bytes(), err)
+			}
+			if got.Error != tt.wantErr {
+				t.Fatalf("error %q, want %q", got.Error, tt.wantErr)
+			}
+		})
+	}
+
+	if store.SessionCount() != before {
+		t.Fatalf("sessions %d, want %d", store.SessionCount(), before)
+	}
+}
+
+func TestEncodeNoRollAndPartialDice(t *testing.T) {
+	h := New(nil).Handler()
+	noRoll := startingMovesBody()
+	noRoll["dice"] = []int{0, 0}
+	partial03 := startingMovesBody()
+	partial03["dice"] = []int{0, 3}
+	partial30 := startingMovesBody()
+	partial30["dice"] = []int{3, 0}
+
+	tests := []struct {
+		name     string
+		path     string
+		body     map[string]any
+		status   int
+		wantErr  string
+		wantXGID string
+	}{
+		{
+			name:     "encode accepts no roll",
+			path:     "/api/v1/position/encode",
+			body:     noRoll,
+			status:   http.StatusOK,
+			wantXGID: "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:10",
+		},
+		{
+			name:    "encode rejects 0,3",
+			path:    "/api/v1/position/encode",
+			body:    partial03,
+			status:  http.StatusBadRequest,
+			wantErr: "dice must be 1–6",
+		},
+		{
+			name:    "encode rejects 3,0",
+			path:    "/api/v1/position/encode",
+			body:    partial30,
+			status:  http.StatusBadRequest,
+			wantErr: "dice must be 1–6",
+		},
+		{
+			name:    "moves rejects no roll",
+			path:    "/api/v1/moves",
+			body:    noRoll,
+			status:  http.StatusBadRequest,
+			wantErr: "dice must be 1–6",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := postJSON(t, h, tt.path, tt.body)
+			if rec.Code != tt.status {
+				t.Fatalf("status %d, want %d, body %s", rec.Code, tt.status, rec.Body.Bytes())
+			}
+			if tt.wantErr != "" {
+				var got struct {
+					Error string `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Error != tt.wantErr {
+					t.Fatalf("error %q, want %q", got.Error, tt.wantErr)
+				}
+				return
+			}
+			var got struct {
+				XGID string `json:"xgid"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.XGID != tt.wantXGID {
+				t.Fatalf("xgid %s, want %s", got.XGID, tt.wantXGID)
+			}
+		})
+	}
+}
+
+func postJSON(t *testing.T, h http.Handler, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}

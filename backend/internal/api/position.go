@@ -6,9 +6,9 @@ import (
 	"github.com/Elliot727/pip-backend/internal/bg"
 )
 
-// positionReq is the JSON board for POST /api/v1/moves.
-// /position/encode, /apply, and /analyze can decode into this same struct
-// and call parsePosition; those routes are not wired here.
+// positionReq is the JSON board shared by POST /api/v1/moves and
+// POST /api/v1/position/encode. /apply and /analyze can decode into
+// this same struct and call parsePosition.
 type positionReq struct {
 	// Points is length 25: index 0 is unused, indices 1–24 are the points
 	// (positive White, negative Black). See parsePosition.
@@ -21,7 +21,9 @@ type positionReq struct {
 	Dice     [2]int `json:"dice"`
 }
 
-// parsePosition checks req and returns the board /moves will evaluate.
+// parsePosition checks req and returns the board the caller will use.
+// allowNoRoll is only for /position/encode: dice [0,0] means no roll yet
+// (XGID "00"). /moves passes false, so it still requires a real roll.
 //
 // points must have length 25, not 24. fetchLegalMoves in
 // frontend/src/lib/api.ts posts board.points unchanged. Those arrays are
@@ -30,9 +32,14 @@ type positionReq struct {
 // [25]int8 JSON, and startingBoard's Array(25). A shorter array used to
 // be zero-filled and a longer one truncated, which silently moved or
 // dropped checkers.
-func parsePosition(req positionReq) (bg.Board, error) {
+func parsePosition(req positionReq, allowNoRoll bool) (bg.Board, error) {
 	if len(req.Points) != 25 {
 		return bg.Board{}, errors.New("points must have length 25")
+	}
+	// Index 0 is unused. Copying into Board.Points would drop a value here,
+	// so a non-zero count is an invalid position rather than a quiet ignore.
+	if req.Points[0] != 0 {
+		return bg.Board{}, errors.New("points[0] must be zero")
 	}
 	// Bar and off are counts, so a negative is invalid. A negative point
 	// is not: that sign means Black checkers.
@@ -80,9 +87,32 @@ func parsePosition(req positionReq) (bg.Board, error) {
 		return bg.Board{}, errors.New("turn must be white or black")
 	}
 
+	if req.Dice == [2]int{} {
+		if !allowNoRoll {
+			return bg.Board{}, errors.New("dice must be 1–6")
+		}
+		return b, nil
+	}
 	if req.Dice[0] < 1 || req.Dice[0] > 6 || req.Dice[1] < 1 || req.Dice[1] > 6 {
 		return bg.Board{}, errors.New("dice must be 1–6")
 	}
 	b.SetDice(int8(req.Dice[0]), int8(req.Dice[1]))
 	return b, nil
+}
+
+// positionFromBoard is the JSON shape parse returns and encode accepts.
+func positionFromBoard(b bg.Board) positionReq {
+	points := make([]int, 25)
+	for i := 1; i <= 24; i++ {
+		points[i] = int(b.Points[i])
+	}
+	return positionReq{
+		Points:   points,
+		BarWhite: int(b.BarWhite),
+		BarBlack: int(b.BarBlack),
+		OffWhite: int(b.OffWhite),
+		OffBlack: int(b.OffBlack),
+		Turn:     b.Turn.String(),
+		Dice:     [2]int{int(b.Dice[0]), int(b.Dice[1])},
+	}
 }
