@@ -56,8 +56,7 @@ func NameForID(id string) string {
 	if id == HumanID {
 		return "You"
 	}
-	if len(id) > 4 && id[:4] == "bot:" {
-		d := bg.ParseDifficulty(id[4:])
+	if d, ok := DiffFromBotID(id); ok {
 		return d.Label()
 	}
 	return id
@@ -73,16 +72,20 @@ func KindForID(id string) string {
 
 // BotLevelForID returns 0 for human, 1–DiffMax for bots.
 func BotLevelForID(id string) int {
-	if len(id) > 4 && id[:4] == "bot:" {
-		return int(bg.ParseDifficulty(id[4:]))
+	if d, ok := DiffFromBotID(id); ok {
+		return int(d)
 	}
 	return 0
 }
 
-// DiffFromBotID parses bot:xxx → Difficulty; ok=false if not a bot id.
+// DiffFromBotID parses bot:xxx → Difficulty; ok=false if not a known bot id.
 func DiffFromBotID(id string) (bg.Difficulty, bool) {
 	if len(id) > 4 && id[:4] == "bot:" {
-		return bg.ParseDifficulty(id[4:]), true
+		d, err := bg.ParseDifficulty(id[4:])
+		if err != nil {
+			return 0, false
+		}
+		return d, true
 	}
 	return 0, false
 }

@@ -1,6 +1,9 @@
 package bg
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseDifficultyLadder(t *testing.T) {
 	cases := []struct {
@@ -31,13 +34,40 @@ func TestParseDifficultyLadder(t *testing.T) {
 		{"10", DiffRollout},
 		{"11", DiffPly3Narrow},
 		{"14", DiffPly3Rollout},
-		{"", DiffPly2Full}, // default
-		{"unknown", DiffPly2Full},
+		{"", DiffPly2Full}, // empty still defaults
+		{"ply9", 0},
+		{"unknown", 0},
+	}
+	ids := map[string]bool{}
+	for _, id := range DifficultyIDs() {
+		ids[id] = true
+	}
+	if len(ids) != 14 {
+		t.Fatalf("DifficultyIDs()=%d want 14", len(ids))
 	}
 	for _, c := range cases {
-		got := ParseDifficulty(c.in)
+		got, err := ParseDifficulty(c.in)
+		if c.in == "ply9" || c.in == "unknown" {
+			if err == nil {
+				t.Errorf("ParseDifficulty(%q) err=nil, want error", c.in)
+				continue
+			}
+			for id := range ids {
+				if !strings.Contains(err.Error(), id) {
+					t.Errorf("ParseDifficulty(%q) error %q missing %s", c.in, err, id)
+				}
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("ParseDifficulty(%q) unexpected err: %v", c.in, err)
+			continue
+		}
 		if got != c.want {
 			t.Errorf("ParseDifficulty(%q)=%v want %v", c.in, got, c.want)
+		}
+		if ids[c.in] && got.String() != c.in {
+			t.Errorf("ParseDifficulty(%q) bot id %q", c.in, got.String())
 		}
 	}
 }
@@ -86,8 +116,9 @@ func TestDifficultyLabels(t *testing.T) {
 		if d.String() == "" || d.Label() == "" {
 			t.Errorf("empty string/label for %d", d)
 		}
-		if ParseDifficulty(d.String()) != d {
-			t.Errorf("ParseDifficulty(%q)=%v want %v", d.String(), ParseDifficulty(d.String()), d)
+		got, err := ParseDifficulty(d.String())
+		if err != nil || got != d {
+			t.Errorf("ParseDifficulty(%q)=%v err=%v want %v", d.String(), got, err, d)
 		}
 	}
 }

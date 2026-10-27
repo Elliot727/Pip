@@ -9,6 +9,7 @@ import (
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/game"
+	"github.com/Elliot727/pip-backend/internal/rating"
 )
 
 type Server struct {
@@ -32,6 +33,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/history", s.historyList)
 	mux.HandleFunc("GET /api/v1/history/{id}", s.historyGet)
 	mux.HandleFunc("GET /api/v1/ratings", s.ratings)
+	mux.HandleFunc("GET /api/v1/bots", s.bots)
 	mux.HandleFunc("GET /api/v1/trainer/opening", s.openingTrainer)
 	mux.HandleFunc("POST /api/v1/moves", s.legalMoves)
 	mux.HandleFunc("POST /api/v1/spectate", s.spectate)
@@ -49,9 +51,17 @@ func (s *Server) spectate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	white := bg.Bot{Diff: bg.ParseDifficulty(req.WhiteDifficulty)}
-	black := bg.Bot{Diff: bg.ParseDifficulty(req.BlackDifficulty)}
-	writeJSON(w, http.StatusOK, bg.PlaySpectatorMatch(white, black))
+	white, err := bg.ParseDifficulty(req.WhiteDifficulty)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	black, err := bg.ParseDifficulty(req.BlackDifficulty)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, bg.PlaySpectatorMatch(bg.Bot{Diff: white}, bg.Bot{Diff: black}))
 }
 
 func (s *Server) openingTrainer(w http.ResponseWriter, r *http.Request) {
@@ -90,13 +100,14 @@ type startReq struct {
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
-	diff := bg.DiffPly2Full
 	var req startReq
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		if req.Difficulty != "" {
-			diff = bg.ParseDifficulty(req.Difficulty)
-		}
+	}
+	diff, err := bg.ParseDifficulty(req.Difficulty)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	sess, err := s.Store.Start(diff)
 	if err != nil {
@@ -150,9 +161,10 @@ func (s *Server) loadXGID(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	diff := bg.DiffPly2Full
-	if req.Difficulty != "" {
-		diff = bg.ParseDifficulty(req.Difficulty)
+	diff, err := bg.ParseDifficulty(req.Difficulty)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	sess, err := s.Store.LoadXGID(req.XGID, diff)
 	if err != nil {
@@ -263,6 +275,41 @@ func (s *Server) ratings(w http.ResponseWriter, r *http.Request) {
 		sum.Pairs = []db.PairStat{}
 	}
 	writeJSON(w, http.StatusOK, sum)
+}
+
+type botInfo struct {
+	ID     string  `json:"id"`
+	Label  string  `json:"label"`
+	Rating float64 `json:"rating"`
+	RD     float64 `json:"rd"`
+}
+
+func (s *Server) bots(w http.ResponseWriter, r *http.Request) {
+	stored := map[string]db.PlayerRating{}
+	sum, err := s.Store.Ratings()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if sum != nil {
+		for _, p := range sum.Players {
+			stored[p.ID] = p
+		}
+	}
+	out := make([]botInfo, 0, int(bg.DiffMax))
+	for d := bg.DiffRandom; d <= bg.DiffMax; d++ {
+		info := botInfo{ID: d.String(), Label: d.Label()}
+		if p, ok := stored[rating.BotID(d)]; ok {
+			info.Rating = p.Rating
+			info.RD = p.RD
+		} else {
+			seed := rating.SeedRating(rating.BotID(d))
+			info.Rating = seed.R
+			info.RD = seed.RD
+		}
+		out = append(out, info)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
