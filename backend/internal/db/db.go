@@ -28,6 +28,8 @@ type GameSummary struct {
 	Equity    float64 `json:"equity"`
 	OpenW     int     `json:"openW"`
 	OpenB     int     `json:"openB"`
+	// Result is "" for a normal game and "resigned" when the human resigned.
+	Result string `json:"result,omitempty"`
 }
 
 type GameDetail struct {
@@ -91,17 +93,49 @@ CREATE TABLE IF NOT EXISTS game (
   ply_count   INTEGER NOT NULL DEFAULT 0,
   equity      REAL NOT NULL DEFAULT 0,
   format      INTEGER NOT NULL DEFAULT 1,
-  moves       BLOB NOT NULL
+  moves       BLOB NOT NULL,
+  result      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_game_created ON game(created_at DESC);
 `)
 	if err != nil {
 		return err
 	}
+	if err := d.ensureGameResultColumn(); err != nil {
+		return err
+	}
 	return d.migrateRatings()
 }
 
-func (d *DB) UpsertGame(id string, created time.Time, botName string, h gamelog.Header, events []gamelog.Event, status string, winner uint8, equity float64) error {
+// ensureGameResultColumn adds game.result on databases created before resign.
+func (d *DB) ensureGameResultColumn() error {
+	rows, err := d.sql.Query(`PRAGMA table_info(game)`)
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "result" {
+			found = true
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil || found {
+		return err
+	}
+	_, err = d.sql.Exec(`ALTER TABLE game ADD COLUMN result TEXT NOT NULL DEFAULT ''`)
+	return err
+}
+
+func (d *DB) UpsertGame(id string, created time.Time, botName string, h gamelog.Header, events []gamelog.Event, status string, winner uint8, equity float64, result string) error {
 	blob, err := gamelog.Encode(h, events)
 	if err != nil {
 		return err
@@ -117,17 +151,18 @@ func (d *DB) UpsertGame(id string, created time.Time, botName string, h gamelog.
 		ended = time.Now().Unix()
 	}
 	_, err = d.sql.Exec(`
-INSERT INTO game (id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, open_w, open_b, ply_count, equity, format, moves)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+INSERT INTO game (id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, open_w, open_b, ply_count, equity, format, moves, result)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   ended_at=excluded.ended_at,
   status=excluded.status,
   winner=excluded.winner,
   ply_count=excluded.ply_count,
   equity=excluded.equity,
-  moves=excluded.moves
+  moves=excluded.moves,
+  result=excluded.result
 `, id, created.Unix(), ended, status, botName, int(h.BotLevel), int(h.First), int(winner),
-		int(h.OpenW), int(h.OpenB), ply, equity, blob)
+		int(h.OpenW), int(h.OpenB), ply, equity, blob, result)
 	return err
 }
 
@@ -145,7 +180,7 @@ func (d *DB) ListGames(limit int) ([]GameSummary, error) {
 	}
 	// Hide abandoned restarts — only finished games + the current playing one.
 	rows, err := d.sql.Query(`
-SELECT id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, ply_count, equity, open_w, open_b
+SELECT id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, ply_count, equity, open_w, open_b, result
 FROM game
 WHERE status IN ('finished', 'playing')
 ORDER BY created_at DESC LIMIT ?`, limit)
@@ -159,7 +194,7 @@ ORDER BY created_at DESC LIMIT ?`, limit)
 		var ended sql.NullInt64
 		var first, winner int
 		if err := rows.Scan(&g.ID, &g.CreatedAt, &ended, &g.Status, &g.BotName, &g.BotLevel,
-			&first, &winner, &g.PlyCount, &g.Equity, &g.OpenW, &g.OpenB); err != nil {
+			&first, &winner, &g.PlyCount, &g.Equity, &g.OpenW, &g.OpenB, &g.Result); err != nil {
 			return nil, err
 		}
 		if ended.Valid {
@@ -181,10 +216,10 @@ func (d *DB) GetGame(id string) (*GameDetail, error) {
 	var first, winner, format int
 	var blob []byte
 	err := d.sql.QueryRow(`
-SELECT id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, ply_count, equity, open_w, open_b, format, moves
+SELECT id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, ply_count, equity, open_w, open_b, format, moves, result
 FROM game WHERE id=?`, id).Scan(
 		&g.ID, &g.CreatedAt, &ended, &g.Status, &g.BotName, &g.BotLevel,
-		&first, &winner, &g.PlyCount, &g.Equity, &g.OpenW, &g.OpenB, &format, &blob,
+		&first, &winner, &g.PlyCount, &g.Equity, &g.OpenW, &g.OpenB, &format, &blob, &g.Result,
 	)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("game not found")

@@ -1,0 +1,281 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/game"
+	"github.com/Elliot727/pip-backend/internal/gamelog"
+	"github.com/Elliot727/pip-backend/internal/rating"
+)
+
+func newHandler(t *testing.T) http.Handler {
+	t.Helper()
+	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("close db: %v", err)
+		}
+	})
+	return New(game.NewStore(database)).Handler()
+}
+
+func doJSON(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequest(method, path, &buf)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func decodeJSON(t *testing.T, rec *httptest.ResponseRecorder, dest any) {
+	t.Helper()
+	if err := json.Unmarshal(rec.Body.Bytes(), dest); err != nil {
+		t.Fatalf("decode %s: %v body=%s", rec.Result().Status, err, rec.Body.String())
+	}
+}
+
+// startQuietGame loads a white-to-play position so the bot never searches.
+func startQuietGame(t *testing.T, h http.Handler) string {
+	t.Helper()
+	board := bg.NewStartingBoard()
+	board.Turn = bg.White
+	board.SetDice(3, 1)
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/xgid", map[string]string{
+		"xgid":       bg.EncodeXGID(&board),
+		"difficulty": "random",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("start game: %d %s", rec.Code, rec.Body.String())
+	}
+	var st struct {
+		ID       string `json:"id"`
+		GameOver bool   `json:"gameOver"`
+	}
+	decodeJSON(t, rec, &st)
+	if st.ID == "" || st.GameOver {
+		t.Fatalf("expected a live game, got %+v", st)
+	}
+	return st.ID
+}
+
+type playerSnap struct {
+	Games  int
+	Wins   int
+	Losses int
+	Rating float64
+}
+
+type ratingSnap struct {
+	players   map[string]playerSnap
+	pairGames int
+}
+
+func fetchRatings(t *testing.T, h http.Handler) ratingSnap {
+	t.Helper()
+	rec := doJSON(t, h, http.MethodGet, "/api/v1/ratings", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ratings: %d %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Players []struct {
+			ID     string  `json:"id"`
+			Games  int     `json:"games"`
+			Wins   int     `json:"wins"`
+			Losses int     `json:"losses"`
+			Rating float64 `json:"rating"`
+		} `json:"players"`
+		Pairs []struct {
+			Games int `json:"games"`
+		} `json:"pairs"`
+	}
+	decodeJSON(t, rec, &body)
+	snap := ratingSnap{players: map[string]playerSnap{}}
+	for _, p := range body.Players {
+		snap.players[p.ID] = playerSnap{Games: p.Games, Wins: p.Wins, Losses: p.Losses, Rating: p.Rating}
+	}
+	for _, p := range body.Pairs {
+		snap.pairGames += p.Games
+	}
+	return snap
+}
+
+func TestResignUpdatesRatingsOnce(t *testing.T) {
+	h := newHandler(t)
+	before := fetchRatings(t, h)
+	id := startQuietGame(t, h)
+	botID := rating.BotID(bg.DiffRandom)
+
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/resign", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resign: %d %s", rec.Code, rec.Body.String())
+	}
+	var resigned struct {
+		GameOver bool   `json:"gameOver"`
+		Winner   string `json:"winner"`
+	}
+	decodeJSON(t, rec, &resigned)
+	if !resigned.GameOver || resigned.Winner != "black" {
+		t.Fatalf("resign response: %+v", resigned)
+	}
+
+	got := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+	if got.Code != http.StatusOK {
+		t.Fatalf("get: %d %s", got.Code, got.Body.String())
+	}
+	var state struct {
+		GameOver bool   `json:"gameOver"`
+		Winner   string `json:"winner"`
+	}
+	decodeJSON(t, got, &state)
+	if !state.GameOver || state.Winner != "black" {
+		t.Fatalf("GET /game: %+v", state)
+	}
+
+	after := fetchRatings(t, h)
+	humanBefore := before.players[rating.HumanID]
+	humanAfter := after.players[rating.HumanID]
+	botBefore := before.players[botID]
+	botAfter := after.players[botID]
+	if humanAfter.Games != humanBefore.Games+1 || humanAfter.Losses != humanBefore.Losses+1 || humanAfter.Wins != humanBefore.Wins {
+		t.Fatalf("human record: before %+v after %+v", humanBefore, humanAfter)
+	}
+	if humanAfter.Rating >= humanBefore.Rating {
+		t.Fatalf("human rating did not drop: before %v after %v", humanBefore.Rating, humanAfter.Rating)
+	}
+	if botAfter.Games != botBefore.Games+1 || botAfter.Wins != botBefore.Wins+1 || botAfter.Losses != botBefore.Losses {
+		t.Fatalf("bot record: before %+v after %+v", botBefore, botAfter)
+	}
+	if botAfter.Rating <= botBefore.Rating {
+		t.Fatalf("bot rating did not rise: before %v after %v", botBefore.Rating, botAfter.Rating)
+	}
+	if after.pairGames != before.pairGames+1 {
+		t.Fatalf("pair games: before %d after %d", before.pairGames, after.pairGames)
+	}
+	for pid, p := range after.players {
+		if pid == rating.HumanID || pid == botID {
+			continue
+		}
+		if p != before.players[pid] {
+			t.Fatalf("rating changed for %s", pid)
+		}
+	}
+
+	hist := doJSON(t, h, http.MethodGet, "/api/v1/history", nil)
+	if hist.Code != http.StatusOK {
+		t.Fatalf("history: %d %s", hist.Code, hist.Body.String())
+	}
+	var list struct {
+		Games []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+			Winner string `json:"winner"`
+			Result string `json:"result"`
+		} `json:"games"`
+	}
+	decodeJSON(t, hist, &list)
+	if len(list.Games) != 1 {
+		t.Fatalf("history len %d: %+v", len(list.Games), list.Games)
+	}
+	row := list.Games[0]
+	if row.ID != id || row.Status != "finished" || row.Winner != "black" || row.Result != "resigned" {
+		t.Fatalf("history row: %+v", row)
+	}
+
+	detail := doJSON(t, h, http.MethodGet, "/api/v1/history/"+id, nil)
+	if detail.Code != http.StatusOK {
+		t.Fatalf("history detail: %d %s", detail.Code, detail.Body.String())
+	}
+	var full struct {
+		Result string `json:"result"`
+		Log    struct {
+			Events []struct {
+				Kind   uint8 `json:"kind"`
+				Winner uint8 `json:"winner"`
+			} `json:"events"`
+		} `json:"log"`
+	}
+	decodeJSON(t, detail, &full)
+	if full.Result != "resigned" {
+		t.Fatalf("detail result %q", full.Result)
+	}
+	if len(full.Log.Events) == 0 {
+		t.Fatal("gamelog has no events")
+	}
+	end := full.Log.Events[len(full.Log.Events)-1]
+	if end.Kind != gamelog.KindEnd || end.Winner != gamelog.SideBlack {
+		t.Fatalf("end event: %+v", end)
+	}
+
+	again := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/resign", nil)
+	if again.Code != http.StatusConflict {
+		t.Fatalf("second resign: %d %s", again.Code, again.Body.String())
+	}
+	final := fetchRatings(t, h)
+	if final.players[rating.HumanID] != humanAfter || final.players[botID] != botAfter || final.pairGames != after.pairGames {
+		t.Fatalf("second resign changed ratings: human %+v bot %+v pairs %d", final.players[rating.HumanID], final.players[botID], final.pairGames)
+	}
+	hist2 := doJSON(t, h, http.MethodGet, "/api/v1/history", nil)
+	var list2 struct {
+		Games []struct {
+			ID string `json:"id"`
+		} `json:"games"`
+	}
+	decodeJSON(t, hist2, &list2)
+	if len(list2.Games) != 1 || list2.Games[0].ID != id {
+		t.Fatalf("history after second resign: %+v", list2.Games)
+	}
+}
+
+func TestResignErrors(t *testing.T) {
+	h := newHandler(t)
+	id := startQuietGame(t, h)
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/resign", nil); rec.Code != http.StatusOK {
+		t.Fatalf("setup resign: %d %s", rec.Code, rec.Body.String())
+	}
+	before := fetchRatings(t, h)
+
+	tests := []struct {
+		name string
+		id   string
+		want int
+	}{
+		{name: "unknown game", id: "missing-game", want: http.StatusNotFound},
+		{name: "already finished", id: id, want: http.StatusConflict},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+tc.id+"/resign", nil)
+			if rec.Code != tc.want {
+				t.Fatalf("status %d, want %d, body %s", rec.Code, tc.want, rec.Body.String())
+			}
+			var body struct {
+				Error string `json:"error"`
+			}
+			decodeJSON(t, rec, &body)
+			if body.Error == "" {
+				t.Fatal("expected an error message")
+			}
+		})
+	}
+
+	after := fetchRatings(t, h)
+	if after.players[rating.HumanID] != before.players[rating.HumanID] || after.pairGames != before.pairGames {
+		t.Fatal("404/409 resign changed ratings")
+	}
+}

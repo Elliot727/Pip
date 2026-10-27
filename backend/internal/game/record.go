@@ -108,6 +108,7 @@ func (s *Store) persist(sess *Session, status string) {
 		status,
 		winner,
 		eq,
+		sess.Result,
 	)
 	// Starting a new game: drop other half-finished sessions from the history list
 	if status == "playing" {

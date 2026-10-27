@@ -3,6 +3,7 @@ package game
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -21,7 +22,9 @@ type Session struct {
 	Message  string    `json:"message,omitempty"`
 	GameOver bool      `json:"gameOver"`
 	Winner   string    `json:"winner,omitempty"` // white|black|none
-	LastBot  []bg.Play `json:"lastBotPlays,omitempty"`
+	// Result is "" for a normal finish and "resigned" when the human resigns.
+	Result  string    `json:"-"`
+	LastBot []bg.Play `json:"lastBotPlays,omitempty"`
 	// LastBotDice is the roll the bot actually played (or passed on) this half-turn.
 	// Separate from Board.Dice, which is always the side currently to move.
 	LastBotDice [2]int8 `json:"-"`
@@ -210,9 +213,7 @@ func (s *Store) Start(diff bg.Difficulty) (*Session, error) {
 	s.resolveTurnsLocked(sess)
 	s.persist(sess, "playing")
 	if sess.GameOver {
-		sess.appendEnd()
-		s.persist(sess, "finished")
-		s.recordHumanResult(sess)
+		s.finishLocked(sess)
 	}
 	s.mu.Unlock()
 
@@ -264,11 +265,7 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 	}
 	s.persist(sess, "playing")
 	if sess.GameOver {
-		if len(sess.LogEvents) == 0 || sess.LogEvents[len(sess.LogEvents)-1].Kind != gamelog.KindEnd {
-			sess.appendEnd()
-		}
-		s.persist(sess, "finished")
-		s.recordHumanResult(sess)
+		s.finishLocked(sess)
 	}
 	s.mu.Unlock()
 	return sess, nil
@@ -347,9 +344,7 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 		sess.GameOver = true
 		sess.Winner = w.String()
 		sess.Message = "You win!"
-		sess.appendEnd()
-		s.persist(sess, "finished")
-		s.recordHumanResult(sess)
+		s.finishLocked(sess)
 		return sess, nil
 	}
 
@@ -362,16 +357,46 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 	sess.Message += fmt.Sprintf(" Bot rolls %d–%d.", d1, d2)
 	s.resolveTurnsLocked(sess)
 	if sess.GameOver {
-		// end event may already be appended in applyBotTurn path
-		if len(sess.LogEvents) == 0 || sess.LogEvents[len(sess.LogEvents)-1].Kind != gamelog.KindEnd {
-			sess.appendEnd()
-		}
-		s.persist(sess, "finished")
-		s.recordHumanResult(sess)
+		s.finishLocked(sess)
 	} else {
 		s.persist(sess, "playing")
 	}
 	return sess, nil
+}
+
+// ErrFinished is returned when a game that is already over is resigned.
+var ErrFinished = errors.New("game already finished")
+
+// Resign ends the game as a single-game loss for the human and records it
+// through the same history and Glicko-2 path as a normal finish.
+func (s *Store) Resign(id string) (*Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.byID[id]
+	if !ok {
+		return nil, fmt.Errorf("game not found")
+	}
+	if sess.GameOver {
+		return nil, ErrFinished
+	}
+	sess.GameOver = true
+	sess.HumanTurn = false
+	sess.Winner = bg.Black.String()
+	sess.Result = "resigned"
+	sess.Message = "You resigned."
+	s.finishLocked(sess)
+	return sess, nil
+}
+
+// finishLocked writes the gamelog end event, saves history, and updates ratings.
+// Caller holds mu. GameOver and Winner are already set. A second call would
+// rate the game again, so callers must invoke it only on the transition to finished.
+func (s *Store) finishLocked(sess *Session) {
+	if len(sess.LogEvents) == 0 || sess.LogEvents[len(sess.LogEvents)-1].Kind != gamelog.KindEnd {
+		sess.appendEnd()
+	}
+	s.persist(sess, "finished")
+	s.recordHumanResult(sess)
 }
 
 // recordHumanResult updates Glicko-2 for human (White) vs the bot (Black).
