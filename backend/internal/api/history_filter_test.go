@@ -163,6 +163,7 @@ func TestHistoryFilters(t *testing.T) {
 		{name: "minGrade doubtful", q: url.Values{"minGrade": {"doubtful"}}, want: []string{"f-blunder", "d-resign", "c-doubt"}},
 		{name: "minGrade good", q: url.Values{"minGrade": {"good"}}, want: []string{"f-blunder", "e-play", "d-resign", "c-doubt", "b-good"}},
 		{name: "minGrade top", q: url.Values{"minGrade": {"top"}}, want: all},
+		{name: "limit 10000", q: url.Values{"limit": {"10000"}}, want: all},
 		{
 			name: "combined",
 			q:    url.Values{"bot": {"basic"}, "result": {"win"}, "from": {"2026-01-05"}, "to": {"2026-01-05"}, "minGrade": {"blunder"}},
@@ -374,8 +375,8 @@ func TestHistoryBadParams(t *testing.T) {
 		{name: "minGrade", q: url.Values{"minGrade": {"optimal"}}, want: "invalid minGrade"},
 		{name: "minGrade case", q: url.Values{"minGrade": {"Blunder"}}, want: "invalid minGrade"},
 		{name: "limit zero", q: url.Values{"limit": {"0"}}, want: "invalid limit"},
-		{name: "limit negative", q: url.Values{"limit": {"-3"}}, want: "invalid limit"},
-		{name: "limit over max", q: url.Values{"limit": {"101"}}, want: "invalid limit"},
+		{name: "limit negative", q: url.Values{"limit": {"-1"}}, want: "invalid limit"},
+		{name: "limit over max", q: url.Values{"limit": {"10001"}}, want: "invalid limit"},
 		{name: "limit text", q: url.Values{"limit": {"abc"}}, want: "invalid limit"},
 		{name: "cursor", q: url.Values{"cursor": {"@@@"}}, want: "invalid cursor"},
 		{name: "cursor payload", q: url.Values{"cursor": {junk}}, want: "invalid cursor"},

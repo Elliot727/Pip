@@ -14,7 +14,8 @@ const (
 	// HistoryDefaultLimit is the page size when the client omits limit.
 	HistoryDefaultLimit = 50
 	// HistoryMaxLimit is the largest page size the list accepts.
-	HistoryMaxLimit = 100
+	// The history UI requests 10000, which was the cap before paging.
+	HistoryMaxLimit = 10000
 )
 
 // HistoryQuery is a filtered, keyset-paged read of saved games.
