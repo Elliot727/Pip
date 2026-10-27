@@ -1,6 +1,7 @@
 import type { HistoryDetail } from '$lib/api';
+import { gradeFromMilli, type GradeLabel } from '$lib/grades';
 
-export type GradeBand = 'top' | 'good' | 'doubtful' | 'error' | 'blunder';
+export type GradeBand = GradeLabel;
 
 export type GradeMix = Record<GradeBand, number>;
 
@@ -30,11 +31,7 @@ export type CareerStats = {
 const EMPTY_MIX: GradeMix = { top: 0, good: 0, doubtful: 0, error: 0, blunder: 0 };
 
 export function gradeBand(lossMilli: number): GradeBand {
-	if (lossMilli < 10) return 'top';
-	if (lossMilli < 20) return 'good';
-	if (lossMilli < 40) return 'doubtful';
-	if (lossMilli < 80) return 'error';
-	return 'blunder';
+	return gradeFromMilli(lossMilli);
 }
 
 export function careerFromDetails(details: HistoryDetail[]): CareerStats {

@@ -1,5 +1,7 @@
 /** FSRS-4.5 scheduler (open-spaced-repetition). Days internally; due is epoch ms. */
 
+import { gradeFromMilli } from './grades';
+
 export type Rating = 1 | 2 | 3 | 4; // Again, Hard, Good, Easy
 
 export type FsrsState = 'new' | 'learning' | 'review' | 'relearning';
@@ -118,9 +120,8 @@ export function review(card: FsrsCard, rating: Rating, now = Date.now()): FsrsCa
 }
 
 export function ratingFromLoss(lossMilli: number, originalLossMilli: number): Rating {
-	if (lossMilli <= 0) return 3;
-	if (lossMilli < 10) return 3;
-	if (lossMilli < 20) return 2;
-	if (lossMilli < originalLossMilli * 0.5) return 2;
+	const band = gradeFromMilli(lossMilli);
+	if (band === 'top') return 3;
+	if (band === 'good' || lossMilli < originalLossMilli * 0.5) return 2;
 	return 1;
 }

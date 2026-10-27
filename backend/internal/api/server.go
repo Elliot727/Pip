@@ -37,6 +37,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/history/{id}", s.historyGet)
 	mux.HandleFunc("GET /api/v1/ratings", s.ratings)
 	mux.HandleFunc("GET /api/v1/bots", s.bots)
+	mux.HandleFunc("GET /api/v1/config/grades", s.grades)
 	mux.HandleFunc("GET /api/v1/trainer/opening", s.openingTrainer)
 	mux.HandleFunc("POST /api/v1/moves", s.legalMoves)
 	mux.HandleFunc("POST /api/v1/analyze", s.analyze)
@@ -99,6 +100,10 @@ func (s *Server) legalMoves(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) grades(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, bg.GradeBands)
 }
 
 type startReq struct {

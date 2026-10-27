@@ -13,6 +13,7 @@
 	import EquityGraph from '$lib/components/EquityGraph.svelte';
 	import { summarizeSkills, tagGame, type SkillSummary, type TaggedDecision } from '$lib/coach';
 	import { careerFromDetails, mixPct, type CareerStats, type GradeBand } from '$lib/analytics';
+	import { gradeFromMilli } from '$lib/grades';
 	import { extractBlunders, loadBank, mergeCards, saveBank } from '$lib/blunderBank';
 
 	type Props = {
@@ -82,11 +83,9 @@
 
 	function gradeLoss(lossMilli?: number) {
 		if (lossMilli == null) return null;
-		if (lossMilli >= 80) return 'blunder';
-		if (lossMilli >= 40) return 'error';
-		if (lossMilli >= 20) return 'doubtful';
-		if (lossMilli >= 10) return 'good';
-		return 'optimal';
+		const label = gradeFromMilli(lossMilli);
+		// The log has always printed this band as "optimal".
+		return label === 'top' ? 'optimal' : label;
 	}
 
 	function playLabel(plays: Play[]) {

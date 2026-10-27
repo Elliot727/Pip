@@ -53,22 +53,52 @@ func TestAnalyzeMoveDedupsSamePosition(t *testing.T) {
 	}
 }
 
-func TestGradeLabelBands(t *testing.T) {
-	cases := []struct {
-		loss float64
-		want string
-	}{
-		{0, "top"},
-		{0.009, "top"},
-		{0.015, "good"},
-		{0.03, "doubtful"},
-		{0.06, "error"},
-		{0.12, "blunder"},
+func TestGradeLabelExactThresholds(t *testing.T) {
+	if len(GradeBands) < 2 || GradeBands[len(GradeBands)-1].MaxLoss != nil {
+		t.Fatal("bands must end with an unbounded residual")
 	}
-	for _, tc := range cases {
-		if got := GradeLabel(tc.loss); got != tc.want {
-			t.Errorf("GradeLabel(%v)=%q want %q", tc.loss, got, tc.want)
+	type tc struct {
+		name      string
+		loss      float64
+		checkLoss bool
+		milli     int
+		hasMilli  bool
+		want      string
+	}
+	cases := []tc{{
+		name: "zero", loss: 0, checkLoss: true, milli: 0, hasMilli: true, want: GradeBands[0].Label,
+	}}
+	for i, band := range GradeBands {
+		if band.MaxLoss == nil {
+			floor := *GradeBands[i-1].MaxLoss
+			cases = append(cases, tc{
+				name: band.Label + " at previous ceiling", loss: floor, checkLoss: true,
+				milli: int(floor*1000 + 0.5), hasMilli: true, want: band.Label,
+			})
+			continue
 		}
+		limit := *band.MaxLoss
+		next := GradeBands[i+1].Label
+		milli := int(limit*1000 + 0.5)
+		cases = append(cases,
+			tc{name: band.Label + " just under", loss: math.Nextafter(limit, math.Inf(-1)), checkLoss: true, want: band.Label},
+			tc{name: band.Label + " milli just under", milli: milli - 1, hasMilli: true, want: band.Label},
+			tc{name: band.Label + " exactly at ceiling", loss: limit, checkLoss: true, milli: milli, hasMilli: true, want: next},
+		)
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.checkLoss {
+				if got := GradeLabel(c.loss); got != c.want {
+					t.Errorf("GradeLabel(%v)=%q want %q", c.loss, got, c.want)
+				}
+			}
+			if c.hasMilli {
+				if got := GradeFromMilli(uint16(c.milli)); got != c.want {
+					t.Errorf("GradeFromMilli(%d)=%q want %q", c.milli, got, c.want)
+				}
+			}
+		})
 	}
 }
 
