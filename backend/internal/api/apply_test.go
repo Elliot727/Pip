@@ -41,6 +41,13 @@ func TestApply(t *testing.T) {
 	ending.Points[24] = -15
 	ending.SetDice(6, 5)
 
+	// 13/7 (6) and 13/8 (5) each stand alone; both continuations are closed
+	// on 2. Only one die can be played, so it must be the larger.
+	oneDie := bg.Board{Turn: bg.White, OffWhite: 14}
+	oneDie.Points[13] = 1
+	oneDie.Points[2] = -2
+	oneDie.SetDice(6, 5)
+
 	// Every white entry point is closed, so the roll is a pass.
 	blocked := bg.Board{Turn: bg.White, BarWhite: 1, OffWhite: 14, OffBlack: 3}
 	for p := 19; p <= 24; p++ {
@@ -135,6 +142,24 @@ func TestApply(t *testing.T) {
 			plays:   []bg.Play{},
 			wantErr: "illegal move",
 		},
+		{
+			name:    "smaller die when the larger is playable",
+			board:   oneDie,
+			plays:   []bg.Play{{From: 13, To: 8}},
+			wantErr: "illegal move",
+		},
+		{
+			name:  "more than 4 plays",
+			board: opening,
+			plays: []bg.Play{
+				{From: 8, To: 5},
+				{From: 6, To: 5},
+				{From: 13, To: 10},
+				{From: 24, To: 23},
+				{From: 13, To: 11},
+			},
+			wantErr: "at most 4 plays",
+		},
 	}
 
 	for _, tt := range tests {
@@ -148,6 +173,13 @@ func TestApply(t *testing.T) {
 			}
 			if tt.name == "partial move" && maxPlayCount(tt.board) <= len(tt.plays) {
 				t.Fatalf("partial fixture uses %d plays, legal turns use at most %d", len(tt.plays), maxPlayCount(tt.board))
+			}
+			if tt.name == "smaller die when the larger is playable" {
+				moves := tt.board.LegalMoves()
+				only := []bg.Play{{From: 13, To: 7}}
+				if len(moves) != 1 || !reflect.DeepEqual(moves[0].Plays, only) {
+					t.Fatalf("legal moves %+v, want only 13/7", moves)
+				}
 			}
 
 			rec := postJSON(t, h, "/api/v1/apply", applyRequest{
