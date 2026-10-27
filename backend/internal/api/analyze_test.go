@@ -1,0 +1,314 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
+)
+
+func TestCandidateLossesAreOrdered(t *testing.T) {
+	b := bg.NewStartingBoard()
+	b.Turn = bg.White
+	b.SetDice(3, 1)
+	resp, err := assembleAnalysis(context.Background(), b, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Candidates) < 2 {
+		t.Fatalf("candidates %d, want at least 2", len(resp.Candidates))
+	}
+	best := resp.Candidates[0].Equity
+	for i, c := range resp.Candidates {
+		if math.Abs(c.Loss-(best-c.Equity)) > 1e-12 {
+			t.Fatalf("candidate %d loss %v, want best-equity %v", i, c.Loss, best-c.Equity)
+		}
+		if c.Grade != bg.GradeLabel(c.Loss) {
+			t.Fatalf("candidate %d grade %q, want %q", i, c.Grade, bg.GradeLabel(c.Loss))
+		}
+		if i == 0 {
+			if c.Loss != 0 {
+				t.Fatalf("best loss %v, want 0", c.Loss)
+			}
+			continue
+		}
+		if c.Loss < resp.Candidates[i-1].Loss {
+			t.Fatalf("loss decreased at %d: %v then %v", i, resp.Candidates[i-1].Loss, c.Loss)
+		}
+	}
+}
+
+func TestAnalyze(t *testing.T) {
+	h := New(nil).Handler()
+	opening := nestedOpening()
+	blocked := nestedBlocked()
+
+	b := bg.NewStartingBoard()
+	b.Turn = bg.White
+	xgid := bg.EncodeXGID(&b)
+
+	cases := []struct {
+		name    string
+		body    any
+		raw     string
+		status  int
+		wantErr string
+		check   func(*testing.T, *httptest.ResponseRecorder)
+	}{
+		{
+			name:   "opening 3-1 top is 8/5 6/5",
+			body:   opening,
+			status: http.StatusOK,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				resp := decodeAnalyze(t, rec)
+				if resp.EquityType != equityTypeCubeless {
+					t.Fatalf("equityType %q", resp.EquityType)
+				}
+				if len(resp.Candidates) == 0 || resp.Candidates[0].Notation != "8/5 6/5" {
+					t.Fatalf("top %q, want 8/5 6/5", notationAt(resp, 0))
+				}
+				if resp.BestIndex != 0 {
+					t.Fatalf("bestIndex %d", resp.BestIndex)
+				}
+				if resp.PlayedIndex != nil {
+					t.Fatal("playedIndex set without played")
+				}
+			},
+		},
+		{
+			name: "xgid opening 3-1 top is 8/5 6/5",
+			body: map[string]any{
+				"xgid":  xgid,
+				"dice":  []int{3, 1},
+				"depth": "basic",
+			},
+			status: http.StatusOK,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				resp := decodeAnalyze(t, rec)
+				if len(resp.Candidates) == 0 || resp.Candidates[0].Notation != "8/5 6/5" {
+					t.Fatalf("top %q, want 8/5 6/5", notationAt(resp, 0))
+				}
+			},
+		},
+		{
+			name:   "no legal move is empty",
+			body:   blocked,
+			status: http.StatusOK,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				resp := decodeAnalyze(t, rec)
+				if len(resp.Candidates) != 0 {
+					t.Fatalf("candidates %+v, want none", resp.Candidates)
+				}
+				if resp.EquityType != equityTypeCubeless {
+					t.Fatalf("equityType %q", resp.EquityType)
+				}
+			},
+		},
+		{
+			name:   "same input is deterministic",
+			body:   opening,
+			status: http.StatusOK,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				again := postAnalyze(t, h, mustJSON(t, opening), context.Background())
+				if again.Code != http.StatusOK {
+					t.Fatalf("second status %d body %s", again.Code, again.Body.Bytes())
+				}
+				if rec.Body.String() != again.Body.String() {
+					t.Fatalf("outputs differ\n%s\n%s", rec.Body.String(), again.Body.String())
+				}
+			},
+		},
+		{
+			name: "bad position is 400",
+			body: func() map[string]any {
+				body := flatOpening()
+				points := body["points"].([]int)
+				body["points"] = points[:24]
+				return body
+			}(),
+			status:  http.StatusBadRequest,
+			wantErr: "points must have length 25",
+		},
+		{
+			name:    "invalid json is 400",
+			raw:     "{",
+			status:  http.StatusBadRequest,
+			wantErr: "invalid json",
+		},
+		{
+			name: "unknown depth is 400",
+			body: func() map[string]any {
+				body := nestedOpening()
+				body["depth"] = "ply9"
+				return body
+			}(),
+			status:  http.StatusBadRequest,
+			wantErr: "unknown difficulty",
+		},
+		{
+			name: "played outside limit is included",
+			body: func() map[string]any {
+				body := nestedOpening()
+				body["limit"] = 1
+				body["played"] = map[string]any{
+					"plays": []map[string]int{{"from": 13, "to": 10}, {"from": 24, "to": 23}},
+				}
+				return body
+			}(),
+			status: http.StatusOK,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				resp := decodeAnalyze(t, rec)
+				if len(resp.Candidates) < 2 {
+					t.Fatalf("candidates %d, want played beyond limit included", len(resp.Candidates))
+				}
+				if resp.Candidates[0].Notation != "8/5 6/5" {
+					t.Fatalf("top %q", resp.Candidates[0].Notation)
+				}
+				if resp.PlayedIndex == nil || *resp.PlayedIndex <= 0 || *resp.PlayedIndex >= len(resp.Candidates) {
+					t.Fatalf("playedIndex %v len %d", resp.PlayedIndex, len(resp.Candidates))
+				}
+				got := resp.Candidates[*resp.PlayedIndex]
+				if got.Notation != "13/10 24/23" && got.Notation != "24/23 13/10" {
+					t.Fatalf("played notation %q", got.Notation)
+				}
+				if got.Loss <= 0 || got.Grade != bg.GradeLabel(got.Loss) {
+					t.Fatalf("played loss %v grade %q", got.Loss, got.Grade)
+				}
+			},
+		},
+		{
+			name:   "canceled context times out",
+			body:   opening,
+			status: http.StatusGatewayTimeout,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				var resp struct {
+					Error string `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatal(err)
+				}
+				if resp.Error != "analysis timed out" {
+					t.Fatalf("error %q", resp.Error)
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var raw []byte
+			if tc.raw != "" {
+				raw = []byte(tc.raw)
+			} else {
+				raw = mustJSON(t, tc.body)
+			}
+			ctx := context.Background()
+			if tc.name == "canceled context times out" {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(context.Background())
+				cancel()
+			}
+			rec := postAnalyze(t, h, raw, ctx)
+			if rec.Code != tc.status {
+				t.Fatalf("status %d, want %d, body %s", rec.Code, tc.status, rec.Body.Bytes())
+			}
+			if tc.wantErr != "" {
+				var resp struct {
+					Error string `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(resp.Error, tc.wantErr) {
+					t.Fatalf("error %q, want substring %q", resp.Error, tc.wantErr)
+				}
+			}
+			if tc.check != nil {
+				tc.check(t, rec)
+			}
+		})
+	}
+}
+
+func nestedOpening() map[string]any {
+	return map[string]any{
+		"position": flatOpening(),
+		"depth":    "basic",
+	}
+}
+
+func flatOpening() map[string]any {
+	b := bg.NewStartingBoard()
+	points := make([]int, 25)
+	for i := 1; i <= 24; i++ {
+		points[i] = int(b.Points[i])
+	}
+	return map[string]any{
+		"points":   points,
+		"barWhite": 0,
+		"barBlack": 0,
+		"offWhite": 0,
+		"offBlack": 0,
+		"turn":     "white",
+		"dice":     []int{3, 1},
+	}
+}
+
+func nestedBlocked() map[string]any {
+	points := make([]int, 25)
+	for p := 19; p <= 24; p++ {
+		points[p] = -2
+	}
+	points[12] = -3
+	return map[string]any{
+		"position": map[string]any{
+			"points":   points,
+			"barWhite": 1,
+			"barBlack": 0,
+			"offWhite": 14,
+			"offBlack": 0,
+			"turn":     "white",
+			"dice":     []int{3, 1},
+		},
+		"depth": "basic",
+	}
+}
+
+func postAnalyze(t *testing.T, h http.Handler, raw []byte, ctx context.Context) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/analyze", bytes.NewReader(raw)).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func decodeAnalyze(t *testing.T, rec *httptest.ResponseRecorder) analyzeResponse {
+	t.Helper()
+	var resp analyzeResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func notationAt(resp analyzeResponse, i int) string {
+	if i >= len(resp.Candidates) {
+		return ""
+	}
+	return resp.Candidates[i].Notation
+}

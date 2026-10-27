@@ -123,6 +123,32 @@ func rankedStaticMoves(b Board) []CandidateAnalysis {
 	return out
 }
 
+// RankedStaticMoves is the cubeless-money ranking live games use to grade a
+// checker play. Candidates are best-first for the side to move. A position
+// with no legal checker play returns an empty slice, not the pass sentinel.
+func RankedStaticMoves(b Board) []CandidateAnalysis {
+	ranked := rankedStaticMoves(b)
+	out := make([]CandidateAnalysis, 0, len(ranked))
+	for _, c := range ranked {
+		if len(c.Move.Plays) == 0 {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// CandidateIndex reports where played sits in ranked. Two different play
+// orders that leave the same position count as the same move.
+func CandidateIndex(b Board, ranked []CandidateAnalysis, played Move) (int, bool) {
+	for i := range ranked {
+		if sameResult(b, ranked[i].Move, played) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
 // AnalyzeMove separates checker choice from roll luck using the current static
 // evaluator. Roll luck compares the best play for the actual roll with the
 // weighted expectation over all 36 dice outcomes.
