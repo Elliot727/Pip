@@ -6,14 +6,19 @@ import (
 	"strings"
 )
 
-// XGID uses eXtreme Gammon style IDs:
+// XGID uses the eXtreme Gammon / GNU Backgammon layout:
 //
-//	XGID=<26 pos>:<cube>:<cubeOwner>:<turn>:<dice>:<scO>:<scX>:<crawford>:<matchLen>:<maxCube>
+//	XGID=<26 pos>:<cubeExp>:<cubeOwner>:<turn>:<dice>:<scoreBottom>:<scoreTop>:<rules>:<matchLen>:<maxCube>
 //
-// Position (26 chars): points 1..24 (index 0..23), then X-bar (24), O-bar (25).
-//   Uppercase A–O = X checkers (our Black), lowercase a–o = O (our White).
-// Turn: 1 = O to play (White), -1 = X to play (Black).
+// Position (26 chars):
+//
+//	[0]     Black bar (top). Lowercase a–p = 1–16, or '-'.
+//	[1..24] Points 1..24. Uppercase A–P = White (bottom), lowercase a–p = Black.
+//	[25]    White bar (bottom). Uppercase A–P = 1–16, or '-'.
+//
+// Turn: 1 = White to play, -1 = Black to play.
 // Dice: "00" none, "31" = 3 and 1, "66" doubles.
+// Cube, score, and match fields are accepted and ignored; money-game defaults are written back.
 
 // EncodeXGID builds an XGID for the current board (money game defaults).
 func EncodeXGID(b *Board) string {
@@ -21,19 +26,20 @@ func EncodeXGID(b *Board) string {
 	for i := 0; i < 26; i++ {
 		pos[i] = '-'
 	}
+	// Index p is point p. White (bottom) is uppercase; Black (top) is lowercase.
 	for p := 1; p <= 24; p++ {
 		v := b.Points[p]
 		if v > 0 {
-			pos[p-1] = byte('a' + v - 1) // O / White
+			pos[p] = byte('A' + v - 1)
 		} else if v < 0 {
-			pos[p-1] = byte('A' + (-v) - 1) // X / Black
+			pos[p] = byte('a' + (-v) - 1)
 		}
 	}
 	if b.BarBlack > 0 {
-		pos[24] = byte('A' + b.BarBlack - 1)
+		pos[0] = byte('a' + b.BarBlack - 1)
 	}
 	if b.BarWhite > 0 {
-		pos[25] = byte('a' + b.BarWhite - 1)
+		pos[25] = byte('A' + b.BarWhite - 1)
 	}
 
 	turn := 1
@@ -64,29 +70,32 @@ func ParseXGID(s string) (Board, error) {
 	}
 
 	var b Board
-	for i := 0; i < 24; i++ {
-		n, color := decodePointChar(pos[i])
+	for i := 0; i < 26; i++ {
+		n, color, err := decodePointChar(pos[i])
+		if err != nil {
+			return Board{}, err
+		}
 		if n == 0 {
 			continue
 		}
-		p := i + 1
-		if color == White {
-			b.Points[p] = int8(n)
-		} else {
-			b.Points[p] = -int8(n)
+		switch i {
+		case 0:
+			if color != Black {
+				return Board{}, fmt.Errorf("XGID black bar must be lowercase")
+			}
+			b.BarBlack = int8(n)
+		case 25:
+			if color != White {
+				return Board{}, fmt.Errorf("XGID white bar must be uppercase")
+			}
+			b.BarWhite = int8(n)
+		default:
+			if color == White {
+				b.Points[i] = int8(n)
+			} else {
+				b.Points[i] = -int8(n)
+			}
 		}
-	}
-	if n, color := decodePointChar(pos[24]); n > 0 {
-		if color != Black {
-			return Board{}, fmt.Errorf("X-bar char must be uppercase")
-		}
-		b.BarBlack = int8(n)
-	}
-	if n, color := decodePointChar(pos[25]); n > 0 {
-		if color != White {
-			return Board{}, fmt.Errorf("O-bar char must be lowercase")
-		}
-		b.BarWhite = int8(n)
 	}
 
 	// Off = 15 − on − bar
@@ -106,39 +115,41 @@ func ParseXGID(s string) (Board, error) {
 	b.OffWhite = int8(15 - onW)
 	b.OffBlack = int8(15 - onB)
 
-	// turn
+	// turn: 1 = White (bottom), -1 = Black (top). Anything else is not an XGID turn.
 	turn, err := strconv.Atoi(parts[3])
-	if err != nil {
-		return Board{}, fmt.Errorf("bad turn field")
+	if err != nil || (turn != 1 && turn != -1) {
+		return Board{}, fmt.Errorf("bad turn field %q", parts[3])
 	}
-	if turn >= 0 {
+	if turn == 1 {
 		b.Turn = White
 	} else {
 		b.Turn = Black
 	}
 
-	// dice
 	dice := parts[4]
-	if len(dice) >= 2 && dice != "00" {
-		d1 := int8(dice[0] - '0')
-		d2 := int8(dice[1] - '0')
-		if d1 >= 1 && d1 <= 6 && d2 >= 1 && d2 <= 6 {
-			b.SetDice(d1, d2)
-		}
+	switch {
+	case dice == "00":
+		// no roll yet
+	case len(dice) == 2 && dice[0] >= '1' && dice[0] <= '6' && dice[1] >= '1' && dice[1] <= '6':
+		b.SetDice(int8(dice[0]-'0'), int8(dice[1]-'0'))
+	default:
+		return Board{}, fmt.Errorf("invalid XGID dice %q", dice)
 	}
 
 	return b, nil
 }
 
-func decodePointChar(c byte) (n int, color Color) {
-	if c == '-' {
-		return 0, None
+// decodePointChar maps one XGID cell. Uppercase is White, lowercase is Black.
+// A–P / a–p are counts 1–16 (GNU Backgammon's range); '-' is empty.
+func decodePointChar(c byte) (n int, color Color, err error) {
+	switch {
+	case c == '-':
+		return 0, None, nil
+	case c >= 'A' && c <= 'P':
+		return int(c - 'A' + 1), White, nil
+	case c >= 'a' && c <= 'p':
+		return int(c - 'a' + 1), Black, nil
+	default:
+		return 0, None, fmt.Errorf("invalid XGID point char %q", c)
 	}
-	if c >= 'A' && c <= 'O' {
-		return int(c - 'A' + 1), Black
-	}
-	if c >= 'a' && c <= 'o' {
-		return int(c - 'a' + 1), White
-	}
-	return 0, None
 }

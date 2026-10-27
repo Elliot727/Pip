@@ -117,18 +117,20 @@ export function pipCount(b: LocalBoard, side: Side): number {
 }
 
 /**
- * eXtreme Gammon position id. Same layout as backend EncodeXGID.
+ * eXtreme Gammon position id, same layout as backend EncodeXGID.
+ * Index 0 is Black's bar (lowercase), indices 1–24 are points 1–24,
+ * index 25 is White's bar (uppercase). Uppercase checkers are White.
  * Pass dice only when that side still has them to play; otherwise the id uses 00.
  */
 export function encodeXGID(board: LocalBoard, turn: Side, dice?: [number, number] | null): string {
 	const pos = Array<string>(26).fill('-');
 	for (let p = 1; p <= 24; p++) {
 		const v = board.points[p] ?? 0;
-		if (v > 0) pos[p - 1] = String.fromCharCode(97 + v - 1);
-		else if (v < 0) pos[p - 1] = String.fromCharCode(65 + -v - 1);
+		if (v > 0) pos[p] = String.fromCharCode(65 + v - 1);
+		else if (v < 0) pos[p] = String.fromCharCode(97 + -v - 1);
 	}
-	if (board.barBlack > 0) pos[24] = String.fromCharCode(65 + board.barBlack - 1);
-	if (board.barWhite > 0) pos[25] = String.fromCharCode(97 + board.barWhite - 1);
+	if (board.barBlack > 0) pos[0] = String.fromCharCode(97 + board.barBlack - 1);
+	if (board.barWhite > 0) pos[25] = String.fromCharCode(65 + board.barWhite - 1);
 
 	const turnField = turn === 'black' ? -1 : 1;
 	const d1 = dice?.[0] ?? 0;
