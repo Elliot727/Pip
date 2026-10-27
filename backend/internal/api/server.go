@@ -67,42 +67,17 @@ func (s *Server) openingTrainer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"legalMoves": b.LegalMoves()})
 }
 
-type legalMovesReq struct {
-	Points   []int  `json:"points"`
-	BarWhite int    `json:"barWhite"`
-	BarBlack int    `json:"barBlack"`
-	OffWhite int    `json:"offWhite"`
-	OffBlack int    `json:"offBlack"`
-	Turn     string `json:"turn"`
-	Dice     [2]int `json:"dice"`
-}
-
 func (s *Server) legalMoves(w http.ResponseWriter, r *http.Request) {
-	var req legalMovesReq
+	var req positionReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	if req.Dice[0] < 1 || req.Dice[0] > 6 || req.Dice[1] < 1 || req.Dice[1] > 6 {
-		writeErr(w, http.StatusBadRequest, "dice must be 1–6")
+	b, err := parsePosition(req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var b bg.Board
-	for i := 1; i <= 24; i++ {
-		if i < len(req.Points) {
-			b.Points[i] = int8(req.Points[i])
-		}
-	}
-	b.BarWhite = int8(req.BarWhite)
-	b.BarBlack = int8(req.BarBlack)
-	b.OffWhite = int8(req.OffWhite)
-	b.OffBlack = int8(req.OffBlack)
-	if strings.EqualFold(req.Turn, "black") {
-		b.Turn = bg.Black
-	} else {
-		b.Turn = bg.White
-	}
-	b.SetDice(int8(req.Dice[0]), int8(req.Dice[1]))
 	writeJSON(w, http.StatusOK, map[string]any{"legalMoves": b.LegalMoves()})
 }
 
