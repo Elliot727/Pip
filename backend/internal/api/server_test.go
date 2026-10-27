@@ -87,6 +87,14 @@ func TestLegalMovesPositionValidation(t *testing.T) {
 			wantErr: "dice must be 1–6",
 		},
 		{
+			name: "no roll",
+			mutate: func(body map[string]any) {
+				body["dice"] = []int{0, 0}
+			},
+			status:  http.StatusBadRequest,
+			wantErr: "dice must be 1–6",
+		},
+		{
 			name: "negative bar/off counts",
 			mutate: func(body map[string]any) {
 				body["barWhite"] = -1

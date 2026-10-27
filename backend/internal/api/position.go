@@ -21,7 +21,9 @@ type positionReq struct {
 	Dice     [2]int `json:"dice"`
 }
 
-// parsePosition checks req and returns the board /moves will evaluate.
+// parsePosition checks req and returns the board the caller will use.
+// allowNoRoll is only for /position/encode: dice [0,0] means no roll yet
+// (XGID "00"). /moves passes false, so it still requires a real roll.
 //
 // points must have length 25, not 24. fetchLegalMoves in
 // frontend/src/lib/api.ts posts board.points unchanged. Those arrays are
@@ -30,7 +32,7 @@ type positionReq struct {
 // [25]int8 JSON, and startingBoard's Array(25). A shorter array used to
 // be zero-filled and a longer one truncated, which silently moved or
 // dropped checkers.
-func parsePosition(req positionReq) (bg.Board, error) {
+func parsePosition(req positionReq, allowNoRoll bool) (bg.Board, error) {
 	if len(req.Points) != 25 {
 		return bg.Board{}, errors.New("points must have length 25")
 	}
@@ -85,6 +87,12 @@ func parsePosition(req positionReq) (bg.Board, error) {
 		return bg.Board{}, errors.New("turn must be white or black")
 	}
 
+	if req.Dice == [2]int{} {
+		if !allowNoRoll {
+			return bg.Board{}, errors.New("dice must be 1–6")
+		}
+		return b, nil
+	}
 	if req.Dice[0] < 1 || req.Dice[0] > 6 || req.Dice[1] < 1 || req.Dice[1] > 6 {
 		return bg.Board{}, errors.New("dice must be 1–6")
 	}

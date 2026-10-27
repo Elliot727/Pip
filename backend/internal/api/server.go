@@ -73,7 +73,7 @@ func (s *Server) legalMoves(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	b, err := parsePosition(req)
+	b, err := parsePosition(req, false)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -211,7 +211,7 @@ func (s *Server) positionEncode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	b, err := parsePosition(req)
+	b, err := parsePosition(req, true)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

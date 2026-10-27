@@ -11,11 +11,11 @@ import (
 	"github.com/Elliot727/pip-backend/internal/game"
 )
 
-// Canonical XGIDs from the rules-engine audit (TestXGIDRealRoundTrip).
-// Dice are a real roll so parsePosition accepts the encoded position.
-// The audit's "00" dice cases are a no-roll XGID; parsePosition rejects them.
+// XGIDs from TestXGIDRealRoundTrip, including the no-roll "00" dice.
 var rulesAuditXGIDS = []string{
 	"XGID=-b----E-C---eE---c-e----B-:0:0:1:31:0:0:0:0:10",
+	"XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:10",
+	"XGID=-b----E-C---eE---c-e----B-:0:0:-1:00:0:0:0:0:10",
 	"XGID=-b----E-C---eE---c-e----AA:0:0:1:51:0:0:0:0:10",
 	"XGID=-E----------------------e-:0:0:-1:66:0:0:0:0:10",
 	"XGID=aBaB--C-A---dE--ac-e----B-:0:0:1:42:0:0:0:0:10",
@@ -150,6 +150,84 @@ func TestPositionParseEncodeErrors(t *testing.T) {
 
 	if store.SessionCount() != before {
 		t.Fatalf("sessions %d, want %d", store.SessionCount(), before)
+	}
+}
+
+func TestEncodeNoRollAndPartialDice(t *testing.T) {
+	h := New(nil).Handler()
+	noRoll := startingMovesBody()
+	noRoll["dice"] = []int{0, 0}
+	partial03 := startingMovesBody()
+	partial03["dice"] = []int{0, 3}
+	partial30 := startingMovesBody()
+	partial30["dice"] = []int{3, 0}
+
+	tests := []struct {
+		name     string
+		path     string
+		body     map[string]any
+		status   int
+		wantErr  string
+		wantXGID string
+	}{
+		{
+			name:     "encode accepts no roll",
+			path:     "/api/v1/position/encode",
+			body:     noRoll,
+			status:   http.StatusOK,
+			wantXGID: "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:10",
+		},
+		{
+			name:    "encode rejects 0,3",
+			path:    "/api/v1/position/encode",
+			body:    partial03,
+			status:  http.StatusBadRequest,
+			wantErr: "dice must be 1–6",
+		},
+		{
+			name:    "encode rejects 3,0",
+			path:    "/api/v1/position/encode",
+			body:    partial30,
+			status:  http.StatusBadRequest,
+			wantErr: "dice must be 1–6",
+		},
+		{
+			name:    "moves rejects no roll",
+			path:    "/api/v1/moves",
+			body:    noRoll,
+			status:  http.StatusBadRequest,
+			wantErr: "dice must be 1–6",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := postJSON(t, h, tt.path, tt.body)
+			if rec.Code != tt.status {
+				t.Fatalf("status %d, want %d, body %s", rec.Code, tt.status, rec.Body.Bytes())
+			}
+			if tt.wantErr != "" {
+				var got struct {
+					Error string `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Error != tt.wantErr {
+					t.Fatalf("error %q, want %q", got.Error, tt.wantErr)
+				}
+				return
+			}
+			var got struct {
+				XGID string `json:"xgid"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.XGID != tt.wantXGID {
+				t.Fatalf("xgid %s, want %s", got.XGID, tt.wantXGID)
+			}
+		})
 	}
 }
 
