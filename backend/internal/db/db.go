@@ -30,6 +30,17 @@ type GameSummary struct {
 	OpenB     int     `json:"openB"`
 	// Result is "" for a normal game and "resigned" when the human resigned.
 	Result string `json:"result,omitempty"`
+	// GradeCounts tallies the human's graded decisions in this game.
+	GradeCounts GradeCounts `json:"gradeCounts"`
+}
+
+// GradeCounts is how many human decisions fell in each existing grade band.
+type GradeCounts struct {
+	Top      int `json:"top"`
+	Good     int `json:"good"`
+	Doubtful int `json:"doubtful"`
+	Error    int `json:"error"`
+	Blunder  int `json:"blunder"`
 }
 
 type GameDetail struct {
@@ -174,42 +185,6 @@ WHERE status='playing' AND id!=?`, time.Now().Unix(), exceptID)
 	return err
 }
 
-func (d *DB) ListGames(limit int) ([]GameSummary, error) {
-	if limit <= 0 || limit > 10000 {
-		limit = 50
-	}
-	// Hide abandoned restarts — only finished games + the current playing one.
-	rows, err := d.sql.Query(`
-SELECT id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, ply_count, equity, open_w, open_b, result
-FROM game
-WHERE status IN ('finished', 'playing')
-ORDER BY created_at DESC LIMIT ?`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []GameSummary
-	for rows.Next() {
-		var g GameSummary
-		var ended sql.NullInt64
-		var first, winner int
-		if err := rows.Scan(&g.ID, &g.CreatedAt, &ended, &g.Status, &g.BotName, &g.BotLevel,
-			&first, &winner, &g.PlyCount, &g.Equity, &g.OpenW, &g.OpenB, &g.Result); err != nil {
-			return nil, err
-		}
-		if ended.Valid {
-			v := ended.Int64
-			g.EndedAt = &v
-		}
-		g.First = sideName(first)
-		if winner != 0 {
-			g.Winner = sideName(winner)
-		}
-		out = append(out, g)
-	}
-	return out, rows.Err()
-}
-
 func (d *DB) GetGame(id string) (*GameDetail, error) {
 	var g GameDetail
 	var ended sql.NullInt64
@@ -240,6 +215,7 @@ FROM game WHERE id=?`, id).Scan(
 		return nil, fmt.Errorf("decode moves: %w", err)
 	}
 	g.Log = log
+	g.GradeCounts = countsFromEvents(log.Events)
 	return &g, nil
 }
 
