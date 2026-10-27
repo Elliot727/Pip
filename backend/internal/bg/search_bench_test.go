@@ -7,6 +7,9 @@ import (
 )
 
 func TestTrue2PlyIsFastEnough(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy search benchmark")
+	}
 	SetParallelSearch(false)
 	SetCalibrateMode(true)
 	defer SetCalibrateMode(false)
@@ -28,6 +31,9 @@ func TestTrue2PlyIsFastEnough(t *testing.T) {
 }
 
 func TestMatchPly2VsBasicUnder5s(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy search benchmark")
+	}
 	SetParallelSearch(false)
 	SetCalibrateMode(true)
 	defer SetCalibrateMode(false)
@@ -47,6 +53,9 @@ func TestMatchPly2VsBasicUnder5s(t *testing.T) {
 }
 
 func TestMatchPly2FullVsWideUnder12s(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy search benchmark")
+	}
 	SetParallelSearch(false)
 	SetCalibrateMode(true)
 	defer SetCalibrateMode(false)

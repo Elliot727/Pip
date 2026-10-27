@@ -9,6 +9,9 @@ import (
 )
 
 func TestBenchMatchSpeeds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy match-speed benchmark")
+	}
 	type case_ struct {
 		name string
 		a, b bg.Difficulty
