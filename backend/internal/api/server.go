@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -26,6 +27,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/game/start", s.start)
 	mux.HandleFunc("GET /api/v1/game/{id}", s.get)
 	mux.HandleFunc("POST /api/v1/game/{id}/move", s.move)
+	mux.HandleFunc("POST /api/v1/game/{id}/resign", s.resign)
 	mux.HandleFunc("POST /api/v1/game/xgid", s.loadXGID)
 	mux.HandleFunc("POST /api/v1/xgid/encode", s.encodeXGID)
 	mux.HandleFunc("POST /api/v1/position/parse", s.positionParse)
@@ -144,6 +146,22 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		status := http.StatusBadRequest
 		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeErr(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Store.Public(sess))
+}
+
+func (s *Server) resign(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.Store.Resign(r.PathValue("id"))
+	if err != nil {
+		status := http.StatusBadRequest
+		switch {
+		case errors.Is(err, game.ErrFinished):
+			status = http.StatusConflict
+		case strings.Contains(err.Error(), "not found"):
 			status = http.StatusNotFound
 		}
 		writeErr(w, status, err.Error())
