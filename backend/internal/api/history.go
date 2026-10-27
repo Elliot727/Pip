@@ -61,15 +61,11 @@ func parseHistoryQuery(v url.Values) (db.HistoryQuery, error) {
 			return db.HistoryQuery{}, fmt.Errorf("invalid minGrade %q: want top, good, doubtful, error, or blunder", raw)
 		}
 	}
-	if raw := strings.TrimSpace(v.Get("limit")); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 1 || n > db.HistoryMaxLimit {
-			return db.HistoryQuery{}, fmt.Errorf("invalid limit %q: want an integer from 1 to %d", raw, db.HistoryMaxLimit)
-		}
-		q.Limit = n
-	} else {
-		q.Limit = db.HistoryDefaultLimit
+	limit, err := parseListLimit(v.Get("limit"))
+	if err != nil {
+		return db.HistoryQuery{}, err
 	}
+	q.Limit = limit
 	if raw := strings.TrimSpace(v.Get("cursor")); raw != "" {
 		created, id, err := db.ParseHistoryCursor(raw)
 		if err != nil {
@@ -80,6 +76,20 @@ func parseHistoryQuery(v url.Values) (db.HistoryQuery, error) {
 		q.CursorID = id
 	}
 	return q, nil
+}
+
+// parseListLimit reads ?limit= the same way as the game history list.
+// Omitted means the default page size. Anything outside 1..HistoryMaxLimit is rejected.
+func parseListLimit(raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return db.HistoryDefaultLimit, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > db.HistoryMaxLimit {
+		return 0, fmt.Errorf("invalid limit %q: want an integer from 1 to %d", raw, db.HistoryMaxLimit)
+	}
+	return n, nil
 }
 
 // parseHistoryTime accepts YYYY-MM-DD (UTC calendar day) or RFC3339.
