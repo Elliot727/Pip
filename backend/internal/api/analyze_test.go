@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -183,6 +184,49 @@ func TestAnalyze(t *testing.T) {
 			},
 		},
 		{
+			name:   "black opening 3-1 ranks 8/5 6/5 first",
+			body:   nestedBlackOpening(),
+			status: http.StatusOK,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				resp := decodeAnalyze(t, rec)
+				if len(resp.Candidates) < 2 {
+					t.Fatalf("candidates %d, want a ranking", len(resp.Candidates))
+				}
+				if resp.BestIndex != 0 {
+					t.Fatalf("bestIndex %d", resp.BestIndex)
+				}
+				top := resp.Candidates[0]
+				if len(top.Plays) != 2 || top.Plays[0] != (bg.Play{From: 17, To: 20}) || top.Plays[1] != (bg.Play{From: 19, To: 20}) {
+					t.Fatalf("top plays %+v, want 17/20 19/20", top.Plays)
+				}
+				if top.Notation != "8/5 6/5" {
+					t.Fatalf("top %q, want 8/5 6/5", top.Notation)
+				}
+				if top.Loss != 0 {
+					t.Fatalf("best loss %v, want 0", top.Loss)
+				}
+				best := top.Equity
+				for i, c := range resp.Candidates {
+					if c.Notation != blackMoveNotation(c.Plays) {
+						t.Fatalf("candidate %d notation %q, want %q for %+v", i, c.Notation, blackMoveNotation(c.Plays), c.Plays)
+					}
+					if math.Abs(c.Loss-(best-c.Equity)) > 1e-9 {
+						t.Fatalf("candidate %d loss %v, want %v", i, c.Loss, best-c.Equity)
+					}
+					if i == 0 {
+						continue
+					}
+					prev := resp.Candidates[i-1]
+					if c.Equity > prev.Equity+1e-12 {
+						t.Fatalf("equity rose at %d: %v then %v", i, prev.Equity, c.Equity)
+					}
+					if c.Loss+1e-12 < prev.Loss {
+						t.Fatalf("loss fell at %d: %v then %v", i, prev.Loss, c.Loss)
+					}
+				}
+			},
+		},
+		{
 			name:   "canceled context times out",
 			body:   opening,
 			status: http.StatusGatewayTimeout,
@@ -258,6 +302,35 @@ func flatOpening() map[string]any {
 		"turn":     "white",
 		"dice":     []int{3, 1},
 	}
+}
+
+func nestedBlackOpening() map[string]any {
+	body := flatOpening()
+	body["turn"] = "black"
+	return map[string]any{
+		"position": body,
+		"depth":    "basic",
+	}
+}
+
+// blackMoveNotation is Black's point labels for a play list: bar/off stay,
+// and every other point is 25 minus the internal index.
+func blackMoveNotation(plays []bg.Play) string {
+	parts := make([]string, len(plays))
+	for i, p := range plays {
+		parts[i] = blackPoint(p.From, true) + "/" + blackPoint(p.To, false)
+	}
+	return strings.Join(parts, " ")
+}
+
+func blackPoint(pt int8, from bool) string {
+	if pt == 0 {
+		if from {
+			return "bar"
+		}
+		return "off"
+	}
+	return strconv.Itoa(25 - int(pt))
 }
 
 func nestedBlocked() map[string]any {

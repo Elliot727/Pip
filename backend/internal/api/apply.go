@@ -24,7 +24,10 @@ type applyResponse struct {
 	Winner   *string     `json:"winner"`
 }
 
-var errIllegalMove = errors.New("illegal move")
+var (
+	errIllegalMove  = errors.New("illegal move")
+	errTooManyPlays = errors.New("at most 4 plays")
+)
 
 // apply plays one full turn and returns the next position. It does not create a session.
 func (s *Server) apply(w http.ResponseWriter, r *http.Request) {
@@ -48,9 +51,13 @@ func (s *Server) apply(w http.ResponseWriter, r *http.Request) {
 
 // positionAfterPlays accepts plays when they leave the same checkers as one
 // of LegalMoves. Comparison is by the resulting position, so play order does
-// not matter. Fewer plays than a legal turn is rejected. Empty plays are
-// accepted only when the position has no legal move (LegalMoves is a pass).
+// not matter. Fewer plays than a legal turn is rejected, and more than four
+// plays is rejected before that search. Empty plays are accepted only when
+// the position has no legal move (LegalMoves is a pass).
 func positionAfterPlays(b bg.Board, plays []bg.Play) (bg.Board, error) {
+	if len(plays) > 4 {
+		return bg.Board{}, errTooManyPlays
+	}
 	if !playsOnBoard(plays) {
 		return bg.Board{}, errIllegalMove
 	}
