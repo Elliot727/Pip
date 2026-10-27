@@ -154,7 +154,7 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, error) {
 		if env.Dice != nil {
 			pos.Dice = *env.Dice
 		}
-		board, err = parsePosition(pos)
+		board, err = parsePosition(pos, false)
 	default:
 		pos := positionReq{
 			Points:   env.Points,
@@ -167,7 +167,7 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, error) {
 		if env.Dice != nil {
 			pos.Dice = *env.Dice
 		}
-		board, err = parsePosition(pos)
+		board, err = parsePosition(pos, false)
 	}
 	if err != nil {
 		return bg.Board{}, nil, 0, "", err
