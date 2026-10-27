@@ -133,7 +133,7 @@ func seedQuizSingleLegal(t *testing.T, database *db.DB) {
 	b := bg.NewStartingBoard()
 	for _, e := range setup {
 		b.Turn = gamelog.ColorFromSide(e.Side)
-		applyLoggedPlays(&b, e)
+		b.ApplyMoveForced(bg.Move{Plays: playsFromLog(e)})
 	}
 	b.Turn = bg.White
 	b.SetDice(6, 2)

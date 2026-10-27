@@ -206,12 +206,3 @@ func playsFromLog(e gamelog.Event) []bg.Play {
 	}
 	return plays
 }
-
-func applyLoggedPlays(b *bg.Board, e gamelog.Event) {
-	plays := playsFromLog(e)
-	if len(plays) == 0 {
-		b.Remaining = nil
-		return
-	}
-	b.ApplyMoveForced(bg.Move{Plays: plays})
-}
