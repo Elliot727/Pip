@@ -180,7 +180,7 @@ func countsFromEvents(events []gamelog.Event) GradeCounts {
 		if e.Kind != gamelog.KindTurn || e.Side != gamelog.SideWhite || !e.Decision {
 			continue
 		}
-		switch gradeFromMilli(e.LossMilli) {
+		switch GradeFromMilli(e.LossMilli) {
 		case "top":
 			c.Top++
 		case "good":
@@ -196,8 +196,9 @@ func countsFromEvents(events []gamelog.Event) GradeCounts {
 	return c
 }
 
-// gradeFromMilli uses the same bands as bg.GradeLabel (0.01 / 0.02 / 0.04 / 0.08).
-func gradeFromMilli(m uint16) string {
+// GradeFromMilli is the history grade for a loss stored in milli-equity.
+// Bands match bg.GradeLabel: 10, 20, 40, and 80.
+func GradeFromMilli(m uint16) string {
 	switch {
 	case m < 10:
 		return "top"
