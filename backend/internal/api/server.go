@@ -28,6 +28,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/game/{id}/move", s.move)
 	mux.HandleFunc("POST /api/v1/game/xgid", s.loadXGID)
 	mux.HandleFunc("POST /api/v1/xgid/encode", s.encodeXGID)
+	mux.HandleFunc("POST /api/v1/position/parse", s.positionParse)
+	mux.HandleFunc("POST /api/v1/position/encode", s.positionEncode)
 	mux.HandleFunc("GET /api/v1/history", s.historyList)
 	mux.HandleFunc("GET /api/v1/history/{id}", s.historyGet)
 	mux.HandleFunc("GET /api/v1/ratings", s.ratings)
@@ -81,7 +83,7 @@ func (s *Server) legalMoves(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	b, err := parsePosition(req)
+	b, err := parsePosition(req, false)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -189,6 +191,44 @@ func (s *Server) encodeXGID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"xgid": bg.EncodeXGID(&sess.Board)})
+}
+
+type positionParseReq struct {
+	XGID string `json:"xgid"`
+}
+
+// positionParse turns an XGID into a position. It does not open a session.
+func (s *Server) positionParse(w http.ResponseWriter, r *http.Request) {
+	var req positionParseReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	b, err := bg.ParseXGID(req.XGID)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"position": positionFromBoard(b),
+		"pipWhite": b.PipCount(bg.White),
+		"pipBlack": b.PipCount(bg.Black),
+	})
+}
+
+// positionEncode turns a position into an XGID. It does not open a session.
+func (s *Server) positionEncode(w http.ResponseWriter, r *http.Request) {
+	var req positionReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	b, err := parsePosition(req, true)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"xgid": bg.EncodeXGID(&b)})
 }
 
 func (s *Server) historyList(w http.ResponseWriter, r *http.Request) {

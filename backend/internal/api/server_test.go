@@ -59,6 +59,48 @@ func TestLegalMovesPositionValidation(t *testing.T) {
 			wantErr: "white has more than 15 checkers",
 		},
 		{
+			name: "black over 15 checkers",
+			mutate: func(body map[string]any) {
+				body["offBlack"] = 1
+			},
+			status:  http.StatusBadRequest,
+			wantErr: "black has more than 15 checkers",
+		},
+		{
+			name: "points longer than 25",
+			mutate: func(body map[string]any) {
+				points := body["points"].([]int)
+				body["points"] = append(points, 0)
+			},
+			status:  http.StatusBadRequest,
+			wantErr: "points must have length 25",
+		},
+		{
+			name: "non-zero points[0]",
+			mutate: func(body map[string]any) {
+				points := body["points"].([]int)
+				points[0] = 1
+			},
+			status:  http.StatusBadRequest,
+			wantErr: "points[0] must be zero",
+		},
+		{
+			name: "dice of 0",
+			mutate: func(body map[string]any) {
+				body["dice"] = []int{0, 1}
+			},
+			status:  http.StatusBadRequest,
+			wantErr: "dice must be 1–6",
+		},
+		{
+			name: "no roll",
+			mutate: func(body map[string]any) {
+				body["dice"] = []int{0, 0}
+			},
+			status:  http.StatusBadRequest,
+			wantErr: "dice must be 1–6",
+		},
+		{
 			name: "negative bar/off counts",
 			mutate: func(body map[string]any) {
 				body["barWhite"] = -1
