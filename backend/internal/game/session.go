@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	mrand "math/rand"
 	"sync"
 	"time"
 
@@ -42,6 +43,9 @@ type Session struct {
 
 	Diff bg.Difficulty `json:"-"`
 	bot  bg.Bot        `json:"-"`
+	// Seed is this game's dice seed. It stays on the session; history does not store it.
+	Seed int64       `json:"-"`
+	rng  *mrand.Rand `json:"-"`
 
 	// LastGrade is the most recent human decision (checker play with a choice).
 	LastGrade *MoveGrade `json:"-"`
@@ -72,6 +76,7 @@ type BotTurn struct {
 // Public state for JSON.
 type State struct {
 	ID       string   `json:"id"`
+	Seed     int64    `json:"seed"`
 	Points   [25]int8 `json:"points"` // 1-24 used
 	BarWhite int8     `json:"barWhite"`
 	BarBlack int8     `json:"barBlack"`
@@ -160,15 +165,28 @@ func hasRealMoves(b *bg.Board) bool {
 }
 
 // Start creates a new game. Human is White. Opening: both roll; higher starts with those dice.
-func (s *Store) Start(diff bg.Difficulty) (*Session, error) {
+// seed, when non-nil, fixes this game's dice. A nil seed chooses a random one.
+func (s *Store) Start(diff bg.Difficulty, seed *int64) (*Session, error) {
 	if !diff.Valid() {
 		diff = bg.DiffPly2Full
 	}
+	chosen := int64(seedFromCrypto())
+	if seed != nil {
+		chosen = *seed
+	}
 	bot := bg.Bot{Diff: diff}
+	sess := &Session{
+		ID:      newID(),
+		Created: time.Now(),
+		Diff:    diff,
+		bot:     bot,
+		Seed:    chosen,
+		rng:     newDiceRNG(chosen),
+	}
 	board := bg.NewStartingBoard()
 	var dW, dB int8
 	for {
-		dW, dB = rollDie(), rollDie()
+		dW, dB = sess.rollDie(), sess.rollDie()
 		if dW != dB {
 			break
 		}
@@ -197,17 +215,11 @@ func (s *Store) Start(diff bg.Difficulty) (*Session, error) {
 		)
 	}
 
-	sess := &Session{
-		ID:        newID(),
-		Board:     board,
-		Created:   time.Now(),
-		BotName:   bot.Name(),
-		Message:   msg,
-		HumanTurn: board.Turn == bg.White,
-		TurnDice:  board.Dice,
-		Diff:      diff,
-		bot:       bot,
-	}
+	sess.Board = board
+	sess.BotName = bot.Name()
+	sess.Message = msg
+	sess.HumanTurn = board.Turn == bg.White
+	sess.TurnDice = board.Dice
 	sess.initLog(dW, dB, first)
 	sess.LogHeader.BotLevel = uint8(diff)
 	if board.Turn == bg.Black {
@@ -236,28 +248,31 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	chosen := int64(seedFromCrypto())
+	bot := bg.Bot{Diff: diff}
+	sess := &Session{
+		ID:      newID(),
+		Created: time.Now(),
+		Diff:    diff,
+		bot:     bot,
+		Seed:    chosen,
+		rng:     newDiceRNG(chosen),
+	}
 	// If no dice in XGID, roll for the side to move
 	if board.Dice[0] < 1 || board.Dice[1] < 1 {
-		d1, d2 := rollDice()
+		d1, d2 := sess.rollDice()
 		board.SetDice(d1, d2)
 	}
-	bot := bg.Bot{Diff: diff}
 	// Opening dice unknown — store turn die as open
 	openW, openB := board.Dice[0], board.Dice[1]
 	if board.Turn == bg.Black {
 		openW, openB = openB, openW
 	}
-	sess := &Session{
-		ID:        newID(),
-		Board:     board,
-		Created:   time.Now(),
-		BotName:   bot.Name(),
-		Message:   fmt.Sprintf("Loaded XGID. [%s] You are White.", bot.Name()),
-		HumanTurn: board.Turn == bg.White,
-		TurnDice:  board.Dice,
-		Diff:      diff,
-		bot:       bot,
-	}
+	sess.Board = board
+	sess.BotName = bot.Name()
+	sess.Message = fmt.Sprintf("Loaded XGID. [%s] You are White.", bot.Name())
+	sess.HumanTurn = board.Turn == bg.White
+	sess.TurnDice = board.Dice
 	sess.initLog(openW, openB, board.Turn)
 	sess.LogHeader.BotLevel = uint8(diff)
 	if board.Turn == bg.Black {
@@ -357,7 +372,7 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 
 	// Hand off to bot with a fresh independent roll (not your dice)
 	sess.Board.Turn = bg.Black
-	d1, d2 := rollDice()
+	d1, d2 := sess.rollDice()
 	sess.LastBotDice = [2]int8{d1, d2}
 	sess.TurnDice = [2]int8{d1, d2}
 	sess.Board.SetDice(d1, d2)
@@ -444,7 +459,7 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 				sess.Message += " Bot cannot move — pass."
 				sess.appendPass(bg.Black, sess.TurnDice[0], sess.TurnDice[1])
 				// switch to white — new independent roll
-				d1, d2 := rollDice()
+				d1, d2 := sess.rollDice()
 				sess.Board.Turn = bg.White
 				sess.Board.SetDice(d1, d2)
 				sess.TurnDice = [2]int8{d1, d2}
@@ -458,7 +473,7 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 				return
 			}
 			// After bot move, white gets a new independent roll
-			d1, d2 := rollDice()
+			d1, d2 := sess.rollDice()
 			sess.Board.Turn = bg.White
 			sess.Board.SetDice(d1, d2)
 			sess.TurnDice = [2]int8{d1, d2}
@@ -474,7 +489,7 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 			sess.appendPass(bg.White, sess.TurnDice[0], sess.TurnDice[1])
 			passDice := sess.TurnDice
 			sess.pendingWhitePass = &passDice
-			d1, d2 := rollDice()
+			d1, d2 := sess.rollDice()
 			sess.LastBotDice = [2]int8{d1, d2}
 			sess.TurnDice = [2]int8{d1, d2}
 			sess.Board.Turn = bg.Black
@@ -491,7 +506,7 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 	if !sess.GameOver {
 		sess.Board.Turn = bg.White
 		if len(sess.Board.Remaining) == 0 {
-			d1, d2 := rollDice()
+			d1, d2 := sess.rollDice()
 			sess.Board.SetDice(d1, d2)
 			sess.TurnDice = [2]int8{d1, d2}
 		}
@@ -564,6 +579,7 @@ func (s *Store) Public(sess *Session) State {
 	winPct := pr.Win * 100
 	st := State{
 		ID:          sess.ID,
+		Seed:        sess.Seed,
 		Points:      b.Points,
 		BarWhite:    b.BarWhite,
 		BarBlack:    b.BarBlack,

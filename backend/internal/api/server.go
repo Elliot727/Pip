@@ -101,6 +101,8 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 
 type startReq struct {
 	Difficulty string `json:"difficulty"`
+	// Seed fixes the dice stream when present. Omitted (or null) chooses a random seed.
+	Seed *int64 `json:"seed"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +115,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	sess, err := s.Store.Start(diff)
+	sess, err := s.Store.Start(diff, req.Seed)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
