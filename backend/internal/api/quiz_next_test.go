@@ -40,6 +40,12 @@ func TestQuizNext(t *testing.T) {
 			status: http.StatusNoContent,
 		},
 		{
+			name:   "loaded xgid game is not served",
+			path:   "/api/v1/quiz/next?source=mine",
+			seed:   seedQuizLoadedXGID,
+			status: http.StatusNoContent,
+		},
+		{
 			name:   "empty history",
 			path:   "/api/v1/quiz/next?source=mine",
 			status: http.StatusNoContent,
@@ -176,6 +182,38 @@ func repeatOff(from uint8, n int) []gamelog.Play {
 		plays[i] = gamelog.Play{From: from, To: 0}
 	}
 	return plays
+}
+
+// seedQuizLoadedXGID is a bar-entry decision that is legal only on a loaded
+// position. Replaying it from the opening must drop the game.
+func seedQuizLoadedXGID(t *testing.T, database *db.DB) {
+	t.Helper()
+	loaded := bg.Board{Turn: bg.White, BarWhite: 1, OffWhite: 14, OffBlack: 15}
+	loaded.SetDice(3, 1)
+	moves := loaded.LegalMoves()
+	if len(moves) <= 1 || len(moves[0].Plays) == 0 {
+		t.Fatalf("loaded legal moves %+v, want a choice", moves)
+	}
+	plays := moves[0].Plays
+	opening := bg.NewStartingBoard()
+	opening.Turn = bg.White
+	opening.SetDice(3, 1)
+	if _, err := positionAfterPlays(opening, plays); err == nil {
+		t.Fatal("loaded plays are legal from the opening")
+	}
+	logged := make([]gamelog.Play, len(plays))
+	for i, p := range plays {
+		logged[i] = gamelog.Play{From: uint8(p.From), To: uint8(p.To)}
+	}
+	insertQuizLog(t, database, "xgid", []gamelog.Event{{
+		Kind:      gamelog.KindTurn,
+		Side:      gamelog.SideWhite,
+		D1:        3,
+		D2:        1,
+		Decision:  true,
+		LossMilli: 80,
+		Plays:     logged,
+	}})
 }
 
 func insertQuizLog(t *testing.T, database *db.DB, id string, events []gamelog.Event) {

@@ -162,7 +162,10 @@ func atBlunderBank(m uint16) bool {
 
 // quizPositions replays a gamelog from the opening and keeps human decisions
 // at or above the blunder-bank cutoff when the side to move has more than one
-// legal play.
+// legal play. Each logged turn must match a legal result from the replayed
+// board, the same way /apply matches. The first mismatch drops the whole game:
+// an XGID load is saved without its starting position, and forced plays from
+// the opening would otherwise invent a position the player never saw.
 func quizPositions(log *gamelog.Log) []quizNextResponse {
 	if log == nil {
 		return nil
@@ -177,6 +180,10 @@ func quizPositions(log *gamelog.Log) []quizNextResponse {
 		if e.D1 >= 1 && e.D1 <= 6 && e.D2 >= 1 && e.D2 <= 6 {
 			b.SetDice(int8(e.D1), int8(e.D2))
 		}
+		next, err := positionAfterPlays(b, playsFromLog(e))
+		if err != nil {
+			return nil
+		}
 		if e.Kind == gamelog.KindTurn && e.Side == gamelog.SideWhite && e.Decision && atBlunderBank(e.LossMilli) && len(b.LegalMoves()) > 1 {
 			snap := b.Clone()
 			out = append(out, quizNextResponse{
@@ -184,19 +191,27 @@ func quizPositions(log *gamelog.Log) []quizNextResponse {
 				Dice: [2]int{int(e.D1), int(e.D2)},
 			})
 		}
-		applyLoggedPlays(&b, e)
+		b = next
 	}
 	return out
 }
 
-func applyLoggedPlays(b *bg.Board, e gamelog.Event) {
+func playsFromLog(e gamelog.Event) []bg.Play {
 	if len(e.Plays) == 0 {
-		b.Remaining = nil
-		return
+		return nil
 	}
 	plays := make([]bg.Play, len(e.Plays))
 	for i, p := range e.Plays {
 		plays[i] = bg.Play{From: int8(p.From), To: int8(p.To)}
+	}
+	return plays
+}
+
+func applyLoggedPlays(b *bg.Board, e gamelog.Event) {
+	plays := playsFromLog(e)
+	if len(plays) == 0 {
+		b.Remaining = nil
+		return
 	}
 	b.ApplyMoveForced(bg.Move{Plays: plays})
 }
