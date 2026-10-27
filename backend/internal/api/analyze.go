@@ -1,0 +1,310 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
+)
+
+const analyzeTimeout = 5 * time.Second
+
+const equityTypeCubeless = "cubeless-money"
+
+var errPlayedIllegal = errors.New("played move is not legal")
+
+type analyzeCandidate struct {
+	Plays      []bg.Play `json:"plays"`
+	Notation   string    `json:"notation"`
+	Equity     float64   `json:"equity"`
+	Loss       float64   `json:"loss"`
+	Win        float64   `json:"win"`
+	Gammon     float64   `json:"gammon"`
+	Backgammon float64   `json:"backgammon"`
+	Grade      string    `json:"grade"`
+}
+
+type analyzeResponse struct {
+	EquityType  string             `json:"equityType"`
+	Candidates  []analyzeCandidate `json:"candidates"`
+	BestIndex   int                `json:"bestIndex"`
+	PlayedIndex *int               `json:"playedIndex,omitempty"`
+}
+
+type playedReq struct {
+	Plays []bg.Play `json:"plays"`
+}
+
+// analyze ranks checker plays for one position.
+//
+// Depth picks an existing ladder id. Omitted (or empty) depth is the cubeless
+// static ranking live games already use to grade a move, not the default bot.
+// Every recognized id reports that same cubeless-money ranking: it is the only
+// cubeless evaluator. An unknown id is 400. The handler deadline is 5s so a
+// deeper request cannot sit on the server.
+func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(r.Body)
+	if err != nil || len(raw) == 0 {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	board, played, limit, depth, err := parseAnalyzeRequest(raw)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if depth != "" {
+		if _, err := bg.ParseDifficulty(depth); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), analyzeTimeout)
+	defer cancel()
+	type result struct {
+		resp analyzeResponse
+		err  error
+	}
+	// Ranking runs under the deadline. The buffer lets it finish after a
+	// timeout without blocking the handler goroutine.
+	done := make(chan result, 1)
+	go func() {
+		resp, err := assembleAnalysis(ctx, board, played, limit)
+		done <- result{resp, err}
+	}()
+	select {
+	case <-ctx.Done():
+		writeErr(w, http.StatusGatewayTimeout, "analysis timed out")
+	case res := <-done:
+		if res.err != nil {
+			if errors.Is(res.err, context.DeadlineExceeded) || errors.Is(res.err, context.Canceled) {
+				writeErr(w, http.StatusGatewayTimeout, "analysis timed out")
+				return
+			}
+			writeErr(w, http.StatusBadRequest, res.err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res.resp)
+	}
+}
+
+func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, error) {
+	var env struct {
+		Position *positionReq `json:"position"`
+		XGID     string       `json:"xgid"`
+		Dice     *[2]int      `json:"dice"`
+		Played   *playedReq   `json:"played"`
+		Limit    *int         `json:"limit"`
+		Depth    *string      `json:"depth"`
+		Points   []int        `json:"points"`
+		BarWhite int          `json:"barWhite"`
+		BarBlack int          `json:"barBlack"`
+		OffWhite int          `json:"offWhite"`
+		OffBlack int          `json:"offBlack"`
+		Turn     string       `json:"turn"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return bg.Board{}, nil, 0, "", errors.New("invalid json")
+	}
+
+	xgid := strings.TrimSpace(env.XGID)
+	flat := env.Points != nil || env.Turn != "" || env.BarWhite != 0 || env.BarBlack != 0 || env.OffWhite != 0 || env.OffBlack != 0
+	sources := 0
+	if env.Position != nil {
+		sources++
+	}
+	if flat {
+		sources++
+	}
+	if xgid != "" {
+		sources++
+	}
+	if sources == 0 {
+		return bg.Board{}, nil, 0, "", errors.New("need position or xgid")
+	}
+	if sources > 1 {
+		return bg.Board{}, nil, 0, "", errors.New("provide position or xgid, not both")
+	}
+
+	var board bg.Board
+	var err error
+	switch {
+	case xgid != "":
+		board, err = bg.ParseXGID(xgid)
+		if err != nil {
+			return bg.Board{}, nil, 0, "", err
+		}
+		if env.Dice != nil {
+			if !diceOK(*env.Dice) {
+				return bg.Board{}, nil, 0, "", errors.New("dice must be 1–6")
+			}
+			board.SetDice(int8(env.Dice[0]), int8(env.Dice[1]))
+		} else if board.Dice[0] < 1 || board.Dice[1] < 1 {
+			return bg.Board{}, nil, 0, "", errors.New("dice must be 1–6")
+		}
+	case env.Position != nil:
+		pos := *env.Position
+		if env.Dice != nil {
+			pos.Dice = *env.Dice
+		}
+		board, err = parsePosition(pos)
+	default:
+		pos := positionReq{
+			Points:   env.Points,
+			BarWhite: env.BarWhite,
+			BarBlack: env.BarBlack,
+			OffWhite: env.OffWhite,
+			OffBlack: env.OffBlack,
+			Turn:     env.Turn,
+		}
+		if env.Dice != nil {
+			pos.Dice = *env.Dice
+		}
+		board, err = parsePosition(pos)
+	}
+	if err != nil {
+		return bg.Board{}, nil, 0, "", err
+	}
+
+	limit := 0
+	if env.Limit != nil {
+		if *env.Limit < 0 {
+			return bg.Board{}, nil, 0, "", errors.New("limit must be non-negative")
+		}
+		limit = *env.Limit
+	}
+	var played *bg.Move
+	if env.Played != nil {
+		played = &bg.Move{Plays: env.Played.Plays}
+	}
+	depth := ""
+	if env.Depth != nil {
+		depth = *env.Depth
+	}
+	return board, played, limit, depth, nil
+}
+
+func diceOK(d [2]int) bool {
+	return d[0] >= 1 && d[0] <= 6 && d[1] >= 1 && d[1] <= 6
+}
+
+// assembleAnalysis builds the cubeless response. limit <= 0 returns every
+// candidate. A played move outside limit is still included, in rank order.
+func assembleAnalysis(ctx context.Context, b bg.Board, played *bg.Move, limit int) (analyzeResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return analyzeResponse{}, err
+	}
+	ranked := bg.RankedStaticMoves(b)
+	if err := ctx.Err(); err != nil {
+		return analyzeResponse{}, err
+	}
+
+	end := len(ranked)
+	if limit > 0 && limit < end {
+		end = limit
+	}
+	playedAt := -1
+	if played != nil {
+		if len(ranked) == 0 {
+			return analyzeResponse{}, errPlayedIllegal
+		}
+		idx, ok := bg.CandidateIndex(b, ranked, *played)
+		if !ok {
+			return analyzeResponse{}, errPlayedIllegal
+		}
+		if idx >= end {
+			end = idx + 1
+		}
+		playedAt = idx
+	}
+
+	resp := analyzeResponse{
+		EquityType: equityTypeCubeless,
+		Candidates: make([]analyzeCandidate, 0, end),
+		BestIndex:  -1,
+	}
+	if end == 0 {
+		return resp, nil
+	}
+	resp.BestIndex = 0
+	shown := ranked[:end]
+	bestEq := sideEquity(shown[0].Equity, b.Turn)
+	for _, c := range shown {
+		eq := sideEquity(c.Equity, b.Turn)
+		loss := bestEq - eq
+		win, gammon, backgammon := sideOutcomes(c.Probs, b.Turn)
+		plays := c.Move.Plays
+		if plays == nil {
+			plays = []bg.Play{}
+		}
+		resp.Candidates = append(resp.Candidates, analyzeCandidate{
+			Plays:      plays,
+			Notation:   moveNotation(c.Move, b.Turn),
+			Equity:     eq,
+			Loss:       loss,
+			Win:        win,
+			Gammon:     gammon,
+			Backgammon: backgammon,
+			Grade:      bg.GradeLabel(loss),
+		})
+	}
+	if playedAt >= 0 {
+		idx := playedAt
+		resp.PlayedIndex = &idx
+	}
+	return resp, nil
+}
+
+func sideEquity(whiteEq float64, side bg.Color) float64 {
+	if side == bg.Black {
+		return -whiteEq
+	}
+	return whiteEq
+}
+
+func sideOutcomes(p bg.Probs, side bg.Color) (win, gammon, backgammon float64) {
+	if side == bg.Black {
+		return 1 - p.Win, p.LoseGammon, p.LoseBg
+	}
+	return p.Win, p.Gammon, p.Bg
+}
+
+func moveNotation(m bg.Move, side bg.Color) string {
+	if len(m.Plays) == 0 {
+		return ""
+	}
+	parts := make([]string, len(m.Plays))
+	for i, p := range m.Plays {
+		parts[i] = fromPoint(p.From, side) + "/" + toPoint(p.To, side)
+	}
+	return strings.Join(parts, " ")
+}
+
+func fromPoint(pt int8, side bg.Color) string {
+	if pt == 0 {
+		return "bar"
+	}
+	return pointLabel(pt, side)
+}
+
+func toPoint(pt int8, side bg.Color) string {
+	if pt == 0 {
+		return "off"
+	}
+	return pointLabel(pt, side)
+}
+
+func pointLabel(pt int8, side bg.Color) string {
+	n := int(pt)
+	if side == bg.Black {
+		n = 25 - n
+	}
+	return strconv.Itoa(n)
+}
