@@ -1,11 +1,15 @@
 .PHONY: install dev backend frontend frontend-host build build-calibrate clean \
 	calibrate calibrate-quick calibrate-full
 
+# caffeinate is macOS-only. Use it when present so sleep is prevented,
+# and run the command directly everywhere else.
+CAFFEINATE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -dims)
+
 install:
 	cd frontend && npm install
 
 backend: build-server
-	caffeinate -dims ./bin/pip
+	$(CAFFEINATE) ./bin/pip
 
 # Local only: http://localhost:5173
 frontend:
@@ -25,15 +29,15 @@ build-calibrate:
 
 # Glicko-2: full-strength bots, explicit ladder table, all ladder bots
 calibrate: build-calibrate
-	caffeinate -dims ./bin/calibrate -reset -n 150 -rollout -workers 8
+	$(CAFFEINATE) ./bin/calibrate -reset -n 150 -rollout -workers 8
 
 # Fast smoke (light search, no rollout)
 calibrate-quick: build-calibrate
-	caffeinate -dims ./bin/calibrate -reset -quick -workers 8
+	$(CAFFEINATE) ./bin/calibrate -reset -quick -workers 8
 
 # Heavy sample (2× scale)
 calibrate-full: build-calibrate
-	caffeinate -dims ./bin/calibrate -reset -n 300 -rollout -workers 8
+	$(CAFFEINATE) ./bin/calibrate -reset -n 300 -rollout -workers 8
 
 clean:
 	rm -rf bin frontend/build frontend/.svelte-kit
