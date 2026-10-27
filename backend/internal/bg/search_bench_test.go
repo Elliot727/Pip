@@ -7,9 +7,6 @@ import (
 )
 
 func TestTrue2PlyIsFastEnough(t *testing.T) {
-	if testing.Short() {
-		t.Skip("heavy search benchmark")
-	}
 	SetParallelSearch(false)
 	SetCalibrateMode(true)
 	defer SetCalibrateMode(false)

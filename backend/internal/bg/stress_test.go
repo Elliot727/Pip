@@ -6,9 +6,6 @@ import (
 )
 
 func TestRandomGamesPreserveCount(t *testing.T) {
-	if testing.Short() {
-		t.Skip("heavy stress test")
-	}
 	for g := 0; g < 40; g++ {
 		b := NewStartingBoard()
 		b.Turn = White
@@ -35,9 +32,6 @@ func TestRandomGamesPreserveCount(t *testing.T) {
 }
 
 func TestHardBotFewTurns(t *testing.T) {
-	if testing.Short() {
-		t.Skip("heavy stress test")
-	}
 	b := NewStartingBoard()
 	b.Turn = Black
 	bot := HardBot{}

@@ -31,8 +31,9 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      # Full `go test ./...` is about 10 minutes (rollout sample plus benchmarks).
-      # -short skips those and keeps this job well under the budget.
+      # Full `go test ./...` is about 10 minutes. -short skips the rollout
+      # sample plus TestBenchMatchSpeeds and the two ply2 match benches.
+      # The cheap rules tests still run.
       - name: Test
         run: go test -short ./...
 
