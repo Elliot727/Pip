@@ -1,0 +1,6 @@
+# Compiled binaries.
+# make build-server writes bin/pip; make build-calibrate writes bin/calibrate.
+bin/
+
+# Calibrate binary previously built in the backend directory.
+backend/calibrate
