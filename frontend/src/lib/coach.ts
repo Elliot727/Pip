@@ -1,4 +1,5 @@
 import type { HistoryDetail, Play } from './api';
+import { bandMinMilli } from './grades';
 import { applyPlay, cloneBoard, startingBoard, type LocalBoard, type Side } from './boardLogic';
 
 export type CoachTag = 'ESCAPE' | 'MAKE A POINT' | 'HIT' | 'SPLIT' | 'BUILD' | 'RACE' | 'BEAR OFF' | 'DOUBLES' | 'ENTER FROM BAR' | 'ANCHOR' | 'PRIME' | 'SAFETY' | 'BREAK A POINT' | 'LEAVE A SHOT';
@@ -80,7 +81,7 @@ export function tagGame(detail: HistoryDetail): TaggedDecision[] {
 			const bestTags = classifyMove(board, ev.candidates[0].plays, side, dice);
 			const playedTags = classifyMove(board, ev.plays, side, dice);
 			const lossMilli = ev.lossMilli ?? 0;
-			out.push({ gameId: detail.id, eventIndex: i, lossMilli, accurate: lossMilli < 20, bestTags, playedTags, dice });
+			out.push({ gameId: detail.id, eventIndex: i, lossMilli, accurate: lossMilli < bandMinMilli('doubtful'), bestTags, playedTags, dice });
 		}
 		for (const play of ev.plays) board = applyPlay(board, play, side);
 	}

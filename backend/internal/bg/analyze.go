@@ -26,20 +26,37 @@ type MoveAnalysis struct {
 	PlayedProbs  Probs
 }
 
-// GradeLabel matches the history panel bands (loss in equity).
+// GradeBand is one row of the canonical move-grade table.
+// A loss strictly below MaxLoss takes Label. A nil MaxLoss is the residual band.
+type GradeBand struct {
+	Label   string   `json:"label"`
+	MaxLoss *float64 `json:"maxLoss"`
+}
+
+func lossLimit(v float64) *float64 { return &v }
+
+// GradeBands is the only definition of move-grade thresholds, best first.
+var GradeBands = []GradeBand{
+	{Label: "top", MaxLoss: lossLimit(0.01)},
+	{Label: "good", MaxLoss: lossLimit(0.02)},
+	{Label: "doubtful", MaxLoss: lossLimit(0.04)},
+	{Label: "error", MaxLoss: lossLimit(0.08)},
+	{Label: "blunder"},
+}
+
+// GradeLabel reports the band for an equity loss.
 func GradeLabel(loss float64) string {
-	switch {
-	case loss < 0.01:
-		return "top"
-	case loss < 0.02:
-		return "good"
-	case loss < 0.04:
-		return "doubtful"
-	case loss < 0.08:
-		return "error"
-	default:
-		return "blunder"
+	for _, band := range GradeBands {
+		if band.MaxLoss == nil || loss < *band.MaxLoss {
+			return band.Label
+		}
 	}
+	return "blunder"
+}
+
+// GradeFromMilli reports the band for a loss stored as milli-equity.
+func GradeFromMilli(m uint16) string {
+	return GradeLabel(float64(m) / 1000)
 }
 
 func moverEquity(eq float64, side Color) float64 {

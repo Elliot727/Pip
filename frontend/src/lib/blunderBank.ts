@@ -2,9 +2,10 @@ import type { HistoryDetail, Play } from '$lib/api';
 import { applyPlay, cloneBoard, startingBoard, type LocalBoard } from '$lib/boardLogic';
 import { classifyMove, type CoachTag } from '$lib/coach';
 import { newFsrsCard, ratingFromLoss, retrievability, review, type FsrsCard, type Rating } from '$lib/fsrs';
+import { bandMinMilli, gradeFromMilli } from '$lib/grades';
 
 const STORAGE = 'pip-blunder-bank-v1';
-const MIN_LOSS = 20; // doubtful+ — same cutoff as coach "accurate"
+const MIN_LOSS = bandMinMilli('doubtful');
 
 export type BankCandidate = { plays: Play[]; lossMilli: number };
 
@@ -178,18 +179,18 @@ export function nextDueAt(bank: BlunderBank, now = Date.now()) {
 
 export function gradeAttempt(card: BlunderCard, plays: Play[]): { rating: Rating; lossMilli: number; label: string } {
 	if (sameBoard(applyPlaysWhite(card.board, plays), applyPlaysWhite(card.board, card.best))) {
-		return { rating: card.fsrs.reps >= 2 ? 4 : 3, lossMilli: 0, label: 'top' };
+		return { rating: card.fsrs.reps >= 2 ? 4 : 3, lossMilli: 0, label: gradeFromMilli(0) };
 	}
 	for (const c of card.candidates) {
 		if (!samePlays(c.plays, plays) && !sameBoard(applyPlaysWhite(card.board, plays), applyPlaysWhite(card.board, c.plays))) {
 			continue;
 		}
 		const rating = ratingFromLoss(c.lossMilli, card.lossMilli);
-		const label = c.lossMilli < 10 ? 'top' : c.lossMilli < 20 ? 'good' : c.lossMilli < 40 ? 'doubtful' : c.lossMilli < 80 ? 'error' : 'blunder';
-		return { rating, lossMilli: c.lossMilli, label };
+		return { rating, lossMilli: c.lossMilli, label: gradeFromMilli(c.lossMilli) };
 	}
 	if (samePlays(plays, card.played)) {
-		return { rating: 1, lossMilli: card.lossMilli, label: card.lossMilli >= 80 ? 'blunder' : 'error' };
+		const label = gradeFromMilli(card.lossMilli) === 'blunder' ? 'blunder' : 'error';
+		return { rating: 1, lossMilli: card.lossMilli, label };
 	}
 	return { rating: 1, lossMilli: card.lossMilli, label: 'error' };
 }

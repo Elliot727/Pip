@@ -90,7 +90,7 @@ type quizNextResponse struct {
 
 // quizNext returns a random past position from the caller's history.
 // Only source=mine is accepted. The position is a human decision whose stored
-// loss is at or above the blunder-bank cutoff (doubtful, same as lossMilli >= 20).
+// loss is at or above the blunder-bank cutoff (doubtful or worse).
 // A position with one legal play is never served. No eligible position is 204.
 func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 	source := strings.TrimSpace(r.URL.Query().Get("source"))
@@ -149,8 +149,7 @@ func (s *Server) mineQuizPositions() ([]quizNextResponse, error) {
 	return out, nil
 }
 
-// atBlunderBank is the frontend blunder-bank cutoff: lossMilli >= 20,
-// which GradeFromMilli calls doubtful or worse.
+// atBlunderBank is the blunder-bank cutoff: doubtful or worse.
 func atBlunderBank(m uint16) bool {
 	switch db.GradeFromMilli(m) {
 	case "doubtful", "error", "blunder":

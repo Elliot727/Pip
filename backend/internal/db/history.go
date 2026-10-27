@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/gamelog"
 )
 
@@ -197,20 +198,9 @@ func countsFromEvents(events []gamelog.Event) GradeCounts {
 }
 
 // GradeFromMilli is the history grade for a loss stored in milli-equity.
-// Bands match bg.GradeLabel: 10, 20, 40, and 80.
+// The bands are bg.GradeBands.
 func GradeFromMilli(m uint16) string {
-	switch {
-	case m < 10:
-		return "top"
-	case m < 20:
-		return "good"
-	case m < 40:
-		return "doubtful"
-	case m < 80:
-		return "error"
-	default:
-		return "blunder"
-	}
+	return bg.GradeFromMilli(m)
 }
 
 // meets reports whether the game has a decision at min or worse.
