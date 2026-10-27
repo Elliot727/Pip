@@ -2,12 +2,18 @@ package api
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/game"
+	"github.com/Elliot727/pip-backend/internal/rating"
 )
 
 func startingMovesBody() map[string]any {
@@ -117,6 +123,122 @@ func TestLegalMovesPositionValidation(t *testing.T) {
 				t.Fatalf("starting 3-1 missing 8/5 6/5, got %+v", got.LegalMoves)
 			}
 		})
+	}
+}
+
+func TestRejectUnknownDifficulty(t *testing.T) {
+	h := New(game.NewStore(nil)).Handler()
+	cases := []struct {
+		name string
+		path string
+		body string
+	}{
+		{name: "start", path: "/api/v1/game/start", body: `{"difficulty":"ply9"}`},
+		{name: "spectate white", path: "/api/v1/spectate", body: `{"whiteDifficulty":"ply9","blackDifficulty":"random"}`},
+		{name: "spectate black", path: "/api/v1/spectate", body: `{"whiteDifficulty":"","blackDifficulty":"ply9"}`},
+		{name: "xgid", path: "/api/v1/game/xgid", body: `{"xgid":"unused","difficulty":"ply9"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status %d, want 400, body %s", rec.Code, rec.Body.Bytes())
+			}
+			var resp struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range bg.DifficultyIDs() {
+				if !strings.Contains(resp.Error, id) {
+					t.Errorf("error %q missing %s", resp.Error, id)
+				}
+			}
+		})
+	}
+}
+
+func TestBotsLadder(t *testing.T) {
+	t.Run("defaults without a database", func(t *testing.T) {
+		h := New(game.NewStore(nil)).Handler()
+		assertBots(t, getBots(t, h), nil)
+	})
+
+	t.Run("uses stored rating", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "pip.db")
+		database, err := db.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = database.Close() })
+
+		sqlDB, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sqlDB.Close()
+		res, err := sqlDB.Exec(`UPDATE rating SET rating=?, rd=? WHERE id=?`, 1111.5, 22.0, rating.BotID(bg.DiffPly2Full))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 {
+			t.Fatalf("updated %d rows, want 1", n)
+		}
+
+		stored := map[string]db.PlayerRating{}
+		sum, err := game.NewStore(database).Ratings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range sum.Players {
+			stored[p.ID] = p
+		}
+		if stored[rating.BotID(bg.DiffPly2Full)].Rating != 1111.5 {
+			t.Fatalf("db rating %v, want 1111.5", stored[rating.BotID(bg.DiffPly2Full)].Rating)
+		}
+		assertBots(t, getBots(t, New(game.NewStore(database)).Handler()), stored)
+	})
+}
+
+func getBots(t *testing.T, h http.Handler) []botInfo {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/bots", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body.Bytes())
+	}
+	var got []botInfo
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func assertBots(t *testing.T, got []botInfo, stored map[string]db.PlayerRating) {
+	t.Helper()
+	if len(got) != 14 {
+		t.Fatalf("len %d, want 14", len(got))
+	}
+	for i, b := range got {
+		d := bg.Difficulty(i + 1)
+		if b.ID != d.String() || b.Label != d.Label() {
+			t.Fatalf("bot %d = %+v, want id %s label %s", i, b, d.String(), d.Label())
+		}
+		wantR, wantRD := rating.SeedRating(rating.BotID(d)).R, rating.SeedRating(rating.BotID(d)).RD
+		if p, ok := stored[rating.BotID(d)]; ok {
+			wantR, wantRD = p.Rating, p.RD
+		}
+		if b.Rating != wantR || b.RD != wantRD {
+			t.Fatalf("%s rating %v rd %v, want %v rd %v", b.ID, b.Rating, b.RD, wantR, wantRD)
+		}
 	}
 }
 

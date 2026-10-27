@@ -1,6 +1,10 @@
 package bg
 
-import "math/rand/v2"
+import (
+	"fmt"
+	"math/rand/v2"
+	"strings"
+)
 
 // Difficulty is the bot ladder (1 = weakest … DiffMax = strongest).
 type Difficulty int
@@ -23,44 +27,57 @@ const (
 	DiffMax         Difficulty = DiffPly3Rollout
 )
 
+// DifficultyIDs lists the canonical ladder ids, weakest to strongest.
+func DifficultyIDs() []string {
+	ids := make([]string, 0, int(DiffMax))
+	for d := DiffRandom; d <= DiffMax; d++ {
+		ids = append(ids, d.String())
+	}
+	return ids
+}
+
 // ParseDifficulty accepts ladder ids, aliases, and legacy names.
-func ParseDifficulty(s string) Difficulty {
+// An empty string is the default bot (ply2-full). Any other unknown value is an error.
+func ParseDifficulty(s string) (Difficulty, error) {
+	if s == "" {
+		return DiffPly2Full, nil
+	}
 	switch s {
 	case "random", "1", "r1":
-		return DiffRandom
+		return DiffRandom, nil
 	case "basic", "basic0", "0ply", "2", "r2":
-		return DiffBasic0
+		return DiffBasic0, nil
 	case "aggressive", "agg", "3", "r3":
-		return DiffAggressive0
+		return DiffAggressive0, nil
 	case "ply1-narrow", "n1", "1ply-narrow", "4", "r4":
-		return DiffPly1Narrow
+		return DiffPly1Narrow, nil
 	case "ply1-full", "f1", "1ply", "5", "r5":
-		return DiffPly1Full
+		return DiffPly1Full, nil
 	case "ply1-plus", "plus1", "1ply-plus", "6", "r6":
-		return DiffPly1Plus
+		return DiffPly1Plus, nil
 	case "ply2-narrow", "n2", "7", "r7":
-		return DiffPly2Narrow
+		return DiffPly2Narrow, nil
 	case "ply2-full", "ply2-standard", "standard", "s2", "f2", "hard", "8", "r8":
-		return DiffPly2Full
+		return DiffPly2Full, nil
 	case "ply2-wide", "w2", "expert", "wide", "9", "r9":
-		return DiffPly2Wide
+		return DiffPly2Wide, nil
 	case "rollout", "roll", "mc", "10", "r10":
-		return DiffRollout
+		return DiffRollout, nil
 	case "ply3-narrow", "n3", "11", "r11":
-		return DiffPly3Narrow
+		return DiffPly3Narrow, nil
 	case "ply3-full", "ply3-standard", "s3", "f3", "12", "r12":
-		return DiffPly3Full
+		return DiffPly3Full, nil
 	case "ply4-narrow", "n4", "ply4", "13", "r13":
-		return DiffPly4Narrow
+		return DiffPly4Narrow, nil
 	case "ply3-rollout", "roll3", "14", "r14":
-		return DiffPly3Rollout
+		return DiffPly3Rollout, nil
 	// legacy
 	case "easy":
-		return DiffRandom
+		return DiffRandom, nil
 	case "medium":
-		return DiffBasic0
+		return DiffBasic0, nil
 	default:
-		return DiffPly2Full
+		return 0, fmt.Errorf("unknown difficulty %q (valid: %s)", s, strings.Join(DifficultyIDs(), ", "))
 	}
 }
 
