@@ -30,6 +30,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/xgid/encode", s.encodeXGID)
 	mux.HandleFunc("POST /api/v1/position/parse", s.positionParse)
 	mux.HandleFunc("POST /api/v1/position/encode", s.positionEncode)
+	mux.HandleFunc("POST /api/v1/apply", s.apply)
 	mux.HandleFunc("GET /api/v1/history", s.historyList)
 	mux.HandleFunc("GET /api/v1/history/{id}", s.historyGet)
 	mux.HandleFunc("GET /api/v1/ratings", s.ratings)
