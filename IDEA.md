@@ -32,7 +32,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 | Instant feedback | Every decision has a grade; no waiting for a full match to learn |
 | Position-first | The board is the UI; chat, social, and clocks are out of scope for live multiplayer |
 | Honest difficulty | Equity and rankings come from real analysis, not simplified heuristics only |
-| Practice, not ladder | Bots exist to train; there is no human rating ladder or matchmaking |
+| Practice, not ladder | Bots exist to train; you are rated against them. No human-vs-human ladder or matchmaking |
 | Thin frontend | UI in SvelteKit; rules, search, analysis, and bot play live in Go |
 
 ---
@@ -41,39 +41,80 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 ### Board and positions
 
-- **Interactive board** — click-to-move (or drag), checkers, bar, home, cube face
-- **Position setup + XGID paste** — load/export standard IDs so positions are shareable
-- **Legal move generation and highlighting** — only legal destinations after picking a checker (or full move list)
+- **Interactive board** — click-to-move, checkers, bar, home. No cube face yet (cube is planned; see below)
+- **Position setup + XGID paste** — load/export standard IDs so positions are shareable. Cube, score, and match fields in an XGID are accepted and ignored; money-game defaults are written back
+- **Legal move generation and highlighting** — the server returns the legal moves; the board only highlights destinations from that list
 
 ### Analysis and quiz
 
-- **Position analysis** — ranked candidate moves with equity and win/gammon/backgammon probs
-- **Quiz mode** — “find the best move” (and optionally “how bad is this alternative?”)
-- **Blunder classification** — e.g. trivial / small / blunder / whopper (thresholds tunable)
-- **Cube decision trainer** — double / take / drop / beaver
+- **Position analysis** — ranked checker plays with cubeless money equity, loss vs best, and win/gammon/backgammon probs. Live games and `POST /api/v1/analyze` both use this static cubeless ranking (`RankedStaticMoves`), not the ply search. A `depth` on `/analyze` must be empty or a real ladder id; every accepted id returns that same ranking
+- **Live move grade** — after a human checker decision with a real choice, the session carries a grade (`lastGrade`)
+- **Quiz** — `POST /api/v1/quiz/answer` grades one full turn (rank, loss, grade, best notation) and does not write history. `GET /api/v1/quiz/next?source=mine` returns a random past human decision at the blunder-bank cutoff (doubtful or worse, and more than one legal play). Any other `source` is rejected. No eligible position returns 204. The on-board drill uses the local blunder bank, not these two routes
+- **Blunder classification** — top / good / doubtful / error / blunder (thresholds in §5, served by `GET /api/v1/config/grades`)
+- **Cube decision trainer** — double / take / drop / beaver (planned)
 
 ### Bot practice
 
-- **Play full games against bots** — money game and match play
-- **Strength levels** — weak → strong (depth, error rate, or engine settings; exact model TBD with analysis engine)
-- **Bot styles** (optional themes) — e.g. aggressive cube, passive priming, pure race; not required for every level
-- **Post-game review** — walk the game, flag user blunders, reopen any position for deeper analysis
-- **Rematch / same seed** — replay the same rolls sequence where useful for deliberate practice
+- **Play full games against bots** — cubeless money only. The human is always White; the bot is Black. Opening is one die each; higher plays both, then every turn is a fresh roll
+- **Strength levels** — the 14-rung ladder in `backend/internal/bg/bot_levels.go`, weakest to strongest. Omitted difficulty is `ply2-full`. Legacy aliases (`easy`, `medium`, `hard`, `expert`) still parse
+
+  1. Random (`random`) — a legal move at random
+  2. 0-Ply Basic (`basic`) — 0-ply basic eval (pips and blots)
+  3. 0-Ply Aggressive (`aggressive`) — 0-ply eval that prefers hitting
+  4. 1-Ply Narrow (`ply1-narrow`) — 1-ply over a short list
+  5. 1-Ply Full (`ply1-full`) — 1-ply over every move, basic eval
+  6. 1-Ply + Eval (`ply1-plus`) — 1-ply with the full eval
+  7. 2-Ply Narrow (`ply2-narrow`)
+  8. 2-Ply Standard (`ply2-full`) — default
+  9. 2-Ply Wide (`ply2-wide`)
+  10. 2-Ply + Rollout (`rollout`) — 2-ply shortlist, then Monte Carlo
+  11. 3-Ply Narrow (`ply3-narrow`)
+  12. 3-Ply Standard (`ply3-full`)
+  13. 4-Ply Narrow (`ply4-narrow`) — one more reply; the last leaf is static
+  14. 3-Ply + Rollout (`ply3-rollout`) — 3-ply shortlist, then Monte Carlo
+
+  Narrow / standard / wide are wider beams at the same depth, not different evals. The only style split on the ladder is 0-ply basic vs 0-ply aggressive
+- **Bot styles** (optional themes such as passive priming or pure race) — (planned). Board colour themes in the UI are cosmetic, not bot styles
+- **Spectator** — bot vs bot. `POST /api/v1/spectate` plays the game and returns playback frames
+- **Post-game review** — history replay walks the binary log: equity graph, grades, coach tags, and a copyable XGID of any step. Pasting that XGID starts a new session
+- **Seeded games** — `POST /api/v1/game/start` takes an optional `seed` that fixes the dice stream (same seed, same rolls, including the opening). Omitted or null picks a random seed. The seed stays on the live session; history does not store it
+- **Resign** — ends the game as a loss for the human and rates it
 
 ### History and improvement
 
-- **Session history** — attempts, chosen move vs top move, equity loss per attempt
-- **Personal blunder bank** — positions you got wrong, spaced repetition
-- **PR / skill estimate** from session history and bot results
-- **Match file import** (e.g. .mat / XG) → extract quiz positions and review
-- **Opening-book and theme packs** — e.g. holding games, backgames
-- **User accounts and cloud sync** for history and prefs (local history still works without an account)
+- **Game history** — SQLite (`~/.pip/pip.db`, or `PIP_DB`). Each game’s moves are a custom binary log (`internal/gamelog`, magic `PIP1`, current version 4): turns, passes, cubeless equity, roll luck, and the candidate list. `GET /api/v1/history` filters by bot, result (`win` / `loss` / `resigned`), date, and minimum grade; `GET /api/v1/history/{id}` returns the decoded log
+- **Personal blunder bank** — doubtful-or-worse decisions, kept in the browser (`localStorage`) and scheduled with FSRS-4.5. Drill mode replays those cards on the board
+- **Coach skill tags** — each graded decision is tagged from the play (hit, prime, race, bear off, anchor, and the rest). History summarises accuracy and average loss per tag
+- **Checker PR** — average equity loss on your checker decisions, ×1000 (lower is better), from the saved log. Not a match PR
+- **Glicko-2** — one rating (rating, RD, volatility) for the human and for every ladder bot, in SQLite. A finished game, including a resign, updates both sides. `GET /api/v1/ratings` is the table plus head-to-head; `GET /api/v1/bots` is the ladder with ratings; `GET /api/v1/ratings/human/history` is the human rating after each rated game (`rating_history`). Human prior is 1500 / RD 350; bots start on ladder priors (RD 80) until calibrated
+- **`calibrate`** — `backend/cmd/calibrate` plays bot-vs-bot money games and writes those Glicko-2 ratings back to the same database
+- **Opening trainer** — `GET /api/v1/trainer/opening?d1=&d2=` returns legal moves from the start for a non-double opening roll. A curated money-play book of those 15 rolls (preferred play, a few alternatives, a one-line note) lives in `frontend/src/lib/openings.ts`. That book is not on the page yet
+- **Match file import** (e.g. .mat / XG) → extract quiz positions and review (planned)
+- **Theme packs** — e.g. holding games, backgames (planned). The opening book above is the only pack that exists
+- **User accounts and cloud sync** (planned). Game history and ratings are already on the backend SQLite; the blunder bank is local to the browser. There are no accounts
+
+### Cube and match (planned)
+
+Elliot’s call for a later session. Not in the code yet. Until then, play and analysis stay cubeless money, and Glicko-2 updates once per game.
+
+- Money play stays the default
+- 7-point Crawford matches are opt-in
+- Jacoby on, beavers off
+- Janowski cube model
+- Our own match equity table
+- Glicko-2 updated once per match
+
+### Limits today
+
+- Cubeless money play only. No doubling cube, no match score
+- No match play
+- The human is always White
 
 ### Explicit non-goals
 
 - Real-time multiplayer or live table play against other humans
 - Tournament hosting or clocked human–human matches
-- Social feed, ratings ladder, chat, or friends list
+- Social feed, no human-vs-human ladder, chat, or friends list
 - Replacing a full bot client UI ecosystem (e.g. full GNU Backgammon desktop suite)
 
 ---
@@ -82,56 +123,57 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 ### A. Analyze a position
 
-1. Open app → board at a default or last position  
-2. Paste XGID or set up by hand  
-3. Request analysis  
-4. See ranked moves + equity deltas  
-5. Optionally play the top move and continue (train “what next?”)
+1. Paste an XGID to start from that position, or keep playing  
+2. `POST /api/v1/analyze` ranks the legal plays (cubeless equity, loss, grade)  
+3. In a live game the grade comes back after you move (`lastGrade`: label, loss, rank, best)  
+4. The saved log keeps the candidate list for review
 
 ### B. Quiz mode
 
-1. Load a position (manual, XGID, or from a built-in set)  
+1. Load a position you missed (blunder bank, or `GET /api/v1/quiz/next?source=mine`)  
 2. Hide rankings  
 3. User plays a full legal move  
 4. Reveal rank of their move, equity loss, and top alternatives  
-5. Log attempt to history  
+5. Drill updates the FSRS card in the blunder bank. The quiz endpoint only returns the grade  
 
 ### C. Play a bot
 
-1. Choose money or match, length, and bot strength (and optional style)  
-2. Play full game with normal dice and cube  
-3. Bot replies with legal moves from the analysis/bot engine  
-4. Game ends → summary (result, equity graph if available, blunder count)  
-5. Review any move or dump a position into quiz/analysis  
+1. Choose bot strength. Money game only; match length is (planned)  
+2. Play a full cubeless game. You are White. Dice follow the session seed  
+3. Bot replies with a legal move from its ladder policy  
+4. Game ends → result, cubeless equity, rating delta. Grade counts live on the saved game  
+5. Review any move, drill it from the blunder bank, or load the position again  
 
 ### D. Review session
 
 1. Open history  
-2. Filter by blunder class, date, or bot games  
-3. Re-open position and retry, or replay vs bot  
+2. Filter by grade, date, result, or bot  
+3. Step the log, or paste a copied XGID and play on from there  
 
 ---
 
 ## 5. Domain model
 
 ```
-Position   — board, dice, cube, match score, whose turn, XGID
-Move       — sequence of checker plays (from→to), or cube action
-Analysis   — ordered candidates: move, equity, W/G/BG probs, depth/source
-Attempt    — position id, chosen move, best equity, user equity, class, timestamp
-Session    — collection of attempts and/or completed games
-Bot        — id, display name, strength, optional style, engine config
-Game       — players (user + bot), money/match settings, moves, result
+Position   — checkers, bar, borne off, dice, whose turn, XGID. No cube, no match score
+Move       — checker plays (from→to). Empty plays are a pass. Cube action (planned)
+Analysis   — cubeless-money candidates: move, equity, loss vs best, W/G/BG, grade
+Decision   — one human checker choice in the game log: played vs best, loss, grade, candidates
+Session    — the live server game: human (White) vs one ladder bot, dice seed
+Bot        — ladder id (1–14), label, Glicko-2 rating
+Game       — saved row: bot, result, binary move log, ending equity
+Rating     — Glicko-2 rating, RD, volatility for the human and for each ladder bot
 ```
 
-**Blunder classes (example thresholds, tunable):**
+**Move grades** (equity loss for the side that moved; a loss strictly below the cut takes that label). This is the only table. `GET /api/v1/config/grades` serves it. Doubtful or worse is the blunder-bank cutoff.
 
-| Class    | Equity loss (approx.) |
-|----------|------------------------|
-| Trivial  | < 0.02                |
-| Small    | 0.02 – 0.05            |
-| Blunder  | 0.05 – 0.10            |
-| Whopper  | ≥ 0.10                 |
+| Class    | Equity loss |
+|----------|-------------|
+| Top      | < 0.01      |
+| Good     | < 0.02      |
+| Doubtful | < 0.04      |
+| Error    | < 0.08      |
+| Blunder  | otherwise   |
 
 ---
 
@@ -140,49 +182,63 @@ Game       — players (user + bot), money/match settings, moves, result
 ```
 ┌─────────────────────┐         HTTP / JSON          ┌─────────────────────┐
 │  SvelteKit (frontend)│  ←─────────────────────────→ │  Go API (backend)    │
-│  board UI, quiz UX   │                               │  rules, moves, eval  │
-│  bot play UI         │                               │  bots, XGID, analysis│
-│  history (local +    │                               │  game state for bots │
-│  optional account)   │                               │                      │
+│  board UI, drill,    │                               │  rules, cubeless eval│
+│  spectator, history  │                               │  0–4 ply, rollouts   │
+│  blunder bank (local)│                               │  sessions, SQLite    │
 └─────────────────────┘                               └─────────────────────┘
 ```
 
 ### Frontend (`frontend/`)
 
 - SvelteKit + TypeScript
-- Board rendering and interaction
-- Calls backend for legal moves, analysis, and bot turns
-- Local history (IndexedDB / LocalStorage); sync when accounts exist
+- Board rendering and click-to-move. Legal moves come from the server
+- Live play, history replay, ratings, spectator, and the blunder-bank drill
+- Blunder bank and its FSRS schedule live in `localStorage`. Game history and ratings live on the server
 
 ### Backend (`backend/`)
 
 - Go HTTP API
-- Pure rules engine: legal moves, apply move, XGID parse/serialize
-- Analysis adapter (engine integration or external process — TBD)
-- Bot player: choose move from analysis (or weakened policy for lower strengths)
-- Game session for bot matches (stateful enough to track ongoing games)
+- Rules engine: legal moves, apply move, XGID parse/serialize (cube and match fields ignored)
+- In-house engine in `internal/bg`: static eval (basic, aggressive, full), cubeless W/G/BG and money equity, 0–4 ply search, Monte Carlo rollouts. Bots use the search. Grades use the static cubeless ranking
+- Bot player: the 14-level ladder (`bot_levels.go`)
+- Game session is server-side (`internal/game`). Human is White. Optional dice seed
+- SQLite (`internal/db`): games, Glicko-2 ratings, pair stats, `rating_history`. `cmd/calibrate` fills bot ratings from bot-vs-bot games
 
 ### API surface
+
+Routes as registered in `backend/internal/api/server.go`.
 
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET    | `/health` | Liveness |
-| POST   | `/api/v1/position/parse` | XGID / FEN-like → structured position |
-| POST   | `/api/v1/position/encode` | Structured position → XGID |
-| POST   | `/api/v1/moves` | Legal moves for position + dice |
-| POST   | `/api/v1/analyze` | Ranked moves + equities |
-| POST   | `/api/v1/apply` | Apply move → new position |
-| POST   | `/api/v1/game/start` | Start bot game (settings + strength) |
-| POST   | `/api/v1/game/{id}/move` | User move → new state + bot reply |
+| POST   | `/api/v1/game/start` | Start a money game vs a ladder bot; optional dice `seed` |
 | GET    | `/api/v1/game/{id}` | Current game state |
-| POST   | `/api/v1/game/{id}/resign` | Resign |
+| POST   | `/api/v1/game/{id}/move` | Human (White) move; server answers with the bot |
+| POST   | `/api/v1/game/{id}/resign` | Resign; recorded as a rated loss |
+| POST   | `/api/v1/game/xgid` | Start a session from an XGID; you are White |
+| POST   | `/api/v1/xgid/encode` | XGID for a live game id |
+| POST   | `/api/v1/position/parse` | XGID → position and pip counts; no session |
+| POST   | `/api/v1/position/encode` | Position → XGID; no session |
+| POST   | `/api/v1/apply` | Apply one full turn → next position; no session |
+| GET    | `/api/v1/history` | Saved games; filter by bot, result, dates, minimum grade |
+| GET    | `/api/v1/history/{id}` | One game, including the decoded move log |
+| GET    | `/api/v1/ratings` | Glicko-2 for the human and the ladder, plus head-to-head |
+| GET    | `/api/v1/ratings/human/history` | Human rating after each rated game |
+| GET    | `/api/v1/bots` | Ladder ids, labels, and ratings |
+| GET    | `/api/v1/config/grades` | The grade bands in §5 |
+| GET    | `/api/v1/trainer/opening` | Legal moves for a non-double opening roll (`d1`, `d2`) |
+| POST   | `/api/v1/moves` | Legal moves for a position |
+| POST   | `/api/v1/analyze` | Ranked cubeless-money moves, losses, and grades |
+| POST   | `/api/v1/quiz/answer` | Grade one played turn |
+| GET    | `/api/v1/quiz/next` | A past mistake (`source=mine` only) |
+| POST   | `/api/v1/spectate` | Bot-vs-bot game, as playback frames |
 
 ### Tech notes
 
-- **Analysis / bot engine:** same core (e.g. gnubg, eXtreme Gammon-style export, or custom eval). Bots are the analysis engine with selectable strength (full best-move, or intentional weaker play).
-- **CORS:** frontend dev server → backend; configure allowed origins in Go.
+- **Analysis / bot engine:** in-house, same package. Bots are a ladder over that search (depth, beam, and rollouts). Move grades are the static cubeless eval, not a weakened copy of the top bot. See open question 1 — not signed off.
+- **CORS:** the API allows any origin (`Access-Control-Allow-Origin: *`).
 - **Deploy:** static or node SvelteKit build + single Go binary; same-origin reverse proxy is ideal.
-- **Storage:** local history first; SQLite (or similar) on the backend when accounts and cloud sync ship.
+- **Storage:** SQLite for games and ratings now. Accounts and cloud sync are (planned). The blunder bank stays in the browser.
 
 ---
 
@@ -202,11 +258,28 @@ PIP/
 ## 8. Open questions
 
 1. Which analysis engine, and license constraints?
+
+   The build uses the in-house Go engine in `backend/internal/bg` (static eval, 0–4 ply search, Monte Carlo rollouts). That looks like the answer. Pending Elliot's confirmation in the PR.
+
 2. How are bot strength levels defined (search depth, rollout length, noise on equity, fixed error rate)?
+
+   The build uses the 14-level ladder in `bot_levels.go` (listed in §3): depth, beam, eval, and Monte Carlo, not equity noise or a fixed error rate. That looks like the answer. Pending Elliot's confirmation in the PR.
+
 3. Match equity vs money game defaults for analysis and bots?
+
+   Today both are cubeless money. Decided for a later session (planned): money play stays the default; 7-point Crawford matches are opt-in; Jacoby on, beavers off; Janowski cube model; our own match equity table; Glicko-2 updated once per match.
+
 4. Mobile board UX: click-only vs drag?
+
+   The shipped board is click-to-move. Drag is not implemented.
+
 5. Should legal-move generation run client-side for snappiness, with server as source of truth?
+
+   The server generates legal moves (`POST /api/v1/moves`, and `legalMoves` on the live game). The client only highlights from that list.
+
 6. Bot game state: fully server-side sessions vs client-held state with server only for bot-move?
+
+   Sessions are server-side (`internal/game`), and the finished game is written to SQLite. The client keeps a display copy for animation.
 
 ---
 
