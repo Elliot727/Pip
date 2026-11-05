@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Move, Play } from './api';
-import { applyPlay, isTurnComplete, legalFroms, playsToDestination, type LocalBoard, type Side } from './boardLogic';
+import {
+	applyPlay,
+	isTurnComplete,
+	legalFroms,
+	offTrayPoint,
+	playsToDestination,
+	type LocalBoard,
+	type Side
+} from './boardLogic';
 
 function board(
 	points: Record<number, number> = {},
@@ -148,5 +156,19 @@ describe('legal move lists', () => {
 
 	it('isTurnComplete is null when there is no legal list', () => {
 		expect(isTurnComplete(undefined, [])).toBeNull();
+	});
+});
+
+describe('offTrayPoint', () => {
+	it('uses the white tray id only when White can bear off', () => {
+		expect(offTrayPoint('white', [0, 4], 'white')).toBe(25);
+		expect(offTrayPoint('white', [4], 'white')).toBeNull();
+		expect(offTrayPoint('white', [0], 'black')).toBeNull();
+	});
+
+	it('uses that same id for the black tray only when Black can bear off', () => {
+		expect(offTrayPoint('black', [0, 22], 'black')).toBe(25);
+		expect(offTrayPoint('black', [22], 'black')).toBeNull();
+		expect(offTrayPoint('black', [0], 'white')).toBeNull();
 	});
 });

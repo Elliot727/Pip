@@ -272,6 +272,21 @@ export function isTurnComplete(legal: Move[] | undefined, partial: Play[]): Move
 	return null;
 }
 
+/**
+ * Click id for an off tray, or null when that tray is not the side to move
+ * or bear-off is not a legal destination. 25 is the id onPoint maps to off (0),
+ * the same id the white tray already sends.
+ */
+export function offTrayPoint(
+	turn: string,
+	selectableTo: readonly number[],
+	tray: 'white' | 'black'
+): number | null {
+	const side = turn === 'black' ? 'black' : 'white';
+	if (tray !== side || !selectableTo.includes(0)) return null;
+	return 25;
+}
+
 export function formatPlay(p: Play): string {
 	const f = p.from === 0 ? 'bar' : String(p.from);
 	const t = p.to === 0 ? 'off' : String(p.to);
