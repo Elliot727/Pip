@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	mrand "math/rand"
 	"sync"
 	"time"
@@ -440,13 +441,15 @@ func (s *Store) recordHumanResult(sess *Session) {
 		d := after.Elo - before.Elo
 		sess.Message += fmt.Sprintf("  Rating %d → %d (%+d).", before.Elo, after.Elo, d)
 	}
-	_ = s.db.AppendRatingHistory(db.RatingHistory{
+	if err := s.db.AppendRatingHistory(db.RatingHistory{
 		GameID: sess.ID,
 		Bot:    sess.Diff.String(),
 		Result: ratingHistoryResult(sess),
 		Rating: after.Rating,
 		RD:     after.RD,
-	})
+	}); err != nil {
+		log.Printf("append rating history: game %s player %s: %v", sess.ID, rating.HumanID, err)
+	}
 }
 
 // ratingHistoryResult matches the game-history vocabulary: win, loss, or resigned.
