@@ -1,0 +1,111 @@
+package game
+
+import (
+	"fmt"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
+)
+
+// live returns the session for a cube action. Caller holds mu.
+func (s *Store) live(id string) (*Session, error) {
+	sess, ok := s.byID[id]
+	if !ok {
+		return nil, fmt.Errorf("game not found")
+	}
+	if sess.GameOver {
+		return nil, ErrFinished
+	}
+	return sess, nil
+}
+
+// finishCheckers records a natural win and the Jacoby money score.
+func (sess *Session) finishCheckers(w bg.Color) {
+	sess.GameOver = true
+	sess.HumanTurn = false
+	sess.Winner = w.String()
+	sess.Points = sess.Board.MoneyPoints(w)
+}
+
+// Double is the human (White) offering the cube before rolling.
+// The bot always takes. Beavers are rejected, and the cube never goes past 64.
+func (s *Store) Double(id string) (*Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, err := s.live(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := sess.Board.OfferDouble(bg.White, sess.PendingDouble); err != nil {
+		return nil, err
+	}
+	// Placeholder until a cube-aware eval exists: the bot always takes.
+	if err := sess.Board.TakeDouble(bg.White); err != nil {
+		return nil, err
+	}
+	sess.PendingDouble = bg.None
+	d1, d2 := sess.rollDice()
+	sess.Board.SetDice(d1, d2)
+	sess.TurnDice = sess.Board.Dice
+	sess.HumanTurn = true
+	sess.Message = fmt.Sprintf("You double. Bot takes. You roll %d–%d.", d1, d2)
+	s.persist(sess, "playing")
+	return sess, nil
+}
+
+// Take accepts a double the bot offered. The cube goes to White at 2×,
+// then the bot rolls and plays. The bot does not offer a double of its own.
+func (s *Store) Take(id string) (*Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, err := s.live(id)
+	if err != nil {
+		return nil, err
+	}
+	if sess.PendingDouble != bg.Black {
+		return nil, bg.IllegalCube("no double is pending")
+	}
+	if err := sess.Board.TakeDouble(bg.Black); err != nil {
+		return nil, err
+	}
+	sess.PendingDouble = bg.None
+	sess.BotTurns = nil
+	sess.pendingWhitePass = nil
+	sess.Message = "You take."
+	d1, d2 := sess.rollDice()
+	sess.Board.Turn = bg.Black
+	sess.LastBotDice = [2]int8{d1, d2}
+	sess.TurnDice = [2]int8{d1, d2}
+	sess.Board.SetDice(d1, d2)
+	s.resolveTurnsLocked(sess)
+	if sess.GameOver {
+		s.finishLocked(sess)
+	} else {
+		s.persist(sess, "playing")
+	}
+	return sess, nil
+}
+
+// Drop refuses a double the bot offered. The bot wins the current cube value.
+func (s *Store) Drop(id string) (*Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, err := s.live(id)
+	if err != nil {
+		return nil, err
+	}
+	if sess.PendingDouble != bg.Black {
+		return nil, bg.IllegalCube("no double is pending")
+	}
+	winner, points, err := sess.Board.DropResult(sess.PendingDouble)
+	if err != nil {
+		return nil, err
+	}
+	sess.PendingDouble = bg.None
+	sess.GameOver = true
+	sess.HumanTurn = false
+	sess.Winner = winner.String()
+	sess.Points = points
+	sess.Message = "You drop."
+	s.finishLocked(sess)
+	return sess, nil
+}

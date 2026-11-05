@@ -12,13 +12,15 @@ import (
 type positionReq struct {
 	// Points is length 25: index 0 is unused, indices 1–24 are the points
 	// (positive White, negative Black). See parsePosition.
-	Points   []int  `json:"points"`
-	BarWhite int    `json:"barWhite"`
-	BarBlack int    `json:"barBlack"`
-	OffWhite int    `json:"offWhite"`
-	OffBlack int    `json:"offBlack"`
-	Turn     string `json:"turn"`
-	Dice     [2]int `json:"dice"`
+	Points    []int  `json:"points"`
+	BarWhite  int    `json:"barWhite"`
+	BarBlack  int    `json:"barBlack"`
+	OffWhite  int    `json:"offWhite"`
+	OffBlack  int    `json:"offBlack"`
+	Turn      string `json:"turn"`
+	Dice      [2]int `json:"dice"`
+	CubeValue int    `json:"cubeValue,omitempty"`
+	CubeOwner string `json:"cubeOwner,omitempty"`
 }
 
 // parsePosition checks req and returns the board the caller will use.
@@ -86,6 +88,9 @@ func parsePosition(req positionReq, allowNoRoll bool) (bg.Board, error) {
 	default:
 		return bg.Board{}, errors.New("turn must be white or black")
 	}
+	if err := applyCube(&b, req.CubeValue, req.CubeOwner); err != nil {
+		return bg.Board{}, err
+	}
 
 	if req.Dice == [2]int{} {
 		if !allowNoRoll {
@@ -100,19 +105,34 @@ func parsePosition(req positionReq, allowNoRoll bool) (bg.Board, error) {
 	return b, nil
 }
 
+// applyCube copies a position's cube onto the board. Omitted fields leave the
+// centred 1-cube that EncodeXGID already writes for an unset board.
+func applyCube(b *bg.Board, value int, owner string) error {
+	if value == 0 && owner == "" {
+		return nil
+	}
+	return b.SetCube(value, owner)
+}
+
 // positionFromBoard is the JSON shape parse returns and encode accepts.
 func positionFromBoard(b bg.Board) positionReq {
 	points := make([]int, 25)
 	for i := 1; i <= 24; i++ {
 		points[i] = int(b.Points[i])
 	}
+	value := int(b.CubeValue)
+	if value < 1 {
+		value = 1
+	}
 	return positionReq{
-		Points:   points,
-		BarWhite: int(b.BarWhite),
-		BarBlack: int(b.BarBlack),
-		OffWhite: int(b.OffWhite),
-		OffBlack: int(b.OffBlack),
-		Turn:     b.Turn.String(),
-		Dice:     [2]int{int(b.Dice[0]), int(b.Dice[1])},
+		Points:    points,
+		BarWhite:  int(b.BarWhite),
+		BarBlack:  int(b.BarBlack),
+		OffWhite:  int(b.OffWhite),
+		OffBlack:  int(b.OffBlack),
+		Turn:      b.Turn.String(),
+		Dice:      [2]int{int(b.Dice[0]), int(b.Dice[1])},
+		CubeValue: value,
+		CubeOwner: b.CubeOwner.String(),
 	}
 }

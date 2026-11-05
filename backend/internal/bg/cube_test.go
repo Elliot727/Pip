@@ -1,0 +1,301 @@
+package bg
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestXGIDCubeRoundTrip(t *testing.T) {
+	tests := []struct {
+		value int8
+		owner CubeOwner
+		exp   string
+		pos   string
+	}{
+		{1, CubeCentre, "0", "0"},
+		{1, CubeWhite, "0", "1"},
+		{1, CubeBlack, "0", "-1"},
+		{2, CubeWhite, "1", "1"},
+		{4, CubeBlack, "2", "-1"},
+		{8, CubeCentre, "3", "0"},
+		{16, CubeWhite, "4", "1"},
+		{32, CubeBlack, "5", "-1"},
+		{64, CubeWhite, "6", "1"},
+	}
+	for _, tc := range tests {
+		name := tc.exp + ":" + tc.pos
+		t.Run(name, func(t *testing.T) {
+			b := NewStartingBoard()
+			b.Turn = White
+			b.SetDice(3, 1)
+			b.CubeValue = tc.value
+			b.CubeOwner = tc.owner
+
+			id := EncodeXGID(&b)
+			parts := splitXGID(id)
+			if len(parts) < 3 || parts[1] != tc.exp || parts[2] != tc.pos {
+				t.Fatalf("cube fields %v, want exp %s owner %s (%s)", parts, tc.exp, tc.pos, id)
+			}
+			got, err := ParseXGID(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.CubeValue != tc.value || got.CubeOwner != tc.owner {
+				t.Fatalf("parsed cube %d %s, want %d %s", got.CubeValue, got.CubeOwner, tc.value, tc.owner)
+			}
+			if again := EncodeXGID(&got); again != id {
+				t.Fatalf("round-trip\n got %s\nwant %s", again, id)
+			}
+		})
+	}
+}
+
+func TestXGIDCubeRejects(t *testing.T) {
+	base := NewStartingBoard()
+	base.Turn = White
+	id := EncodeXGID(&base)
+	tests := []struct {
+		name  string
+		exp   string
+		owner string
+	}{
+		{name: "past 64", exp: "7", owner: "0"},
+		{name: "negative exp", exp: "-1", owner: "0"},
+		{name: "blank exp", exp: "", owner: "0"},
+		{name: "owner 2", exp: "1", owner: "2"},
+		{name: "owner text", exp: "1", owner: "x"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			parts := splitXGID(id)
+			parts[1] = tc.exp
+			parts[2] = tc.owner
+			if _, err := ParseXGID("XGID=" + joinXGID(parts)); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
+
+func TestCubeTransitions(t *testing.T) {
+	fresh := func(turn Color, value int8, owner CubeOwner) Board {
+		b := NewStartingBoard()
+		b.Turn = turn
+		b.CubeValue = value
+		b.CubeOwner = owner
+		return b
+	}
+	tests := []struct {
+		name    string
+		board   Board
+		rolled  bool
+		pending Color
+		run     func(b *Board, pending Color) (Color, int, error)
+		wantErr string
+		value   int8
+		owner   CubeOwner
+		winner  Color
+		points  int
+	}{
+		{
+			name:  "double then take hands the cube to the taker at 2x",
+			board: fresh(White, 1, CubeCentre),
+			run: func(b *Board, pending Color) (Color, int, error) {
+				if err := b.OfferDouble(White, pending); err != nil {
+					return None, 0, err
+				}
+				return None, 0, b.TakeDouble(White)
+			},
+			value: 2,
+			owner: CubeBlack,
+		},
+		{
+			name:  "black doubles and white takes",
+			board: fresh(Black, 4, CubeBlack),
+			run: func(b *Board, pending Color) (Color, int, error) {
+				if err := b.OfferDouble(Black, pending); err != nil {
+					return None, 0, err
+				}
+				return None, 0, b.TakeDouble(Black)
+			},
+			value: 8,
+			owner: CubeWhite,
+		},
+		{
+			name:  "take at 32 reaches 64",
+			board: fresh(White, 32, CubeCentre),
+			run: func(b *Board, pending Color) (Color, int, error) {
+				if err := b.OfferDouble(White, pending); err != nil {
+					return None, 0, err
+				}
+				return None, 0, b.TakeDouble(White)
+			},
+			value: 64,
+			owner: CubeBlack,
+		},
+		{
+			name:    "drop ends the game at the current value",
+			board:   fresh(White, 4, CubeWhite),
+			pending: White,
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return b.DropResult(pending)
+			},
+			value:  4,
+			owner:  CubeWhite,
+			winner: White,
+			points: 4,
+		},
+		{
+			name:    "drop of a centred cube scores 1",
+			board:   fresh(Black, 1, CubeCentre),
+			pending: Black,
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return b.DropResult(pending)
+			},
+			value:  1,
+			owner:  CubeCentre,
+			winner: Black,
+			points: 1,
+		},
+		{
+			name:  "wrong owner",
+			board: fresh(White, 2, CubeBlack),
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return None, 0, b.OfferDouble(White, pending)
+			},
+			wantErr: "you do not own the cube",
+			value:   2,
+			owner:   CubeBlack,
+		},
+		{
+			name:   "after rolling",
+			board:  fresh(White, 1, CubeCentre),
+			rolled: true,
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return None, 0, b.OfferDouble(White, pending)
+			},
+			wantErr: "double only before rolling",
+			value:   1,
+			owner:   CubeCentre,
+		},
+		{
+			name:    "beaver",
+			board:   fresh(White, 2, CubeBlack),
+			pending: Black,
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return None, 0, b.OfferDouble(White, pending)
+			},
+			wantErr: "beavers are not allowed",
+			value:   2,
+			owner:   CubeBlack,
+		},
+		{
+			name:  "past 64",
+			board: fresh(White, 64, CubeWhite),
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return None, 0, b.OfferDouble(White, pending)
+			},
+			wantErr: "cube cannot go past 64",
+			value:   64,
+			owner:   CubeWhite,
+		},
+		{
+			name:  "not your turn",
+			board: fresh(White, 1, CubeCentre),
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return None, 0, b.OfferDouble(Black, pending)
+			},
+			wantErr: "not your turn",
+			value:   1,
+			owner:   CubeCentre,
+		},
+		{
+			name:  "take with nothing pending",
+			board: fresh(White, 2, CubeCentre),
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return None, 0, b.TakeDouble(None)
+			},
+			wantErr: "no double is pending",
+			value:   2,
+			owner:   CubeCentre,
+		},
+		{
+			name:  "drop with nothing pending",
+			board: fresh(White, 2, CubeCentre),
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return b.DropResult(None)
+			},
+			wantErr: "no double is pending",
+			value:   2,
+			owner:   CubeCentre,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := tc.board
+			if tc.rolled {
+				b.SetDice(4, 2)
+			}
+			winner, points, err := tc.run(&b, tc.pending)
+			if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr || !errors.Is(err, ErrIllegalCube) {
+					t.Fatalf("err %v, want %q", err, tc.wantErr)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if b.CubeValue != tc.value || b.CubeOwner != tc.owner {
+				t.Fatalf("cube %d %s, want %d %s", b.CubeValue, b.CubeOwner, tc.value, tc.owner)
+			}
+			if winner != tc.winner || points != tc.points {
+				t.Fatalf("winner %s points %d, want %s %d", winner, points, tc.winner, tc.points)
+			}
+		})
+	}
+}
+
+func TestMoneyPointsJacoby(t *testing.T) {
+	gammon := func(cube int8, owner CubeOwner) Board {
+		b := Board{OffWhite: 15, CubeValue: cube, CubeOwner: owner}
+		b.Points[12] = -15
+		return b
+	}
+	backgammon := func(cube int8, owner CubeOwner) Board {
+		b := Board{OffWhite: 15, CubeValue: cube, CubeOwner: owner}
+		b.Points[2] = -1
+		b.Points[12] = -14
+		return b
+	}
+	single := func(cube int8, owner CubeOwner) Board {
+		b := Board{OffWhite: 15, OffBlack: 1, CubeValue: cube, CubeOwner: owner}
+		b.Points[12] = -14
+		return b
+	}
+	blackGammon := func(cube int8) Board {
+		b := Board{OffBlack: 15, CubeValue: cube, CubeOwner: CubeBlack}
+		b.Points[13] = 15
+		return b
+	}
+	tests := []struct {
+		name   string
+		board  Board
+		winner Color
+		want   int
+	}{
+		{name: "jacoby gammon with a centred cube scores 1", board: gammon(1, CubeCentre), winner: White, want: 1},
+		{name: "jacoby backgammon with a centred cube scores 1", board: backgammon(1, CubeCentre), winner: White, want: 1},
+		{name: "unset cube gammon scores 1", board: gammon(0, CubeCentre), winner: White, want: 1},
+		{name: "gammon at 2 scores 4", board: gammon(2, CubeWhite), winner: White, want: 4},
+		{name: "backgammon at 2 scores 6", board: backgammon(2, CubeBlack), winner: White, want: 6},
+		{name: "single at 4 scores 4", board: single(4, CubeWhite), winner: White, want: 4},
+		{name: "single at 1 scores 1", board: single(1, CubeCentre), winner: White, want: 1},
+		{name: "black gammon at 8 scores 16", board: blackGammon(8), winner: Black, want: 16},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.board.MoneyPoints(tc.winner); got != tc.want {
+				t.Fatalf("points %d, want %d", got, tc.want)
+			}
+		})
+	}
+}

@@ -49,6 +49,14 @@ type Session struct {
 
 	// LastGrade is the most recent human decision (checker play with a choice).
 	LastGrade *MoveGrade `json:"-"`
+
+	// PendingDouble is the player who offered a double that is not yet taken
+	// or dropped. None means no offer is live. The bot never offers; a human
+	// double is accepted immediately.
+	PendingDouble bg.Color `json:"-"`
+	// Points is the money stake the winner collects. It stays on the session:
+	// the game table has no points column, so history does not store it.
+	Points int `json:"-"`
 }
 
 // MoveGrade is the live after-move evaluation shown to the human.
@@ -109,7 +117,12 @@ type State struct {
 	Bg         float64 `json:"bg"`
 	LoseGammon float64 `json:"loseGammon"`
 	LoseBg     float64 `json:"loseBg"`
-	XGID       string  `json:"xgid"`
+	// CubeValue is 1, 2, 4, ..., 64. CubeOwner is centre, white, or black.
+	CubeValue int8   `json:"cubeValue"`
+	CubeOwner string `json:"cubeOwner"`
+	// Result is the money outcome once the game is over.
+	Result *GameResult `json:"result,omitempty"`
+	XGID   string      `json:"xgid"`
 	// Glicko-2 ratings (you + current bot), if DB available.
 	YourElo int     `json:"yourElo,omitempty"`
 	YourRD  float64 `json:"yourRd,omitempty"`
@@ -119,6 +132,13 @@ type State struct {
 	DeltaElo *int `json:"deltaElo,omitempty"`
 	// LastGrade is the human's most recent checker decision, if any.
 	LastGrade *MoveGrade `json:"lastGrade,omitempty"`
+}
+
+// GameResult is the money outcome returned with a finished game.
+// Points is cube × (1 single / 2 gammon / 3 backgammon), with Jacoby on.
+type GameResult struct {
+	Winner string `json:"winner"`
+	Points int    `json:"points"`
 }
 
 type Store struct {
@@ -316,6 +336,9 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 	if sess.Board.Turn != bg.White {
 		return nil, fmt.Errorf("not your turn")
 	}
+	if sess.PendingDouble != bg.None {
+		return nil, bg.IllegalCube("a double is pending")
+	}
 	sess.BotTurns = nil
 	sess.pendingWhitePass = nil
 
@@ -363,8 +386,7 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 
 	sess.LastBot = nil
 	if w := sess.Board.Winner(); w != bg.None {
-		sess.GameOver = true
-		sess.Winner = w.String()
+		sess.finishCheckers(w)
 		sess.Message = "You win!"
 		s.finishLocked(sess)
 		return sess, nil
@@ -405,6 +427,7 @@ func (s *Store) Resign(id string) (*Session, error) {
 	sess.HumanTurn = false
 	sess.Winner = bg.Black.String()
 	sess.Result = "resigned"
+	sess.Points = sess.Board.CubeStake()
 	sess.Message = "You resigned."
 	s.finishLocked(sess)
 	return sess, nil
@@ -562,8 +585,7 @@ func (s *Store) applyBotTurn(sess *Session) {
 	sess.Message += " Bot moved."
 	sess.appendTurn(bg.Black, dice[0], dice[1], m.Plays, before, decision, nil)
 	if w := sess.Board.Winner(); w != bg.None {
-		sess.GameOver = true
-		sess.Winner = w.String()
+		sess.finishCheckers(w)
 		if w == bg.Black {
 			sess.Message = "Bot wins."
 		} else {
@@ -629,8 +651,16 @@ func (s *Store) Public(sess *Session) State {
 		Bg:          pr.Bg,
 		LoseGammon:  pr.LoseGammon,
 		LoseBg:      pr.LoseBg,
+		CubeValue:   b.CubeValue,
+		CubeOwner:   b.CubeOwner.String(),
 		XGID:        bg.EncodeXGID(&b),
 		LastGrade:   sess.LastGrade,
+	}
+	if st.CubeValue < 1 {
+		st.CubeValue = 1
+	}
+	if sess.GameOver && (sess.Winner == bg.White.String() || sess.Winner == bg.Black.String()) {
+		st.Result = &GameResult{Winner: sess.Winner, Points: sess.Points}
 	}
 	if s.db != nil {
 		if you, err := s.db.GetRating(rating.HumanID); err == nil {
