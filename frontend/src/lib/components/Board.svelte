@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { FlySpec, LocalBoard } from '$lib/boardLogic';
+	import { offTrayPoint, type FlySpec, type LocalBoard } from '$lib/boardLogic';
 	import type { Play } from '$lib/api';
 
 	type Props = {
@@ -37,6 +37,9 @@
 		onPoint,
 		statusLine = ''
 	}: Props = $props();
+
+	const whiteOff = $derived(offTrayPoint(turn, selectableTo, 'white'));
+	const blackOff = $derived(offTrayPoint(turn, selectableTo, 'black'));
 
 	const topLeft = [13, 14, 15, 16, 17, 18];
 	const topRight = [19, 20, 21, 22, 23, 24];
@@ -460,7 +463,20 @@
 
 	<!-- Both bear-off trays on the right, split top (bot) / bottom (you) -->
 	<div class="offs">
-		<div class="tray bot-tray" data-slot="off-b">
+		<button
+			type="button"
+			class="tray bot-tray"
+			class:glow={blackOff !== null}
+			data-slot="off-b"
+			onclick={() => {
+				if (blackOff !== null) onPoint(blackOff);
+			}}
+			title={turn === 'black'
+				? selectableTo.includes(0)
+					? 'Black bear off'
+					: 'Black bears off only when all checkers are in home (points 19–24)'
+				: undefined}
+		>
 			<span class="tray-lab">BOT</span>
 			<div
 				class="tray-chks"
@@ -474,19 +490,21 @@
 				{/each}
 			</div>
 			<span class="tray-n bot">{offB}/15</span>
-		</div>
+		</button>
 		<button
 			type="button"
 			class="tray you-tray"
-			class:glow={selectableTo.includes(0)}
-			class:off-locked={!selectableTo.includes(0)}
+			class:glow={whiteOff !== null}
+			class:off-locked={whiteOff === null}
 			data-slot="off-w"
 			onclick={() => {
-				if (selectableTo.includes(0)) onPoint(25);
+				if (whiteOff !== null) onPoint(whiteOff);
 			}}
-			title={selectableTo.includes(0)
-				? 'Bear off'
-				: 'Bear off only when all checkers are in home (points 1–6)'}
+			title={turn === 'black'
+				? 'White'
+				: selectableTo.includes(0)
+					? 'Bear off'
+					: 'Bear off only when all checkers are in home (points 1–6)'}
 		>
 			<span class="tray-lab">YOU</span>
 			<div
@@ -551,6 +569,7 @@
 	}
 	.table.disabled .pt,
 	.table.disabled .you-tray,
+	.table.disabled .bot-tray,
 	.table.disabled .bar:not(.bar-bot) {
 		pointer-events: none;
 	}
@@ -957,6 +976,13 @@
 	}
 	.bot-tray {
 		cursor: default;
+		font: inherit;
+		appearance: none;
+		-webkit-appearance: none;
+		border: 3px solid var(--wood);
+	}
+	.bot-tray.glow {
+		cursor: pointer;
 	}
 	.you-tray {
 		/* button reset — keep same wood border as bot tray */

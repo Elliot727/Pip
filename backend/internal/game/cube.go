@@ -70,7 +70,11 @@ func (s *Store) Roll(id string) (*Session, error) {
 	sess.Board.SetDice(d1, d2)
 	sess.TurnDice = sess.Board.Dice
 	sess.HumanTurn = true
-	sess.Message = fmt.Sprintf("You roll %d–%d.", d1, d2)
+	if sess.Message == "" {
+		sess.Message = fmt.Sprintf("You roll %d–%d.", d1, d2)
+	} else {
+		sess.Message += fmt.Sprintf(" You roll %d–%d.", d1, d2)
+	}
 	s.persist(sess, "playing")
 	return sess, nil
 }

@@ -13,8 +13,6 @@ func TestXGIDCubeRoundTrip(t *testing.T) {
 		pos   string
 	}{
 		{1, CubeCentre, "0", "0"},
-		{1, CubeWhite, "0", "1"},
-		{1, CubeBlack, "0", "-1"},
 		{2, CubeWhite, "1", "1"},
 		{4, CubeBlack, "2", "-1"},
 		{8, CubeCentre, "3", "0"},
@@ -64,6 +62,8 @@ func TestXGIDCubeRejects(t *testing.T) {
 		{name: "blank exp", exp: "", owner: "0"},
 		{name: "owner 2", exp: "1", owner: "2"},
 		{name: "owner text", exp: "1", owner: "x"},
+		{name: "owned 1-cube white", exp: "0", owner: "1"},
+		{name: "owned 1-cube black", exp: "0", owner: "-1"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,6 +74,13 @@ func TestXGIDCubeRejects(t *testing.T) {
 				t.Fatal("expected an error")
 			}
 		})
+	}
+	var b Board
+	if err := b.SetCube(1, "white"); err == nil {
+		t.Fatal("SetCube accepted an owned 1-cube")
+	}
+	if err := b.SetCube(1, "centre"); err != nil {
+		t.Fatal(err)
 	}
 }
 

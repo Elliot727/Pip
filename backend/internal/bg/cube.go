@@ -98,6 +98,10 @@ func (b *Board) SetCube(value int, owner string) error {
 	default:
 		return IllegalCube("cube owner must be centre, white, or black")
 	}
+	// A cube of 1 has never been turned, so it sits in the centre.
+	if value == 1 && o != CubeCentre {
+		return IllegalCube("cube of 1 is centred")
+	}
 	b.CubeValue = int8(value)
 	b.CubeOwner = o
 	return nil

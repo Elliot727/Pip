@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import {
+	analyzePayload,
+	boardFromPosition,
+	continuePlays,
+	diceFromXgid,
+	dicePair,
+	highlightedRank,
+	moveGrade,
+	normalizeAnalysis,
+	normalizeLegalMoves,
+	playedPlays
+} from './analyze';
+import { GRADE_BANDS, gradeFromLoss } from './grades';
+
+describe('analyze helpers', () => {
+	it('grades with the shared bands', () => {
+		for (const band of GRADE_BANDS) {
+			const loss = band.maxLoss == null ? 1 : band.maxLoss - 0.0001;
+			expect(moveGrade(loss)).toBe(gradeFromLoss(loss));
+		}
+		expect(moveGrade(0)).toBe(gradeFromLoss(0));
+	});
+
+	it('reads dice from an XGID when that field is a roll', () => {
+		const pos = '-'.repeat(26);
+		expect(diceFromXgid(`XGID=${pos}:0:0:1:31:0:0:0:0:10`)).toEqual([3, 1]);
+		expect(diceFromXgid(`${pos}:0:0:-1:65:0:0:0:0:10`)).toEqual([6, 5]);
+		expect(diceFromXgid(`XGID=${pos}:0:0:1:00:0:0:0:0:10`)).toBeNull();
+		expect(diceFromXgid('not an xgid')).toBeNull();
+	});
+
+	it('accepts only dice faces 1–6', () => {
+		expect(dicePair(3, 1)).toEqual([3, 1]);
+		expect(dicePair(1, 6)).toEqual([1, 6]);
+		expect(dicePair(0, 3)).toBeNull();
+		expect(dicePair(3, 7)).toBeNull();
+		expect(dicePair(1.5, 2)).toBeNull();
+	});
+
+	it('omits an empty played move and trims the XGID', () => {
+		expect(analyzePayload('  XGID=abc  ', [3, 1], null)).toEqual({ xgid: 'XGID=abc', dice: [3, 1] });
+		expect(analyzePayload('XGID=abc', [6, 6], [])).toEqual({ xgid: 'XGID=abc', dice: [6, 6] });
+		expect(analyzePayload('XGID=abc', [3, 1], [{ from: 13, to: 10 }])).toEqual({
+			xgid: 'XGID=abc',
+			dice: [3, 1],
+			played: { plays: [{ from: 13, to: 10 }] }
+		});
+	});
+
+	it('drops a pass and keeps a finished move', () => {
+		expect(playedPlays(null)).toBeNull();
+		expect(playedPlays({ plays: [] })).toBeNull();
+		expect(playedPlays({ plays: [{ from: 8, to: 5 }] })).toEqual([{ from: 8, to: 5 }]);
+	});
+
+	it('normalizes null move lists', () => {
+		expect(normalizeLegalMoves(null)).toEqual([]);
+		expect(normalizeLegalMoves([{ plays: null }, { plays: [{ from: 1, to: 2 }] }])).toEqual([
+			{ plays: [] },
+			{ plays: [{ from: 1, to: 2 }] }
+		]);
+		const view = normalizeAnalysis({
+			equityType: 'cubeless-money',
+			candidates: null,
+			bestIndex: -1
+		});
+		expect(view.candidates).toEqual([]);
+		expect(
+			normalizeAnalysis({
+				equityType: 'cubeless-money',
+				candidates: [
+					{
+						plays: null,
+						notation: '',
+						equity: 0,
+						loss: 0,
+						win: 0,
+						gammon: 0,
+						backgammon: 0,
+						grade: 'top'
+					}
+				],
+				bestIndex: 0,
+				playedIndex: 0
+			}).candidates[0].plays
+		).toEqual([]);
+	});
+
+	it('copies the position onto a board', () => {
+		const points = Array<number>(25).fill(0);
+		points[6] = 5;
+		const board = boardFromPosition({
+			points,
+			barWhite: 1,
+			barBlack: 0,
+			offWhite: 2,
+			offBlack: 3
+		});
+		points[6] = 0;
+		expect(board.points[6]).toBe(5);
+		expect(board).toMatchObject({ barWhite: 1, barBlack: 0, offWhite: 2, offBlack: 3 });
+	});
+
+	it('highlights only an in-range played index', () => {
+		expect(highlightedRank(undefined, 4)).toBeNull();
+		expect(highlightedRank(null, 4)).toBeNull();
+		expect(highlightedRank(-1, 4)).toBeNull();
+		expect(highlightedRank(4, 4)).toBeNull();
+		expect(highlightedRank(2, 4)).toBe(2);
+		expect(highlightedRank(0, 0)).toBeNull();
+	});
+
+	it('continues with the chosen move, the top move, or a pass', () => {
+		const candidates = [
+			{ plays: [{ from: 8, to: 5 }] },
+			{ plays: [{ from: 13, to: 10 }] },
+			{ plays: null }
+		];
+		expect(continuePlays([], 0)).toEqual([]);
+		expect(continuePlays(candidates, 1)).toEqual([{ from: 13, to: 10 }]);
+		expect(continuePlays(candidates, 99)).toEqual([{ from: 8, to: 5 }]);
+		expect(continuePlays(candidates, -1)).toEqual([{ from: 8, to: 5 }]);
+		expect(continuePlays(candidates, 2)).toEqual([]);
+	});
+});

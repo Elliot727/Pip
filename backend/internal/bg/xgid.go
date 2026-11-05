@@ -130,6 +130,9 @@ func ParseXGID(s string) (Board, error) {
 	if err != nil || (owner != 0 && owner != 1 && owner != -1) {
 		return Board{}, fmt.Errorf("bad cube owner %q", parts[2])
 	}
+	if exp == 0 && owner != 0 {
+		return Board{}, fmt.Errorf("cube of 1 is centred")
+	}
 	switch owner {
 	case 1:
 		b.CubeOwner = CubeWhite
