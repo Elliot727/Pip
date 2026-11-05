@@ -285,3 +285,66 @@ export type SpectatorMatch = { whiteName: string; blackName: string; winner: 'wh
 export function startSpectatorMatch(whiteDifficulty: Difficulty, blackDifficulty: Difficulty) {
 	return req<SpectatorMatch>('/api/v1/spectate', { method: 'POST', body: JSON.stringify({ whiteDifficulty, blackDifficulty }) });
 }
+
+/** Shared position JSON for /api/v1/position/parse, /analyze, and /apply. */
+export type Position = {
+	points: number[];
+	barWhite: number;
+	barBlack: number;
+	offWhite: number;
+	offBlack: number;
+	turn: string;
+	dice: [number, number];
+};
+
+export type AnalyzeCandidate = {
+	plays: Play[] | null;
+	notation: string;
+	equity: number;
+	loss: number;
+	win: number;
+	gammon: number;
+	backgammon: number;
+	grade: string;
+};
+
+export type AnalyzeResult = {
+	equityType: string;
+	candidates: AnalyzeCandidate[] | null;
+	bestIndex: number;
+	playedIndex?: number;
+};
+
+export type ApplyResult = {
+	position: Position;
+	xgid: string;
+	pipWhite: number;
+	pipBlack: number;
+	gameOver: boolean;
+	winner?: string | null;
+};
+
+export function parseXgid(xgid: string) {
+	return req<{ position: Position; pipWhite: number; pipBlack: number }>('/api/v1/position/parse', {
+		method: 'POST',
+		body: JSON.stringify({ xgid })
+	});
+}
+
+export function analyzePosition(body: {
+	xgid: string;
+	dice: [number, number];
+	played?: { plays: Play[] };
+}) {
+	return req<AnalyzeResult>('/api/v1/analyze', {
+		method: 'POST',
+		body: JSON.stringify(body)
+	});
+}
+
+export function applyTurn(position: Position, plays: Play[]) {
+	return req<ApplyResult>('/api/v1/apply', {
+		method: 'POST',
+		body: JSON.stringify({ position, plays })
+	});
+}
