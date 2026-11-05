@@ -460,7 +460,15 @@
 
 	<!-- Both bear-off trays on the right, split top (bot) / bottom (you) -->
 	<div class="offs">
-		<div class="tray bot-tray" data-slot="off-b">
+		<div
+			class="tray bot-tray"
+			data-slot="off-b"
+			title={turn === 'black'
+				? selectableTo.includes(0)
+					? 'Black bear off'
+					: 'Black bears off only when all checkers are in home (points 19–24)'
+				: undefined}
+		>
 			<span class="tray-lab">BOT</span>
 			<div
 				class="tray-chks"
@@ -484,9 +492,11 @@
 			onclick={() => {
 				if (selectableTo.includes(0)) onPoint(25);
 			}}
-			title={selectableTo.includes(0)
-				? 'Bear off'
-				: 'Bear off only when all checkers are in home (points 1–6)'}
+			title={turn === 'black'
+				? 'White'
+				: selectableTo.includes(0)
+					? 'Bear off'
+					: 'Bear off only when all checkers are in home (points 1–6)'}
 		>
 			<span class="tray-lab">YOU</span>
 			<div

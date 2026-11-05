@@ -3,6 +3,7 @@ import {
 	analyzePayload,
 	boardFromPosition,
 	continuePlays,
+	diceFromXgid,
 	dicePair,
 	highlightedRank,
 	moveGrade,
@@ -19,6 +20,14 @@ describe('analyze helpers', () => {
 			expect(moveGrade(loss)).toBe(gradeFromLoss(loss));
 		}
 		expect(moveGrade(0)).toBe(gradeFromLoss(0));
+	});
+
+	it('reads dice from an XGID when that field is a roll', () => {
+		const pos = '-'.repeat(26);
+		expect(diceFromXgid(`XGID=${pos}:0:0:1:31:0:0:0:0:10`)).toEqual([3, 1]);
+		expect(diceFromXgid(`${pos}:0:0:-1:65:0:0:0:0:10`)).toEqual([6, 5]);
+		expect(diceFromXgid(`XGID=${pos}:0:0:1:00:0:0:0:0:10`)).toBeNull();
+		expect(diceFromXgid('not an xgid')).toBeNull();
 	});
 
 	it('accepts only dice faces 1–6', () => {

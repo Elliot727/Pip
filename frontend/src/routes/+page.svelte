@@ -26,6 +26,7 @@
 		analyzePayload,
 		boardFromPosition,
 		continuePlays,
+		diceFromXgid,
 		dicePair,
 		highlightedRank,
 		moveGrade,
@@ -846,6 +847,13 @@
 		return Number((e.currentTarget as HTMLSelectElement).value);
 	}
 
+	function prefillDiceFromXgid(text: string) {
+		const fromXgid = diceFromXgid(text);
+		if (!fromXgid || (fromXgid[0] === analyzeD1 && fromXgid[1] === analyzeD2)) return;
+		analyzeD1 = fromXgid[0];
+		void setAnalyzeDie(1, fromXgid[1]);
+	}
+
 	async function runAnalyze() {
 		if (analyzeBusy || animating || analyzeGameOver) return;
 		const raw = analyzeXgid.trim();
@@ -1317,6 +1325,7 @@
 				placeholder="Paste XGID=… here"
 				bind:value={analyzeXgid}
 				spellcheck="false"
+				onpaste={(e) => prefillDiceFromXgid(e.clipboardData?.getData('text') ?? '')}
 			/>
 			<span>Dice</span>
 			<select
