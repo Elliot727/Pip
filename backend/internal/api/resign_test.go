@@ -15,7 +15,7 @@ import (
 	"github.com/Elliot727/pip-backend/internal/rating"
 )
 
-func newHandler(t *testing.T) http.Handler {
+func newHandler(t *testing.T) (*game.Store, http.Handler) {
 	t.Helper()
 	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
 	if err != nil {
@@ -26,7 +26,8 @@ func newHandler(t *testing.T) http.Handler {
 			t.Errorf("close db: %v", err)
 		}
 	})
-	return New(game.NewStore(database)).Handler()
+	store := game.NewStore(database)
+	return store, New(store).Handler()
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -116,7 +117,7 @@ func fetchRatings(t *testing.T, h http.Handler) ratingSnap {
 }
 
 func TestResignUpdatesRatingsOnce(t *testing.T) {
-	h := newHandler(t)
+	_, h := newHandler(t)
 	before := fetchRatings(t, h)
 	id := startQuietGame(t, h)
 	botID := rating.BotID(bg.DiffRandom)
@@ -243,7 +244,7 @@ func TestResignUpdatesRatingsOnce(t *testing.T) {
 }
 
 func TestResignErrors(t *testing.T) {
-	h := newHandler(t)
+	_, h := newHandler(t)
 	id := startQuietGame(t, h)
 	if rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/resign", nil); rec.Code != http.StatusOK {
 		t.Fatalf("setup resign: %d %s", rec.Code, rec.Body.String())

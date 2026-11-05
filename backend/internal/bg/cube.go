@@ -1,0 +1,187 @@
+package bg
+
+import "errors"
+
+// CubeOwner is who may turn the doubling cube.
+// Centre means either player may double.
+type CubeOwner int8
+
+const (
+	CubeCentre CubeOwner = iota
+	CubeWhite
+	CubeBlack
+)
+
+// CubeMax is the highest money-cube value. Beavers are off, so nothing turns it further.
+const CubeMax int8 = 64
+
+func (o CubeOwner) String() string {
+	switch o {
+	case CubeWhite:
+		return "white"
+	case CubeBlack:
+		return "black"
+	default:
+		return "centre"
+	}
+}
+
+// ErrIllegalCube marks a double, take, or drop the rules reject.
+var ErrIllegalCube = errors.New("illegal cube action")
+
+type cubeError struct{ msg string }
+
+func (e *cubeError) Error() string { return e.msg }
+
+func (e *cubeError) Unwrap() error { return ErrIllegalCube }
+
+// IllegalCube returns an error that errors.Is matches to ErrIllegalCube.
+func IllegalCube(msg string) error { return &cubeError{msg: msg} }
+
+func (b *Board) normalizedCube() int8 {
+	if b.CubeValue < 1 {
+		return 1
+	}
+	return b.CubeValue
+}
+
+func (b *Board) rolled() bool {
+	return b.Dice[0] != 0 || b.Dice[1] != 0 || len(b.Remaining) != 0
+}
+
+func (b *Board) holdsCube(c Color) bool {
+	switch b.CubeOwner {
+	case CubeCentre:
+		return c == White || c == Black
+	case CubeWhite:
+		return c == White
+	case CubeBlack:
+		return c == Black
+	default:
+		return false
+	}
+}
+
+// cubeXGID is the XGID cube exponent (log2 of the value) and position
+// (0 centred, 1 bottom/White, -1 top/Black).
+func (b *Board) cubeXGID() (exp int, owner int) {
+	v := b.normalizedCube()
+	for v > 1 {
+		v /= 2
+		exp++
+	}
+	switch b.CubeOwner {
+	case CubeWhite:
+		owner = 1
+	case CubeBlack:
+		owner = -1
+	default:
+		owner = 0
+	}
+	return exp, owner
+}
+
+// SetCube stores a money cube. value must be 1, 2, 4, ..., 64.
+// An empty owner means centre.
+func (b *Board) SetCube(value int, owner string) error {
+	if value < 1 || value > int(CubeMax) || value&(value-1) != 0 {
+		return IllegalCube("cube value must be 1, 2, 4, ..., 64")
+	}
+	var o CubeOwner
+	switch owner {
+	case "", "centre":
+		o = CubeCentre
+	case "white":
+		o = CubeWhite
+	case "black":
+		o = CubeBlack
+	default:
+		return IllegalCube("cube owner must be centre, white, or black")
+	}
+	// A cube of 1 has never been turned, so it sits in the centre.
+	if value == 1 && o != CubeCentre {
+		return IllegalCube("cube of 1 is centred")
+	}
+	b.CubeValue = int8(value)
+	b.CubeOwner = o
+	return nil
+}
+
+// OfferDouble reports whether by may double. pending is the player who already
+// offered, or None. A live offer cannot be redoubled: beavers are off.
+// The cube itself does not change until TakeDouble.
+func (b *Board) OfferDouble(by, pending Color) error {
+	if pending != None {
+		return IllegalCube("beavers are not allowed")
+	}
+	if (by != White && by != Black) || b.Turn != by {
+		return IllegalCube("not your turn")
+	}
+	if b.rolled() {
+		return IllegalCube("double only before rolling")
+	}
+	if !b.holdsCube(by) {
+		return IllegalCube("you do not own the cube")
+	}
+	v := b.normalizedCube()
+	if v&(v-1) != 0 {
+		return IllegalCube("cube value must be 1, 2, 4, ..., 64")
+	}
+	if v >= CubeMax {
+		return IllegalCube("cube cannot go past 64")
+	}
+	return nil
+}
+
+// TakeDouble hands the cube to the player who accepted offeredBy's double, at twice the value.
+func (b *Board) TakeDouble(offeredBy Color) error {
+	if offeredBy != White && offeredBy != Black {
+		return IllegalCube("no double is pending")
+	}
+	v := b.normalizedCube()
+	if v&(v-1) != 0 || v >= CubeMax {
+		return IllegalCube("cube cannot go past 64")
+	}
+	b.CubeValue = v * 2
+	if offeredBy == White {
+		b.CubeOwner = CubeBlack
+	} else {
+		b.CubeOwner = CubeWhite
+	}
+	return nil
+}
+
+// DropResult is the doubler winning the current (pre-double) stake.
+// The cube is left unchanged.
+func (b *Board) DropResult(offeredBy Color) (winner Color, points int, err error) {
+	if offeredBy != White && offeredBy != Black {
+		return None, 0, IllegalCube("no double is pending")
+	}
+	return offeredBy, b.CubeStake(), nil
+}
+
+// CubeStake is the current cube value, before any pending double is applied.
+func (b *Board) CubeStake() int {
+	return int(b.normalizedCube())
+}
+
+// MoneyPoints is what winner collects for a finished checker game.
+// Points = cube × (1 single / 2 gammon / 3 backgammon).
+// Jacoby is on: if the cube was never turned, a gammon or backgammon scores 1.
+func (b *Board) MoneyPoints(winner Color) int {
+	if winner != White && winner != Black || b.Off(winner) < 15 {
+		return 0
+	}
+	mult := 1
+	if b.Off(winner.Opp()) == 0 {
+		mult = 2
+		if backgammoned(b, winner.Opp()) {
+			mult = 3
+		}
+	}
+	v := b.CubeStake()
+	if v <= 1 {
+		return 1
+	}
+	return v * mult
+}

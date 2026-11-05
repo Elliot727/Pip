@@ -1,0 +1,283 @@
+package api
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/game"
+)
+
+// startToRoll loads a white-to-play position with no dice. That is how a turn
+// begins: double, take, drop, or roll. The bot is random so it never searches.
+func startToRoll(t *testing.T, h http.Handler) string {
+	t.Helper()
+	board := bg.NewStartingBoard()
+	board.Turn = bg.White
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/xgid", map[string]string{
+		"xgid":       bg.EncodeXGID(&board),
+		"difficulty": "random",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
+	}
+	st := decodeState(t, rec)
+	if st.Dice != [2]int8{} || st.CubeValue != 1 || st.CubeOwner != "centre" {
+		t.Fatalf("turn should start unrolled, got %+v", st)
+	}
+	return st.ID
+}
+
+func TestWhiteTurnRollAndDouble(t *testing.T) {
+	offer := func(value int8, owner bg.CubeOwner) func(*game.Session) {
+		return func(s *game.Session) {
+			s.Board.CubeValue = value
+			s.Board.CubeOwner = owner
+			s.PendingDouble = bg.Black
+		}
+	}
+	tests := []struct {
+		name      string
+		setup     func(*game.Session)
+		rollFirst bool
+		steps     []struct {
+			path string
+			want int
+		}
+		cube   int8
+		owner  string
+		points int
+		over   bool
+	}{
+		{
+			name: "double then roll",
+			steps: []struct {
+				path string
+				want int
+			}{{"/double", 200}, {"/roll", 200}, {"/roll", 409}, {"/double", 409}},
+			cube: 2, owner: "black",
+		},
+		{
+			name: "roll then double is illegal",
+			steps: []struct {
+				path string
+				want int
+			}{{"/roll", 200}, {"/double", 409}},
+			cube: 1, owner: "centre",
+		},
+		{
+			name:  "roll when it is not white",
+			setup: func(s *game.Session) { s.Board.Turn = bg.Black },
+			steps: []struct {
+				path string
+				want int
+			}{{"/roll", 409}},
+			cube: 1, owner: "centre",
+		},
+		{
+			name:  "wrong owner",
+			setup: func(s *game.Session) { s.Board.CubeValue = 2; s.Board.CubeOwner = bg.CubeBlack },
+			steps: []struct {
+				path string
+				want int
+			}{{"/double", 409}},
+			cube: 2, owner: "black",
+		},
+		{
+			name:  "beaver",
+			setup: offer(2, bg.CubeBlack),
+			steps: []struct {
+				path string
+				want int
+			}{{"/double", 409}},
+			cube: 2, owner: "black",
+		},
+		{
+			name:  "past 64",
+			setup: func(s *game.Session) { s.Board.CubeValue = 64; s.Board.CubeOwner = bg.CubeWhite },
+			steps: []struct {
+				path string
+				want int
+			}{{"/double", 409}},
+			cube: 64, owner: "white",
+		},
+		{
+			name: "take or drop with nothing pending",
+			steps: []struct {
+				path string
+				want int
+			}{{"/take", 409}, {"/drop", 409}},
+			cube: 1, owner: "centre",
+		},
+		{
+			name:  "take hands the cube to white at 2x",
+			setup: offer(2, bg.CubeBlack),
+			steps: []struct {
+				path string
+				want int
+			}{{"/take", 200}},
+			cube: 4, owner: "white",
+		},
+		{
+			name:  "drop ends at the current value",
+			setup: offer(4, bg.CubeBlack),
+			steps: []struct {
+				path string
+				want int
+			}{{"/drop", 200}},
+			cube: 4, owner: "black",
+			points: 4, over: true,
+		},
+		{
+			name:      "move while a double is pending",
+			rollFirst: true,
+			setup:     func(s *game.Session) { s.PendingDouble = bg.Black },
+			steps: []struct {
+				path string
+				want int
+			}{{"/move", 409}},
+			cube: 1, owner: "centre",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			store, h := newHandler(t)
+			id := startToRoll(t, h)
+			if tc.rollFirst {
+				rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/roll", nil)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("roll: %d %s", rec.Code, rec.Body.String())
+				}
+			}
+			if tc.setup != nil {
+				tc.setup(mustSession(t, store, id))
+			}
+			var last cubeState
+			for i, step := range tc.steps {
+				var body any
+				if step.path == "/move" {
+					body = map[string]any{"plays": []bg.Play{{From: 1, To: 0}}}
+				}
+				rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+step.path, body)
+				if rec.Code != step.want {
+					t.Fatalf("step %d %s: status %d, want %d, body %s", i, step.path, rec.Code, step.want, rec.Body.String())
+				}
+				if step.want == http.StatusOK {
+					last = decodeState(t, rec)
+					if step.path == "/double" && last.Dice != [2]int8{} {
+						t.Fatalf("double rolled the dice: %v", last.Dice)
+					}
+					if step.path == "/roll" && (last.Dice[0] < 1 || last.Dice[1] < 1) {
+						t.Fatalf("roll left dice %v", last.Dice)
+					}
+					continue
+				}
+				var errBody struct {
+					Error string `json:"error"`
+				}
+				decodeJSON(t, rec, &errBody)
+				if errBody.Error == "" {
+					t.Fatal("expected an error message")
+				}
+			}
+			got := last
+			if got.CubeValue == 0 {
+				rec := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+				got = decodeState(t, rec)
+			}
+			if got.CubeValue != tc.cube || got.CubeOwner != tc.owner || got.GameOver != tc.over {
+				t.Fatalf("state %+v, want cube %d %s over %v", got, tc.cube, tc.owner, tc.over)
+			}
+			if tc.over {
+				if got.Result == nil || got.Result.Points != tc.points || got.Result.Winner != "black" {
+					t.Fatalf("result %+v, want %d", got.Result, tc.points)
+				}
+				parsed, err := bg.ParseXGID(got.XGID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if parsed.CubeValue != tc.cube || parsed.CubeOwner != bg.CubeBlack {
+					t.Fatalf("xgid cube %d %s", parsed.CubeValue, parsed.CubeOwner)
+				}
+			}
+		})
+	}
+}
+
+func TestJacobyGammonScoresOne(t *testing.T) {
+	tests := []struct {
+		name   string
+		cube   int8
+		owner  bg.CubeOwner
+		points int
+	}{
+		{name: "centred cube", cube: 1, owner: bg.CubeCentre, points: 1},
+		{name: "cube at 2", cube: 2, owner: bg.CubeWhite, points: 4},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, h := newHandler(t)
+			b := bg.Board{OffWhite: 14, Turn: bg.White, CubeValue: tc.cube, CubeOwner: tc.owner}
+			b.Points[1] = 1
+			b.Points[12] = -15
+			b.SetDice(1, 2)
+			rec := doJSON(t, h, http.MethodPost, "/api/v1/game/xgid", map[string]string{
+				"xgid":       bg.EncodeXGID(&b),
+				"difficulty": "random",
+			})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("load %d %s", rec.Code, rec.Body.String())
+			}
+			var started struct {
+				ID string `json:"id"`
+			}
+			decodeJSON(t, rec, &started)
+			rec = doJSON(t, h, http.MethodPost, "/api/v1/game/"+started.ID+"/move", map[string]any{
+				"plays": []bg.Play{{From: 1, To: 0}},
+			})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("move %d %s", rec.Code, rec.Body.String())
+			}
+			st := decodeState(t, rec)
+			if !st.GameOver || st.Winner != "white" {
+				t.Fatalf("state %+v", st)
+			}
+			if st.Result == nil || st.Result.Points != tc.points || st.Result.Winner != "white" {
+				t.Fatalf("result %+v, want %d", st.Result, tc.points)
+			}
+		})
+	}
+}
+
+func mustSession(t *testing.T, store *game.Store, id string) *game.Session {
+	t.Helper()
+	sess, err := store.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sess
+}
+
+type cubeState struct {
+	ID        string      `json:"id"`
+	GameOver  bool        `json:"gameOver"`
+	Winner    string      `json:"winner"`
+	CubeValue int8        `json:"cubeValue"`
+	CubeOwner string      `json:"cubeOwner"`
+	Dice      [2]int8     `json:"dice"`
+	XGID      string      `json:"xgid"`
+	Result    *cubeResult `json:"result"`
+}
+
+type cubeResult struct {
+	Winner string `json:"winner"`
+	Points int    `json:"points"`
+}
+
+func decodeState(t *testing.T, rec *httptest.ResponseRecorder) cubeState {
+	t.Helper()
+	var st cubeState
+	decodeJSON(t, rec, &st)
+	return st
+}

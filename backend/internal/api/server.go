@@ -27,6 +27,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/game/start", s.start)
 	mux.HandleFunc("GET /api/v1/game/{id}", s.get)
 	mux.HandleFunc("POST /api/v1/game/{id}/move", s.move)
+	mux.HandleFunc("POST /api/v1/game/{id}/double", s.double)
+	mux.HandleFunc("POST /api/v1/game/{id}/roll", s.roll)
+	mux.HandleFunc("POST /api/v1/game/{id}/take", s.take)
+	mux.HandleFunc("POST /api/v1/game/{id}/drop", s.drop)
 	mux.HandleFunc("POST /api/v1/game/{id}/resign", s.resign)
 	mux.HandleFunc("POST /api/v1/game/xgid", s.loadXGID)
 	mux.HandleFunc("POST /api/v1/xgid/encode", s.encodeXGID)
@@ -155,7 +159,42 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 	sess, err := s.Store.ApplyHuman(id, bg.Move{Plays: req.Plays})
 	if err != nil {
 		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "not found") {
+		switch {
+		case errors.Is(err, bg.ErrIllegalCube):
+			status = http.StatusConflict
+		case strings.Contains(err.Error(), "not found"):
+			status = http.StatusNotFound
+		}
+		writeErr(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Store.Public(sess))
+}
+
+func (s *Server) double(w http.ResponseWriter, r *http.Request) {
+	s.cubeAction(w, r, s.Store.Double)
+}
+
+func (s *Server) roll(w http.ResponseWriter, r *http.Request) {
+	s.cubeAction(w, r, s.Store.Roll)
+}
+
+func (s *Server) take(w http.ResponseWriter, r *http.Request) {
+	s.cubeAction(w, r, s.Store.Take)
+}
+
+func (s *Server) drop(w http.ResponseWriter, r *http.Request) {
+	s.cubeAction(w, r, s.Store.Drop)
+}
+
+func (s *Server) cubeAction(w http.ResponseWriter, r *http.Request, fn func(string) (*game.Session, error)) {
+	sess, err := fn(r.PathValue("id"))
+	if err != nil {
+		status := http.StatusBadRequest
+		switch {
+		case errors.Is(err, game.ErrFinished), errors.Is(err, bg.ErrIllegalCube):
+			status = http.StatusConflict
+		case strings.Contains(err.Error(), "not found"):
 			status = http.StatusNotFound
 		}
 		writeErr(w, status, err.Error())

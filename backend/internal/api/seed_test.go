@@ -112,6 +112,15 @@ func scriptedMoves(t *testing.T, h http.Handler, id string, turns int) [][]bg.Pl
 		if st.GameOver {
 			break
 		}
+		rollIfNeeded(t, h, id)
+		rec = doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("get: %d %s", rec.Code, rec.Body.String())
+		}
+		decodeJSON(t, rec, &st)
+		if st.GameOver {
+			break
+		}
 		if len(st.LegalMoves) == 0 {
 			t.Fatal("no legal moves")
 		}
@@ -128,7 +137,29 @@ func scriptedMoves(t *testing.T, h http.Handler, id string, turns int) [][]bg.Pl
 func replayMoves(t *testing.T, h http.Handler, id string, script [][]bg.Play) {
 	t.Helper()
 	for _, plays := range script {
+		rollIfNeeded(t, h, id)
 		postPlays(t, h, id, plays)
+	}
+}
+
+func rollIfNeeded(t *testing.T, h http.Handler, id string) {
+	t.Helper()
+	rec := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get: %d %s", rec.Code, rec.Body.String())
+	}
+	var st struct {
+		GameOver bool    `json:"gameOver"`
+		Turn     string  `json:"turn"`
+		Dice     [2]int8 `json:"dice"`
+	}
+	decodeJSON(t, rec, &st)
+	if st.GameOver || st.Turn != "white" || (st.Dice[0] >= 1 && st.Dice[1] >= 1) {
+		return
+	}
+	rec = doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/roll", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("roll: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

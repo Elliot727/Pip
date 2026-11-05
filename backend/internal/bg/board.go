@@ -37,15 +37,18 @@ func (c Color) String() string {
 	}
 }
 
-// Board is a money-game checker position (no cube).
+// Board is a money-game position: checkers plus the doubling cube.
 // Points[1]..Points[24]: positive = White count, negative = Black count.
+// CubeValue is 1, 2, 4, ..., 64 (0 means 1). CubeOwner is centre, white, or black.
 type Board struct {
-	Points   [25]int8 // 1–24
-	BarWhite int8
-	BarBlack int8
-	OffWhite int8
-	OffBlack int8
-	Turn     Color
+	Points    [25]int8 // 1–24
+	BarWhite  int8
+	BarBlack  int8
+	OffWhite  int8
+	OffBlack  int8
+	Turn      Color
+	CubeValue int8
+	CubeOwner CubeOwner
 	// Dice are the two rolled faces (both set even on doubles).
 	// Remaining is the unused values for the current turn (length 0–4).
 	Dice      [2]int8
@@ -65,6 +68,8 @@ func NewStartingBoard() Board {
 	b.Points[12] = -5
 	b.Points[17] = -3
 	b.Points[19] = -5
+	b.CubeValue = 1
+	b.CubeOwner = CubeCentre
 	return b
 }
 
@@ -172,8 +177,8 @@ func (b Board) Clone() Board {
 
 func (b Board) String() string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "Turn=%s Dice=%v Rem=%v BarW=%d BarB=%d OffW=%d OffB=%d\n",
-		b.Turn, b.Dice, b.Remaining, b.BarWhite, b.BarBlack, b.OffWhite, b.OffBlack)
+	fmt.Fprintf(&sb, "Turn=%s Dice=%v Rem=%v Cube=%d@%s BarW=%d BarB=%d OffW=%d OffB=%d\n",
+		b.Turn, b.Dice, b.Remaining, b.normalizedCube(), b.CubeOwner, b.BarWhite, b.BarBlack, b.OffWhite, b.OffBlack)
 	for p := 24; p >= 1; p-- {
 		fmt.Fprintf(&sb, "%2d:%3d  ", p, b.Points[p])
 		if p%6 == 1 {

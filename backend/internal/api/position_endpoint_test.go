@@ -19,6 +19,10 @@ var rulesAuditXGIDS = []string{
 	"XGID=-b----E-C---eE---c-e----AA:0:0:1:51:0:0:0:0:10",
 	"XGID=-E----------------------e-:0:0:-1:66:0:0:0:0:10",
 	"XGID=aBaB--C-A---dE--ac-e----B-:0:0:1:42:0:0:0:0:10",
+	// Cube exponent is log2 of the value. Owner 1 is the bottom player (White).
+	"XGID=-b----E-C---eE---c-e----B-:2:1:1:31:0:0:0:0:10",
+	// Owner -1 is the top player (Black). Exponent 6 is a 64-cube, dice not rolled.
+	"XGID=-b----E-C---eE---c-e----B-:6:-1:1:00:0:0:0:0:10",
 }
 
 func TestPositionParseEncodeRoundTrip(t *testing.T) {

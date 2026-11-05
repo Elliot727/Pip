@@ -16,11 +16,13 @@ import (
 //	[1..24] Points 1..24. Uppercase A–P = White (bottom), lowercase a–p = Black.
 //	[25]    White bar (bottom). Uppercase A–P = 1–16, or '-'.
 //
-// Turn: 1 = White to play, -1 = Black to play.
+// Turn: 1 = White to play (bottom), -1 = Black to play (top).
 // Dice: "00" none, "31" = 3 and 1, "66" doubles.
-// Cube, score, and match fields are accepted and ignored; money-game defaults are written back.
+// Cube exponent is log2 of the value (0 = 1, 1 = 2, …, 6 = 64).
+// Cube position: 0 centred, 1 bottom (White), -1 top (Black).
+// Score, rules, match length, and max-cube stay money-game defaults. Jacoby is always on.
 
-// EncodeXGID builds an XGID for the current board (money game defaults).
+// EncodeXGID builds an XGID. Cube exponent and owner come from the board.
 func EncodeXGID(b *Board) string {
 	pos := make([]byte, 26)
 	for i := 0; i < 26; i++ {
@@ -50,9 +52,10 @@ func EncodeXGID(b *Board) string {
 	if b.Dice[0] >= 1 && b.Dice[1] >= 1 {
 		dice = fmt.Sprintf("%d%d", b.Dice[0], b.Dice[1])
 	}
+	exp, owner := b.cubeXGID()
 
-	// cube centered, money (matchLen 0), maxcube 10
-	return fmt.Sprintf("XGID=%s:0:0:%d:%s:0:0:0:0:10", string(pos), turn, dice)
+	// money (matchLen 0), maxcube 10
+	return fmt.Sprintf("XGID=%s:%d:%d:%d:%s:0:0:0:0:10", string(pos), exp, owner, turn, dice)
 }
 
 // ParseXGID loads a position into a Board. Off checkers are inferred (15 − on board − bar).
@@ -114,6 +117,30 @@ func ParseXGID(s string) (Board, error) {
 	}
 	b.OffWhite = int8(15 - onW)
 	b.OffBlack = int8(15 - onB)
+
+	// Field 2 is log2(cube). 0 = 1 … 6 = 64. Anything past 64 is not a money cube here.
+	exp, err := strconv.Atoi(parts[1])
+	if err != nil || exp < 0 || exp > 6 {
+		return Board{}, fmt.Errorf("bad cube field %q", parts[1])
+	}
+	b.CubeValue = int8(1) << exp
+
+	// Field 3: 0 centred, 1 bottom (White), -1 top (Black).
+	owner, err := strconv.Atoi(parts[2])
+	if err != nil || (owner != 0 && owner != 1 && owner != -1) {
+		return Board{}, fmt.Errorf("bad cube owner %q", parts[2])
+	}
+	if exp == 0 && owner != 0 {
+		return Board{}, fmt.Errorf("cube of 1 is centred")
+	}
+	switch owner {
+	case 1:
+		b.CubeOwner = CubeWhite
+	case -1:
+		b.CubeOwner = CubeBlack
+	default:
+		b.CubeOwner = CubeCentre
+	}
 
 	// turn: 1 = White (bottom), -1 = Black (top). Anything else is not an XGID turn.
 	turn, err := strconv.Atoi(parts[3])
