@@ -10,6 +10,7 @@
 		fetchLegalMoves,
 		getHistory,
 		listHistory,
+		rollDice,
 		startGame,
 		startSpectatorMatch,
 		submitMove,
@@ -393,7 +394,7 @@
 		statusLine = 'Starting…';
 		try {
 			try { localStorage.setItem('pip-bot-v1', difficulty); } catch { /* ignore */ }
-			const g = await startGame(difficulty);
+			const g = await withRoll(await startGame(difficulty));
 			game = g;
 			equityTrail = [g.equity ?? 0];
 			// If bot moved first, animate from opening with bot's dice
@@ -417,8 +418,14 @@
 		}
 	}
 
+	async function withRoll(g: GameState): Promise<GameState> {
+		if (g.gameOver || g.turn !== 'white' || (g.dice[0] && g.dice[1])) return g;
+		return rollDice(g.id);
+	}
+
 	function whiteCannotMove(g: GameState): boolean {
 		if (g.gameOver || g.turn !== 'white') return false;
+		if (!g.dice[0] || !g.dice[1]) return false;
 		if (g.canMove === false) return true;
 		const moves = g.legalMoves ?? [];
 		if (moves.length === 0) return true;
@@ -476,7 +483,7 @@
 			guard++;
 			await holdLivePass('you');
 			const after = local ? cloneBoard(local) : null;
-			const g = await submitMove(game.id, []);
+			const g = await withRoll(await submitMove(game.id, []));
 			game = g;
 			if ((g.botTurns?.length || g.lastBotPlays?.length || g.lastBotDice) && after) {
 				await animateBotResponse(g, after);
@@ -496,7 +503,7 @@
 		const afterHuman = cloneBoard(local);
 		try {
 			statusLine = 'Sending…';
-			const g = await submitMove(game.id, plays);
+			const g = await withRoll(await submitMove(game.id, plays));
 			partial = [];
 			selectedFrom = null;
 			game = g;
@@ -759,7 +766,7 @@
 		selectedFrom = null;
 		partial = [];
 		try {
-			const g = await loadXGID(raw, difficulty);
+			const g = await withRoll(await loadXGID(raw, difficulty));
 			game = g;
 			local = fromGame(g);
 			showYourDice(g);

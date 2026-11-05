@@ -180,6 +180,10 @@ export function submitMove(id: string, plays: Play[]) {
 	});
 }
 
+export function rollDice(id: string) {
+	return req<GameState>(`/api/v1/game/${id}/roll`, { method: 'POST' });
+}
+
 export function fetchRatings() {
 	return req<RatingsResponse>('/api/v1/ratings');
 }

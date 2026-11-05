@@ -278,8 +278,9 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 		Seed:    chosen,
 		rng:     newDiceRNG(chosen),
 	}
-	// If no dice in XGID, roll for the side to move
-	if board.Dice[0] < 1 || board.Dice[1] < 1 {
+	// White's turn starts unrolled so they can double or call /roll.
+	// The bot never doubles, so a Black-to-play position with no dice is rolled here.
+	if board.Turn == bg.Black && (board.Dice[0] < 1 || board.Dice[1] < 1) {
 		d1, d2 := sess.rollDice()
 		board.SetDice(d1, d2)
 	}
@@ -335,6 +336,9 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 	}
 	if sess.Board.Turn != bg.White {
 		return nil, fmt.Errorf("not your turn")
+	}
+	if sess.Board.Dice[0] < 1 || sess.Board.Dice[1] < 1 {
+		return nil, fmt.Errorf("roll before moving")
 	}
 	if sess.PendingDouble != bg.None {
 		return nil, bg.IllegalCube("a double is pending")
@@ -483,10 +487,18 @@ func ratingHistoryResult(sess *Session) string {
 	return "loss"
 }
 
-// resolveTurnsLocked runs from the current side-to-move with dice already set.
-// If they cannot move, pass and roll for the opponent; if bot can move, bot plays.
-// Stops when it is White's turn and White has a legal move (or game over).
-// Call with mu held.
+// beginWhiteTurn hands the turn to White with no dice, so they may double or roll.
+func beginWhiteTurn(sess *Session) {
+	sess.Board.Turn = bg.White
+	sess.Board.Dice = [2]int8{}
+	sess.Board.Remaining = nil
+	sess.TurnDice = [2]int8{}
+	sess.HumanTurn = true
+}
+
+// resolveTurnsLocked runs from the current side-to-move.
+// The bot rolls and plays. White's turn is returned with no dice unless dice
+// were already on the board (the opening roll). Call with mu held.
 func (s *Store) resolveTurnsLocked(sess *Session) {
 	// Cap passes so a pathological state cannot spin forever
 	for i := 0; i < 64 && !sess.GameOver; i++ {
@@ -502,13 +514,8 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 				sess.Board.Remaining = nil
 				sess.Message += " Bot cannot move — pass."
 				sess.appendPass(bg.Black, sess.TurnDice[0], sess.TurnDice[1])
-				// switch to white — new independent roll
-				d1, d2 := sess.rollDice()
-				sess.Board.Turn = bg.White
-				sess.Board.SetDice(d1, d2)
-				sess.TurnDice = [2]int8{d1, d2}
-				sess.Message += fmt.Sprintf(" You roll %d–%d.", d1, d2)
-				continue
+				beginWhiteTurn(sess)
+				return
 			}
 			// Bot plays with LastBotDice already set
 			s.applyBotTurn(sess)
@@ -516,16 +523,17 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 				sess.appendEnd()
 				return
 			}
-			// After bot move, white gets a new independent roll
-			d1, d2 := sess.rollDice()
-			sess.Board.Turn = bg.White
-			sess.Board.SetDice(d1, d2)
-			sess.TurnDice = [2]int8{d1, d2}
-			sess.Message += fmt.Sprintf(" You roll %d–%d.", d1, d2)
-			continue
+			beginWhiteTurn(sess)
+			return
 		}
 
-		// White's turn
+		// White to act. No dice yet: wait for /double or /roll.
+		if sess.Board.Dice[0] < 1 || sess.Board.Dice[1] < 1 {
+			beginWhiteTurn(sess)
+			return
+		}
+
+		// White's turn, dice already rolled (opening, or /roll).
 		sess.TurnDice = sess.Board.Dice
 		if cannotMove(&sess.Board) {
 			sess.Board.Remaining = nil
@@ -546,13 +554,11 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 		sess.HumanTurn = true
 		return
 	}
-	// Safety: give human the turn even if loop cap hit
+	// Safety: give human the turn even if loop cap hit. Do not roll for them.
 	if !sess.GameOver {
-		sess.Board.Turn = bg.White
-		if len(sess.Board.Remaining) == 0 {
-			d1, d2 := sess.rollDice()
-			sess.Board.SetDice(d1, d2)
-			sess.TurnDice = [2]int8{d1, d2}
+		if sess.Board.Turn != bg.White || sess.Board.Dice[0] < 1 || sess.Board.Dice[1] < 1 {
+			beginWhiteTurn(sess)
+			return
 		}
 		sess.HumanTurn = true
 	}
@@ -608,7 +614,7 @@ func (s *Store) Public(sess *Session) State {
 	b := sess.Board
 	legal := []bg.Move{}
 	can := false
-	if !sess.GameOver && b.Turn == bg.White {
+	if !sess.GameOver && b.Turn == bg.White && b.Dice[0] >= 1 && b.Dice[1] >= 1 {
 		legal = b.LegalMoves()
 		can = hasRealMoves(&b)
 		// Always expose a pass option when stuck

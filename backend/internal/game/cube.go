@@ -43,11 +43,34 @@ func (s *Store) Double(id string) (*Session, error) {
 		return nil, err
 	}
 	sess.PendingDouble = bg.None
+	sess.HumanTurn = true
+	sess.Message = "You double. Bot takes."
+	s.persist(sess, "playing")
+	return sess, nil
+}
+
+// Roll throws White's dice. 409 if it is not White's turn or the dice are already rolled.
+func (s *Store) Roll(id string) (*Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, err := s.live(id)
+	if err != nil {
+		return nil, err
+	}
+	if sess.Board.Turn != bg.White {
+		return nil, bg.IllegalCube("not your turn")
+	}
+	if sess.PendingDouble != bg.None {
+		return nil, bg.IllegalCube("a double is pending")
+	}
+	if sess.Board.Dice[0] >= 1 && sess.Board.Dice[1] >= 1 {
+		return nil, bg.IllegalCube("already rolled")
+	}
 	d1, d2 := sess.rollDice()
 	sess.Board.SetDice(d1, d2)
 	sess.TurnDice = sess.Board.Dice
 	sess.HumanTurn = true
-	sess.Message = fmt.Sprintf("You double. Bot takes. You roll %d–%d.", d1, d2)
+	sess.Message = fmt.Sprintf("You roll %d–%d.", d1, d2)
 	s.persist(sess, "playing")
 	return sess, nil
 }

@@ -28,6 +28,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/game/{id}", s.get)
 	mux.HandleFunc("POST /api/v1/game/{id}/move", s.move)
 	mux.HandleFunc("POST /api/v1/game/{id}/double", s.double)
+	mux.HandleFunc("POST /api/v1/game/{id}/roll", s.roll)
 	mux.HandleFunc("POST /api/v1/game/{id}/take", s.take)
 	mux.HandleFunc("POST /api/v1/game/{id}/drop", s.drop)
 	mux.HandleFunc("POST /api/v1/game/{id}/resign", s.resign)
@@ -172,6 +173,10 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) double(w http.ResponseWriter, r *http.Request) {
 	s.cubeAction(w, r, s.Store.Double)
+}
+
+func (s *Server) roll(w http.ResponseWriter, r *http.Request) {
+	s.cubeAction(w, r, s.Store.Roll)
 }
 
 func (s *Server) take(w http.ResponseWriter, r *http.Request) {
