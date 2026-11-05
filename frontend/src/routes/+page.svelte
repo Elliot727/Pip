@@ -1,26 +1,44 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import Board from '$lib/components/Board.svelte';
 	import BotPicker from '$lib/components/BotPicker.svelte';
 	import HistoryPanel from '$lib/components/HistoryPanel.svelte';
 	import RatingsPanel from '$lib/components/RatingsPanel.svelte';
 	import ThemePicker from '$lib/components/ThemePicker.svelte';
 	import {
+		analyzePosition as rankPosition,
+		applyTurn,
 		loadXGID,
 		fetchLegalMoves,
 		getHistory,
 		listHistory,
+		parseXgid,
 		startGame,
 		startSpectatorMatch,
 		submitMove,
 		type Difficulty,
 		type GameState, type Move,
-		type Play, type SpectatorMatch
+		type Play,
+		type Position,
+		type SpectatorMatch
 	} from '$lib/api';
+	import {
+		analyzePayload,
+		boardFromPosition,
+		continuePlays,
+		dicePair,
+		highlightedRank,
+		moveGrade,
+		normalizeAnalysis,
+		normalizeLegalMoves,
+		playedPlays,
+		type AnalysisView
+	} from '$lib/analyze';
 	import {
 		applyPlay,
 		applyPlays,
 		cloneBoard,
+		encodeXGID,
 		equityEstimate,
 		formatEquity,
 		formatPlay,
@@ -99,6 +117,24 @@
 	let xgidInput = $state('');
 	let xgidOpen = $state(false);
 	let xgidMsg = $state(null as string | null);
+	let analyzeOpen = $state(false);
+	let analyzeXgid = $state('');
+	let analyzeXgidLoaded = $state('');
+	let analyzeD1 = $state(3);
+	let analyzeD2 = $state(1);
+	let analyzeDiceKey = $state(0);
+	let analyzeBusy = $state(false);
+	let analyzeBoard = $state(null as LocalBoard | null);
+	let analyzeBase = $state(null as LocalBoard | null);
+	let analyzePosition = $state(null as Position | null);
+	let analyzeTurn = $state('white' as 'white' | 'black');
+	let analyzeMoves = $state([] as Move[]);
+	let analyzePartial = $state([] as Play[]);
+	let analyzeSelected = $state(null as number | null);
+	let analyzeResult = $state(null as AnalysisView | null);
+	let analyzeChosen = $state(0);
+	let analyzeGameOver = $state(false);
+	let analyzeWinner = $state(null as string | null);
 	/** Mobile overflow menu (History / Ratings / XGID / Theme) */
 	let moreOpen = $state(false);
 	let raceSeen = $state(false);
@@ -147,21 +183,27 @@
 		return () => clearGradeTimer();
 	});
 
-	const yourTurn = $derived(trainerOpen ? !loading && !animating && !trainerResult && !!drillCard : !!game && !game.gameOver && game.turn === 'white' && !loading && !animating);
-	const activeMoves = $derived(trainerOpen ? trainerMoves : game?.legalMoves);
+	const yourTurn = $derived(
+		analyzeOpen
+			? !!analyzeBoard && !analyzeBusy && !animating && !analyzeResult && !analyzeGameOver
+			: trainerOpen
+				? !loading && !animating && !trainerResult && !!drillCard
+				: !!game && !game.gameOver && game.turn === 'white' && !loading && !animating
+	);
+	const activeMoves = $derived(analyzeOpen ? analyzeMoves : trainerOpen ? trainerMoves : game?.legalMoves);
+	const movePartial = $derived(analyzeOpen ? analyzePartial : partial);
+	const moveFrom = $derived(analyzeOpen ? analyzeSelected : selectedFrom);
 	const selectableFrom = $derived(
-		yourTurn && selectedFrom === null
-			? legalFroms(activeMoves, partial)
-			: selectedFrom !== null
-				? [selectedFrom]
-				: []
+		yourTurn && moveFrom === null ? legalFroms(activeMoves, movePartial) : moveFrom !== null ? [moveFrom] : []
 	);
 	const selectableTo = $derived(
-		yourTurn && selectedFrom !== null ? legalTos(activeMoves, partial, selectedFrom) : []
+		yourTurn && moveFrom !== null ? legalTos(activeMoves, movePartial, moveFrom) : []
 	);
 	const spectatorFrame = $derived(spectator?.frames[spectatorIndex] ?? null);
 	const spectatorBoard = $derived(spectatorFrame ? { points: [...spectatorFrame.points], barWhite: spectatorFrame.barWhite, barBlack: spectatorFrame.barBlack, offWhite: spectatorFrame.offWhite, offBlack: spectatorFrame.offBlack } : null);
-	const shownBoard = $derived(spectatorOpen ? spectatorBoard : trainerOpen ? trainerBoard : local);
+	const shownBoard = $derived(
+		spectatorOpen ? spectatorBoard : analyzeOpen ? analyzeBoard : trainerOpen ? trainerBoard : local
+	);
 	const drillDue = $derived(dueCards(drillBank).length);
 	const drillErr = $derived(bankErrorRate(drillBank));
 	const drillCardErr = $derived(drillCard ? drillCard.reviews.slice(-8).filter((r) => r.rating === 1).length / Math.max(1, drillCard.reviews.slice(-8).length) : 0);
@@ -190,7 +232,7 @@
 	})());
 
 	$effect(() => {
-		if (pureRace && !raceSeen && !trainerOpen && !spectatorOpen && game && !game.gameOver) {
+		if (pureRace && !raceSeen && !trainerOpen && !spectatorOpen && !analyzeOpen && game && !game.gameOver) {
 			raceSeen = true; raceAlert = true;
 			setTimeout(() => (raceAlert = false), 3200);
 		}
@@ -567,6 +609,7 @@
 	function closeSpectator() { spectatorOpen = false; spectatorPlaying = false; spectator = null; if (spectatorTimer) clearTimeout(spectatorTimer); }
 
 	async function onPoint(id: number) {
+		if (analyzeOpen) { await onAnalyzePoint(id); return; }
 		if (trainerOpen) { await onTrainerPoint(id); return; }
 		if (!game || !yourTurn || !local) return;
 
@@ -685,9 +728,275 @@
 
 	function movesLeft(): number {
 		if (!activeMoves) return 0;
-		const matches = matchingMoves(activeMoves, partial);
+		const soFar = analyzeOpen ? analyzePartial : partial;
+		const matches = matchingMoves(activeMoves, soFar);
 		if (!matches.length) return 0;
-		return Math.max(0, (matches[0].plays?.length ?? 0) - partial.length);
+		return Math.max(0, (matches[0].plays?.length ?? 0) - soFar.length);
+	}
+
+	function closeAnalyze() {
+		analyzeOpen = false;
+		analyzePartial = [];
+		analyzeSelected = null;
+		errMsg = null;
+		statusLine = '';
+		fly = null;
+	}
+
+	async function loadAnalyzePosition(raw: string) {
+		const xgid = raw.trim();
+		const dice = dicePair(analyzeD1, analyzeD2);
+		if (!xgid) {
+			errMsg = 'Paste an XGID';
+			return;
+		}
+		if (!dice) {
+			errMsg = 'Dice must be 1–6';
+			return;
+		}
+		analyzeBusy = true;
+		errMsg = null;
+		try {
+			const parsed = await parseXgid(xgid);
+			const position = { ...parsed.position, dice };
+			const side = position.turn === 'black' ? 'black' : 'white';
+			analyzePosition = position;
+			analyzeTurn = side;
+			analyzeBase = boardFromPosition(position);
+			analyzeBoard = cloneBoard(analyzeBase);
+			analyzePartial = [];
+			analyzeSelected = null;
+			analyzeResult = null;
+			analyzeChosen = 0;
+			analyzeGameOver = false;
+			analyzeWinner = null;
+			analyzeXgid = xgid;
+			analyzeXgidLoaded = xgid;
+			const legal = await fetchLegalMoves({
+				points: position.points,
+				barWhite: position.barWhite,
+				barBlack: position.barBlack,
+				offWhite: position.offWhite,
+				offBlack: position.offBlack,
+				turn: side,
+				dice
+			});
+			analyzeMoves = normalizeLegalMoves(legal.legalMoves);
+			analyzeDiceKey += 1;
+			statusLine = '';
+		} catch (e) {
+			errMsg = e instanceof Error ? e.message : String(e);
+		} finally {
+			analyzeBusy = false;
+		}
+	}
+
+	async function openAnalyze() {
+		moreOpen = false;
+		if (trainerOpen) closeTrainer();
+		if (spectatorOpen) closeSpectator();
+		xgidOpen = false;
+		historyOpen = false;
+		ratingsOpen = false;
+		revealGrade(undefined);
+		errMsg = null;
+		if (!analyzeXgid.trim()) analyzeXgid = encodeXGID(startingBoard(), 'white');
+		if (!analyzeBoard) analyzeBoard = startingBoard();
+		analyzeOpen = true;
+		await loadAnalyzePosition(analyzeXgid);
+	}
+
+	async function setAnalyzeDie(index: 0 | 1, face: number) {
+		if (analyzeBusy) return;
+		const next: [number, number] = [analyzeD1, analyzeD2];
+		next[index] = face;
+		const pair = dicePair(next[0], next[1]);
+		if (!pair) return;
+		analyzeD1 = pair[0];
+		analyzeD2 = pair[1];
+		analyzeDiceKey += 1;
+		analyzeResult = null;
+		analyzeChosen = 0;
+		analyzePartial = [];
+		analyzeSelected = null;
+		if (analyzeBase) analyzeBoard = cloneBoard(analyzeBase);
+		if (!analyzePosition || !analyzeXgidLoaded || analyzeGameOver) return;
+		analyzePosition = { ...analyzePosition, dice: pair };
+		analyzeBusy = true;
+		try {
+			const legal = await fetchLegalMoves({
+				points: analyzePosition.points,
+				barWhite: analyzePosition.barWhite,
+				barBlack: analyzePosition.barBlack,
+				offWhite: analyzePosition.offWhite,
+				offBlack: analyzePosition.offBlack,
+				turn: analyzeTurn,
+				dice: pair
+			});
+			analyzeMoves = normalizeLegalMoves(legal.legalMoves);
+			errMsg = null;
+		} catch (e) {
+			errMsg = e instanceof Error ? e.message : String(e);
+		} finally {
+			analyzeBusy = false;
+		}
+	}
+
+	function dieFace(e: Event): number {
+		return Number((e.currentTarget as HTMLSelectElement).value);
+	}
+
+	async function runAnalyze() {
+		if (analyzeBusy || animating || analyzeGameOver) return;
+		const raw = analyzeXgid.trim();
+		const dice = dicePair(analyzeD1, analyzeD2);
+		if (!raw) {
+			errMsg = 'Paste an XGID';
+			return;
+		}
+		if (!dice) {
+			errMsg = 'Dice must be 1–6';
+			return;
+		}
+		errMsg = null;
+		const same =
+			raw === analyzeXgidLoaded &&
+			!!analyzePosition &&
+			analyzePosition.dice[0] === dice[0] &&
+			analyzePosition.dice[1] === dice[1];
+		let played = same ? analyzePartial : [];
+		if (!same) {
+			await loadAnalyzePosition(raw);
+			if (errMsg || !analyzePosition) return;
+			played = [];
+		}
+		if (played.length && !isTurnComplete(analyzeMoves, played)) {
+			errMsg = 'Finish the move or undo it before analyzing';
+			return;
+		}
+		const send = playedPlays(isTurnComplete(analyzeMoves, played));
+		analyzeBusy = true;
+		try {
+			const result = normalizeAnalysis(await rankPosition(analyzePayload(raw, dice, send)));
+			analyzeResult = result;
+			analyzeChosen = result.candidates.length ? Math.max(0, result.bestIndex) : 0;
+			if (analyzeBase) analyzeBoard = cloneBoard(analyzeBase);
+			analyzePartial = [];
+			analyzeSelected = null;
+			statusLine = '';
+			await tick();
+			document.querySelector('.cand-list .played')?.scrollIntoView({ block: 'nearest' });
+		} catch (e) {
+			errMsg = e instanceof Error ? e.message : String(e);
+		} finally {
+			analyzeBusy = false;
+		}
+	}
+
+	async function continueAnalyze() {
+		if (analyzeBusy || animating || !analyzeResult || !analyzePosition || analyzeGameOver) return;
+		const plays = continuePlays(analyzeResult.candidates, analyzeChosen);
+		analyzeBusy = true;
+		errMsg = null;
+		try {
+			const next = await applyTurn(analyzePosition, plays);
+			const dice = dicePair(analyzeD1, analyzeD2);
+			const side = next.position.turn === 'black' ? 'black' : 'white';
+			const positioned = dice && !next.gameOver ? { ...next.position, dice } : next.position;
+			analyzeXgid = next.xgid;
+			analyzeXgidLoaded = next.xgid;
+			analyzeGameOver = next.gameOver;
+			analyzeWinner = next.winner ?? null;
+			analyzeTurn = side;
+			analyzePosition = positioned;
+			analyzeBase = boardFromPosition(positioned);
+			analyzeBoard = cloneBoard(analyzeBase);
+			analyzePartial = [];
+			analyzeSelected = null;
+			analyzeResult = null;
+			analyzeChosen = 0;
+			analyzeDiceKey += 1;
+			if (!next.gameOver && dice) {
+				const legal = await fetchLegalMoves({
+					points: positioned.points,
+					barWhite: positioned.barWhite,
+					barBlack: positioned.barBlack,
+					offWhite: positioned.offWhite,
+					offBlack: positioned.offBlack,
+					turn: side,
+					dice
+				});
+				analyzeMoves = normalizeLegalMoves(legal.legalMoves);
+			} else {
+				analyzeMoves = [];
+			}
+			statusLine = '';
+		} catch (e) {
+			errMsg = e instanceof Error ? e.message : String(e);
+		} finally {
+			analyzeBusy = false;
+		}
+	}
+
+	function undoAnalyze() {
+		if (analyzeBusy || animating || !analyzePartial.length || !analyzeBase || analyzeResult) return;
+		analyzePartial = analyzePartial.slice(0, -1);
+		analyzeBoard = applyPlays(cloneBoard(analyzeBase), analyzePartial, analyzeTurn);
+		analyzeSelected = null;
+	}
+
+	async function onAnalyzePoint(id: number) {
+		if (!yourTurn || !analyzeBoard || !analyzeBase) return;
+		const asFrom = id === 25 ? -999 : id;
+		const asTo = id === 25 ? 0 : id;
+		if (analyzeSelected === null) {
+			const froms = legalFroms(analyzeMoves, analyzePartial);
+			if (froms.includes(asFrom) || (id === 0 && froms.includes(0))) {
+				analyzeSelected = id === 25 ? null : id;
+			}
+			return;
+		}
+		if (id === analyzeSelected) {
+			analyzeSelected = null;
+			return;
+		}
+		const tos = legalTos(analyzeMoves, analyzePartial, analyzeSelected);
+		if (!tos.includes(asTo)) {
+			const froms = legalFroms(analyzeMoves, analyzePartial);
+			analyzeSelected = froms.includes(asFrom) ? asFrom : null;
+			return;
+		}
+		const chain = playsToDestination(analyzeMoves, analyzePartial, analyzeSelected, asTo);
+		if (!chain?.length) {
+			analyzeSelected = null;
+			return;
+		}
+		analyzeSelected = null;
+		animating = true;
+		let next = [...analyzePartial];
+		const side = analyzeTurn;
+		try {
+			for (const play of chain) {
+				statusLine = `You: ${formatPlay(play)}`;
+				await animateFly(play, side === 'white' ? 'w' : 'b');
+				if (!analyzeBoard) break;
+				analyzeBoard = applyPlay(analyzeBoard, play, side);
+				fly = null;
+				next = [...next, play];
+				analyzePartial = next;
+			}
+			if (matchingMoves(analyzeMoves, next).length === 0) {
+				analyzePartial = [];
+				analyzeBoard = cloneBoard(analyzeBase);
+				errMsg = 'Illegal move sequence';
+			} else {
+				errMsg = null;
+			}
+		} finally {
+			animating = false;
+			fly = null;
+			statusLine = '';
+		}
 	}
 
 	function gradeWord(label: string) {
@@ -705,7 +1014,32 @@
 		}
 	}
 
+	const analyzePlayedRank = $derived(
+		analyzeResult ? highlightedRank(analyzeResult.playedIndex, analyzeResult.candidates.length) : null
+	);
+	const boardStatusLine = $derived.by(() => {
+		if (!analyzeOpen) return statusLine;
+		if (statusLine) return statusLine;
+		if (analyzeGameOver) return analyzeWinner === 'black' ? 'Black wins' : 'White wins';
+		if (analyzeResult && analyzeResult.candidates.length === 0) return 'No legal move';
+		if (yourTurn && analyzeTurn === 'black') return 'Your move';
+		return '';
+	});
+
 	const bannerMsg = $derived.by(() => {
+		if (analyzeOpen && !errMsg) {
+			if (analyzeGameOver) return analyzeWinner === 'black' ? 'Black wins' : 'White wins';
+			if (analyzeResult && analyzeResult.candidates.length === 0) return 'No legal move';
+			if (analyzeResult && analyzePlayedRank != null) {
+				const played = analyzeResult.candidates[analyzePlayedRank];
+				return `Your move ranked ${analyzePlayedRank + 1} · ${played.notation} · ${gradeWord(moveGrade(played.loss))} · loss ${played.loss.toFixed(3)}`;
+			}
+			if (analyzeResult && analyzeResult.candidates.length) {
+				return `${analyzeResult.candidates.length} moves · top ${analyzeResult.candidates[0].notation}`;
+			}
+			if (analyzePartial.length) return analyzePartial.map((p) => formatPlay(p)).join(' · ');
+			return 'Play a move on the board, or analyze the position';
+		}
 		if (trainerOpen && !errMsg) {
 			if (drillEmpty) return drillEmpty;
 			if (trainerResult && drillCard) {
@@ -784,7 +1118,7 @@
 	}
 </script>
 
-<div class="app" data-theme={themeId} style={themeCss}>
+<div class="app" class:analyze={analyzeOpen} data-theme={themeId} style={themeCss}>
 	<header class="chrome">
 		<div class="brand">
 			<span class="logo">PIP</span>
@@ -792,6 +1126,8 @@
 				<span class="mode">Spectator</span>
 			{:else if trainerOpen}
 				<span class="mode">Drill · {drillDue} due</span>
+			{:else if analyzeOpen}
+				<span class="mode">Analyze</span>
 			{:else if game?.yourElo}
 				<button
 					type="button"
@@ -810,6 +1146,11 @@
 				<div class="hud-card quiet">
 					<strong>{spectator.whiteName} vs {spectator.blackName}</strong>
 					<span>Turn {spectatorIndex + 1}/{spectator.frames.length} · {spectatorFrame?.pipWhite}–{spectatorFrame?.pipBlack}</span>
+				</div>
+			{:else if analyzeOpen && analyzeBoard}
+				<div class="hud-card quiet">
+					<strong>Analyze</strong>
+					<span>{analyzeTurn === 'black' ? 'Black' : 'White'} to play · {pipCount(analyzeBoard, 'white')}–{pipCount(analyzeBoard, 'black')}</span>
 				</div>
 			{:else if trainerOpen}
 				<div class="hud-card quiet">
@@ -863,6 +1204,18 @@
 					<button type="button" class="ghost" onclick={() => nextTrainer()} disabled={loading || animating || !!partial.length}>Skip</button>
 				{/if}
 				<button type="button" class="ghost" onclick={closeTrainer}>Exit drill</button>
+			{:else if analyzeOpen}
+				{#if analyzePartial.length && !analyzeResult}
+					<button type="button" class="ghost" onclick={undoAnalyze} disabled={animating || analyzeBusy}>Undo</button>
+				{/if}
+				<button type="button" class="new" onclick={runAnalyze} disabled={analyzeBusy || animating || analyzeGameOver}>Analyze</button>
+				<button
+					type="button"
+					class="new"
+					onclick={continueAnalyze}
+					disabled={analyzeBusy || animating || !analyzeResult || analyzeGameOver}
+				>Continue</button>
+				<button type="button" class="ghost" onclick={closeAnalyze}>Exit</button>
 			{:else}
 			<BotPicker
 				value={difficulty}
@@ -905,6 +1258,9 @@
 						<li><button type="button" role="menuitem" onclick={startSpectating}>Spectator mode</button></li>
 						<li>
 							<button type="button" role="menuitem" onclick={() => { moreOpen = false; void startTrainer(); }}>Drill mistakes</button>
+						</li>
+						<li>
+							<button type="button" role="menuitem" onclick={() => { moreOpen = false; void openAnalyze(); }}>Analyze</button>
 						</li>
 						<li>
 							<button
@@ -953,7 +1309,44 @@
 		</div>
 	</header>
 
-	{#if xgidOpen}
+	{#if analyzeOpen}
+		<div class="xgid-bar">
+			<input
+				class="xgid-in"
+				type="text"
+				placeholder="Paste XGID=… here"
+				bind:value={analyzeXgid}
+				spellcheck="false"
+			/>
+			<span>Dice</span>
+			<select
+				class="speed"
+				aria-label="First die"
+				value={String(analyzeD1)}
+				onchange={(e) => setAnalyzeDie(0, dieFace(e))}
+			>
+				{#each [1, 2, 3, 4, 5, 6] as face}
+					<option value={String(face)}>{face}</option>
+				{/each}
+			</select>
+			<select
+				class="speed"
+				aria-label="Second die"
+				value={String(analyzeD2)}
+				onchange={(e) => setAnalyzeDie(1, dieFace(e))}
+			>
+				{#each [1, 2, 3, 4, 5, 6] as face}
+					<option value={String(face)}>{face}</option>
+				{/each}
+			</select>
+			<button
+				type="button"
+				class="ghost"
+				onclick={() => loadAnalyzePosition(analyzeXgid)}
+				disabled={analyzeBusy || !analyzeXgid.trim()}
+			>Load</button>
+		</div>
+	{:else if xgidOpen}
 		<div class="xgid-bar">
 			<input
 				class="xgid-in"
@@ -992,7 +1385,7 @@
 	<div
 		class="banner"
 		class:err={!!errMsg}
-		class:botlog={!errMsg && !!game?.lastBotPlays?.length && !animating}
+		class:botlog={!analyzeOpen && !errMsg && !!game?.lastBotPlays?.length && !animating}
 		class:info={!errMsg && !(game?.lastBotPlays?.length && !animating) && !!statusLine}
 		class:empty={!errMsg && !bannerMsg && !showGrade}
 	>
@@ -1031,27 +1424,65 @@
 		<div class="banner-rail" aria-hidden="true"></div>
 	</div>
 
-	<div class="stage">
+	<div class="stage" class:split={analyzeOpen}>
 		{#if shownBoard}
 			<Board
 				board={shownBoard}
-				dice={spectatorOpen ? [...(spectatorFrame?.dice ?? [1, 1])] : game || trainerOpen ? [...displayDice] : []}
-				diceKey={diceRollId}
+				dice={spectatorOpen ? [...(spectatorFrame?.dice ?? [1, 1])] : analyzeOpen ? [analyzeD1, analyzeD2] : game || trainerOpen ? [...displayDice] : []}
+				diceKey={analyzeOpen ? analyzeDiceKey : diceRollId}
 				movesLeft={spectatorOpen ? 0 : movesLeft()}
 				{selectableFrom}
 				{selectableTo}
-				{selectedFrom}
-				turn={spectatorOpen ? (spectatorFrame?.side ?? 'white') : trainerOpen ? 'white' : diceOwner === 'bot' || (animating && !statusLine.startsWith('You'))
+				selectedFrom={analyzeOpen ? analyzeSelected : selectedFrom}
+				turn={spectatorOpen ? (spectatorFrame?.side ?? 'white') : analyzeOpen ? analyzeTurn : trainerOpen ? 'white' : diceOwner === 'bot' || (animating && !statusLine.startsWith('You'))
 					? 'black'
 					: (game?.turn ?? 'white')}
-				gameOver={spectatorOpen ? spectatorIndex === (spectator?.frames.length ?? 1) - 1 : trainerOpen ? false : !!game?.gameOver}
+				gameOver={spectatorOpen ? spectatorIndex === (spectator?.frames.length ?? 1) - 1 : analyzeOpen ? analyzeGameOver : trainerOpen ? false : !!game?.gameOver}
 				disabled={spectatorOpen || !yourTurn}
 				{fly}
-				{statusLine}
+				statusLine={boardStatusLine}
 				{onFlyEnd}
 				onPoint={onPoint}
 			/>
-
+			{#if analyzeOpen}
+				<aside class="cand-pane" aria-label="Ranked moves">
+					{#if analyzeResult && analyzeResult.candidates.length === 0}
+						<p class="cand-empty">No legal move</p>
+					{:else if analyzeResult}
+						<ol class="cand-list">
+							{#each analyzeResult.candidates as candidate, i}
+								{@const label = moveGrade(candidate.loss)}
+								<li>
+									<button
+										type="button"
+										class:played={i === analyzePlayedRank}
+										class:chosen={i === analyzeChosen}
+										aria-pressed={i === analyzeChosen}
+										onclick={() => (analyzeChosen = i)}
+									>
+										<span
+											class="grade-inline"
+											class:top={label === 'top'}
+											class:good={label === 'good'}
+											class:doubtful={label === 'doubtful'}
+											class:error={label === 'error'}
+											class:blunder={label === 'blunder'}
+										>
+											<strong>{gradeWord(label)}</strong>
+											<span class="g-loss">{candidate.loss.toFixed(3)}</span>
+										</span>
+										<span>{i + 1}. {candidate.notation || 'pass'} · {formatEquity(candidate.equity)}</span>
+										<span class="g-wgb">{formatWGB(candidate.win, candidate.gammon, candidate.backgammon)}</span>
+										{#if i === analyzePlayedRank}<span>Played</span>{/if}
+									</button>
+								</li>
+							{/each}
+						</ol>
+					{:else}
+						<p class="cand-empty">Play a move on the board, or analyze the position.</p>
+					{/if}
+				</aside>
+			{/if}
 		{:else}
 			<div class="loading">{errMsg ? 'Could not connect to server (:8080)' : 'Starting…'}</div>
 		{/if}
@@ -1535,6 +1966,70 @@
 	.result-stats b { display: block; color: var(--ink); font-size: 1rem; }
 	.result-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--ui-2); }
 	@keyframes alert-in { from { opacity: 0; transform: translate(-50%, -8px); } }
+
+	.app.analyze {
+		grid-template-rows: auto auto auto minmax(0, 1fr);
+	}
+	.stage.split {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) min(22rem, 34vw);
+	}
+	.cand-pane {
+		min-height: 0;
+		overflow: auto;
+		border-left: 1px solid var(--chrome-border);
+		background: var(--chrome-0);
+		padding: var(--ui-2);
+	}
+	.cand-list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: var(--ui-2);
+	}
+	.cand-list button {
+		width: 100%;
+		text-align: left;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0.35rem 0.55rem;
+		padding: var(--ui-3);
+		border-radius: 10px;
+		border: 1px solid var(--chrome-border);
+		background: color-mix(in srgb, var(--chrome-1) 80%, #000);
+		color: inherit;
+		cursor: pointer;
+		font: inherit;
+		font-size: 0.8rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.cand-list button:hover,
+	.cand-list button.chosen {
+		border-color: var(--accent);
+	}
+	.cand-list button.played {
+		outline: 1px solid var(--accent);
+		background: color-mix(in srgb, var(--accent) 14%, #000);
+	}
+	.cand-empty {
+		margin: 0;
+		color: var(--muted);
+		font-size: 0.85rem;
+		padding: var(--ui-3);
+	}
+	@media (max-width: 800px) {
+		.stage.split {
+			grid-template-columns: 1fr;
+			grid-template-rows: minmax(0, 1fr) min(32vh, 16rem);
+		}
+		.cand-pane {
+			border-left: none;
+			border-top: 1px solid var(--chrome-border);
+		}
+	}
 
 	.more-wrap {
 		display: block;
