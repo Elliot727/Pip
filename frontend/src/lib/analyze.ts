@@ -34,6 +34,16 @@ export function dicePair(a: number, b: number): [number, number] | null {
 	return [a, b];
 }
 
+/** Dice from an XGID's dice field, or null when that field is missing or 00. */
+export function diceFromXgid(xgid: string): [number, number] | null {
+	const raw = xgid.trim().replace(/^XGID=/i, '');
+	const fields = raw.split(':');
+	if (fields.length < 5 || fields[0].length !== 26) return null;
+	const dice = fields[4];
+	if (dice.length < 2) return null;
+	return dicePair(Number(dice[0]), Number(dice[1]));
+}
+
 /** Body for POST /api/v1/analyze. An empty played list is omitted (a pass is not a played move). */
 export function analyzePayload(
 	xgid: string,
