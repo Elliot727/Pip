@@ -1,0 +1,224 @@
+import type { Move, Play } from './api';
+import { encodeXGID, type LocalBoard } from './boardLogic';
+import { applyReview, loadBank, saveBank, updateCard, type BlunderBank } from './blunderBank';
+import { ratingFromLoss, type Rating } from './fsrs';
+
+/** Quiz positions are the player's own misses. Other sources are rejected. */
+export const QUIZ_SOURCE = 'mine';
+
+export type QuizPosition = {
+	xgid: string;
+	dice: [number, number];
+};
+
+export type QuizGrade = {
+	rank: number;
+	loss: number;
+	grade: string;
+	best: string;
+};
+
+export type QuizNextResult = { kind: 'position'; position: QuizPosition } | { kind: 'empty' };
+
+export type ParsedPosition = {
+	points: number[];
+	barWhite: number;
+	barBlack: number;
+	offWhite: number;
+	offBlack: number;
+	turn: 'white' | 'black';
+};
+
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+const BASE = import.meta.env.VITE_API_URL ?? '';
+
+export function quizNextPath(source: string = QUIZ_SOURCE): string {
+	if (source !== QUIZ_SOURCE) {
+		throw new Error(`invalid source ${JSON.stringify(source)}: want mine`);
+	}
+	return `/api/v1/quiz/next?source=${QUIZ_SOURCE}`;
+}
+
+export function parseQuizNext(status: number, body: unknown): QuizNextResult {
+	if (status === 204) return { kind: 'empty' };
+	if (status !== 200) throw new Error(errorText(body, status));
+	return { kind: 'position', position: readPosition(body) };
+}
+
+export function quizAnswerBody(position: QuizPosition, plays: Play[]) {
+	return {
+		xgid: position.xgid,
+		dice: position.dice,
+		plays: plays.map((play) => ({ from: play.from, to: play.to }))
+	};
+}
+
+export function parseQuizGrade(body: unknown): QuizGrade {
+	if (!body || typeof body !== 'object') throw new Error('invalid quiz grade');
+	const rec = body as Record<string, unknown>;
+	if (typeof rec.rank !== 'number' || !Number.isInteger(rec.rank) || rec.rank < 1) {
+		throw new Error('invalid quiz grade');
+	}
+	if (typeof rec.loss !== 'number' || !Number.isFinite(rec.loss) || rec.loss < 0) {
+		throw new Error('invalid quiz grade');
+	}
+	if (typeof rec.grade !== 'string' || !rec.grade) throw new Error('invalid quiz grade');
+	if (typeof rec.best !== 'string') throw new Error('invalid quiz grade');
+	return { rank: rec.rank, loss: rec.loss, grade: rec.grade, best: rec.best };
+}
+
+/** Same rating the drill stores. Rank 1 is the best play; anything else uses ratingFromLoss. */
+export function ratingForQuizGrade(grade: QuizGrade, reps: number, originalLossMilli: number): Rating {
+	if (grade.rank === 1) return reps >= 2 ? 4 : 3;
+	return ratingFromLoss(Math.round(grade.loss * 1000), originalLossMilli);
+}
+
+/**
+ * Advance the local FSRS card for this miss, when the blunder bank already has it.
+ * POST /quiz/answer only returns the grade, so the schedule stays in the bank.
+ */
+export function scheduleMineCard(
+	bank: BlunderBank,
+	position: QuizPosition,
+	grade: QuizGrade,
+	now = Date.now()
+): BlunderBank {
+	const card = bank.cards.find((item) => encodeXGID(item.board, 'white', item.dice) === position.xgid);
+	if (!card) return bank;
+	const rating = ratingForQuizGrade(grade, card.fsrs.reps, card.lossMilli);
+	const lossMilli = Math.round(grade.loss * 1000);
+	return updateCard(bank, applyReview(card, rating, lossMilli, now));
+}
+
+export function rememberMineAnswer(position: QuizPosition, grade: QuizGrade, now = Date.now()) {
+	const bank = loadBank();
+	const next = scheduleMineCard(bank, position, grade, now);
+	if (next !== bank) saveBank(next);
+}
+
+export function quizMovesRequest(position: ParsedPosition, dice: [number, number]) {
+	return {
+		points: position.points,
+		barWhite: position.barWhite,
+		barBlack: position.barBlack,
+		offWhite: position.offWhite,
+		offBlack: position.offBlack,
+		turn: position.turn,
+		dice
+	};
+}
+
+export async function fetchQuizNext(fetchFn: FetchLike = fetch): Promise<QuizNextResult> {
+	const path = quizNextPath();
+	const res = await fetchFn(`${BASE}${path}`, { headers: { 'Content-Type': 'application/json' } });
+	const body = await readBody(res, path);
+	return parseQuizNext(res.status, body);
+}
+
+export async function submitQuizAnswer(
+	position: QuizPosition,
+	plays: Play[],
+	fetchFn: FetchLike = fetch
+): Promise<QuizGrade> {
+	const path = '/api/v1/quiz/answer';
+	const res = await fetchFn(`${BASE}${path}`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(quizAnswerBody(position, plays))
+	});
+	const body = await readBody(res, path);
+	if (!res.ok) throw new Error(errorText(body, res.status));
+	return parseQuizGrade(body);
+}
+
+export async function fetchQuizBoard(
+	position: QuizPosition,
+	fetchFn: FetchLike = fetch
+): Promise<{ board: LocalBoard; turn: 'white' | 'black'; legalMoves: Move[] }> {
+	const parsed = await postJSON<{ position?: Partial<ParsedPosition> }>(
+		'/api/v1/position/parse',
+		{ xgid: position.xgid },
+		fetchFn
+	);
+	const boardPosition = readParsed(parsed?.position);
+	const moves = await postJSON<{ legalMoves?: Move[] }>(
+		'/api/v1/moves',
+		quizMovesRequest(boardPosition, position.dice),
+		fetchFn
+	);
+	return {
+		board: {
+			points: [...boardPosition.points],
+			barWhite: boardPosition.barWhite,
+			barBlack: boardPosition.barBlack,
+			offWhite: boardPosition.offWhite,
+			offBlack: boardPosition.offBlack
+		},
+		turn: boardPosition.turn,
+		legalMoves: moves?.legalMoves ?? []
+	};
+}
+
+function readParsed(position: Partial<ParsedPosition> | undefined): ParsedPosition {
+	const points = position?.points;
+	const barWhite = position?.barWhite;
+	const barBlack = position?.barBlack;
+	const offWhite = position?.offWhite;
+	const offBlack = position?.offBlack;
+	const turn = position?.turn;
+	if (!points || points.length !== 25 || points.some((n) => typeof n !== 'number')) {
+		throw new Error('invalid position');
+	}
+	if (turn !== 'white' && turn !== 'black') throw new Error('invalid position');
+	if (
+		typeof barWhite !== 'number' ||
+		typeof barBlack !== 'number' ||
+		typeof offWhite !== 'number' ||
+		typeof offBlack !== 'number'
+	) {
+		throw new Error('invalid position');
+	}
+	return { points, barWhite, barBlack, offWhite, offBlack, turn };
+}
+
+async function postJSON<T>(path: string, body: unknown, fetchFn: FetchLike): Promise<T> {
+	const res = await fetchFn(`${BASE}${path}`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(body)
+	});
+	const data = await readBody(res, path);
+	if (!res.ok) throw new Error(errorText(data, res.status));
+	return data as T;
+}
+
+async function readBody(res: Response, path: string): Promise<unknown> {
+	const text = await res.text();
+	if (!text) return null;
+	try {
+		return JSON.parse(text) as unknown;
+	} catch {
+		if (!res.ok) throw new Error(`${res.status} on ${path}`);
+		throw new Error(`Invalid JSON from ${path}`);
+	}
+}
+
+function readPosition(body: unknown): QuizPosition {
+	if (!body || typeof body !== 'object') throw new Error('invalid quiz position');
+	const rec = body as Record<string, unknown>;
+	if (typeof rec.xgid !== 'string' || !rec.xgid.trim()) throw new Error('invalid quiz position');
+	if (!Array.isArray(rec.dice) || rec.dice.length !== 2 || !isDie(rec.dice[0]) || !isDie(rec.dice[1])) {
+		throw new Error('invalid quiz position');
+	}
+	return { xgid: rec.xgid, dice: [rec.dice[0], rec.dice[1]] };
+}
+
+function isDie(value: unknown): value is number {
+	return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 6;
+}
+
+function errorText(body: unknown, status: number): string {
+	if (body && typeof body === 'object' && 'error' in body) return String((body as { error: unknown }).error);
+	return `HTTP ${status}`;
+}
