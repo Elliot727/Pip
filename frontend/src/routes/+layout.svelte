@@ -1,7 +1,9 @@
 <script lang="ts">
 	import favicon from '$lib/assets/favicon.svg';
+	import { page } from '$app/state';
 
 	let { children } = $props();
+	const showQuiz = $derived(page.url.pathname !== '/quiz');
 </script>
 
 <svelte:head>
@@ -11,6 +13,9 @@
 </svelte:head>
 
 <div class="root">
+	{#if showQuiz}
+		<a class="quiz-link" href="/quiz">Quiz</a>
+	{/if}
 	{@render children()}
 </div>
 
@@ -41,5 +46,39 @@
 		flex: 1 1 auto;
 		min-height: 0;
 		max-height: 100%;
+	}
+	/* Stand-in until the ··· menu can own this. Same ghost-button metrics as the play screen. */
+	.root > .quiz-link {
+		position: fixed;
+		z-index: 80;
+		top: 0.78rem;
+		left: 6.5rem;
+		flex: 0 0 auto;
+		min-height: 2.125rem;
+		max-height: none;
+		display: inline-flex;
+		align-items: center;
+		padding: 0.4rem 0.8rem;
+		border: 1px solid color-mix(in srgb, var(--accent, #d4b06a) 45%, transparent);
+		border-radius: 0.5625rem;
+		background: transparent;
+		color: var(--accent, #d4b06a);
+		font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+		font-size: 0.8125rem;
+		font-weight: 650;
+		line-height: 1.15;
+		letter-spacing: 0.005em;
+		text-decoration: none;
+	}
+	.quiz-link:hover {
+		background: color-mix(in srgb, var(--accent, #d4b06a) 10%, transparent);
+		border-color: color-mix(in srgb, var(--accent, #d4b06a) 70%, transparent);
+	}
+	@media (max-width: 720px) {
+		.root > .quiz-link {
+			top: auto;
+			bottom: 0.6rem;
+			left: 0.6rem;
+		}
 	}
 </style>
