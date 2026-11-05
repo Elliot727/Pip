@@ -55,9 +55,19 @@ type Session struct {
 	// or dropped. None means no offer is live. The bot never offers; a human
 	// double is accepted immediately.
 	PendingDouble bg.Color `json:"-"`
-	// Points is the money stake the winner collects. It stays on the session:
-	// the game table has no points column, so history does not store it.
+	// Points is the stake the winner of the current game collects.
+	// It stays on the session: the game table has no points column.
 	Points int `json:"-"`
+
+	// MatchLength 0 is a money game. The score, Crawford flag, and game number
+	// live on the session only. Nothing here is written to the database.
+	MatchLength  int  `json:"-"`
+	ScoreWhite   int  `json:"-"`
+	ScoreBlack   int  `json:"-"`
+	Crawford     bool `json:"-"`
+	PostCrawford bool `json:"-"`
+	GameNumber   int  `json:"-"`
+	MatchOver    bool `json:"-"`
 }
 
 // MoveGrade is the live after-move evaluation shown to the human.
@@ -121,9 +131,11 @@ type State struct {
 	// CubeValue is 1, 2, 4, ..., 64. CubeOwner is centre, white, or black.
 	CubeValue int8   `json:"cubeValue"`
 	CubeOwner string `json:"cubeOwner"`
-	// Result is the money outcome once the game is over.
+	// Result is the stake once this game (or the match) is over.
 	Result *GameResult `json:"result,omitempty"`
-	XGID   string      `json:"xgid"`
+	// Match is set for a match. Money games omit it.
+	Match *MatchState `json:"match,omitempty"`
+	XGID  string      `json:"xgid"`
 	// Glicko-2 ratings (you + current bot), if DB available.
 	YourElo int     `json:"yourElo,omitempty"`
 	YourRD  float64 `json:"yourRd,omitempty"`
@@ -135,11 +147,22 @@ type State struct {
 	LastGrade *MoveGrade `json:"lastGrade,omitempty"`
 }
 
-// GameResult is the money outcome returned with a finished game.
-// Points is cube × (1 single / 2 gammon / 3 backgammon), with Jacoby on.
+// GameResult is the stake returned with a finished game.
+// Points is cube × (1 single / 2 gammon / 3 backgammon).
+// Jacoby applies in money games only: an unturned cube scores 1.
 type GameResult struct {
 	Winner string `json:"winner"`
 	Points int    `json:"points"`
+}
+
+// MatchState is the in-memory match score. Over is true once someone reaches Length.
+type MatchState struct {
+	Length     int  `json:"length"`
+	ScoreWhite int  `json:"scoreWhite"`
+	ScoreBlack int  `json:"scoreBlack"`
+	Crawford   bool `json:"crawford"`
+	Game       int  `json:"game"`
+	Over       bool `json:"over"`
 }
 
 type Store struct {
@@ -187,9 +210,14 @@ func hasRealMoves(b *bg.Board) bool {
 
 // Start creates a new game. Human is White. Opening: both roll; higher starts with those dice.
 // seed, when non-nil, fixes this game's dice. A nil seed chooses a random one.
-func (s *Store) Start(diff bg.Difficulty, seed *int64) (*Session, error) {
+// matchLength 0 is a money game. A positive length starts a match at 0–0.
+// The usual match to request is 7. Crawford is on: a 1-point match starts as Crawford.
+func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int) (*Session, error) {
 	if !diff.Valid() {
 		diff = bg.DiffPly2Full
+	}
+	if matchLength < 0 {
+		matchLength = 0
 	}
 	chosen := int64(seedFromCrypto())
 	if seed != nil {
@@ -201,50 +229,18 @@ func (s *Store) Start(diff bg.Difficulty, seed *int64) (*Session, error) {
 		Created: time.Now(),
 		Diff:    diff,
 		bot:     bot,
+		BotName: bot.Name(),
 		Seed:    chosen,
 		rng:     newDiceRNG(chosen),
 	}
-	board := bg.NewStartingBoard()
-	var dW, dB int8
-	for {
-		dW, dB = sess.rollDie(), sess.rollDie()
-		if dW != dB {
-			break
-		}
+	if matchLength > 0 {
+		sess.MatchLength = matchLength
+		sess.GameNumber = 1
+		sess.Crawford = bg.CrawfordNow(matchLength, 0, 0, false)
 	}
-	msg := ""
-	var first bg.Color
-	// Opening: each side rolls one die; winner plays both as their first turn
-	// (standard backgammon — not the same as sharing rolls every turn).
-	if dW > dB {
-		first = bg.White
-		board.Turn = bg.White
-		board.SetDice(dW, dB)
-		// Standard BG: each rolls one die; winner uses both for the first turn only.
-		// After that every turn is a fresh independent 2-die roll (no shared die).
-		msg = fmt.Sprintf(
-			"Opening (one die each): you %d · bot %d — you start with %d–%d. Later turns: full independent rolls. [%s]",
-			dW, dB, dW, dB, bot.Name(),
-		)
-	} else {
-		first = bg.Black
-		board.Turn = bg.Black
-		board.SetDice(dB, dW)
-		msg = fmt.Sprintf(
-			"Opening (one die each): you %d · bot %d — bot starts with %d–%d. Later turns: full independent rolls. [%s]",
-			dW, dB, dB, dW, bot.Name(),
-		)
-	}
-
-	sess.Board = board
-	sess.BotName = bot.Name()
-	sess.Message = msg
-	sess.HumanTurn = board.Turn == bg.White
-	sess.TurnDice = board.Dice
-	sess.initLog(dW, dB, first)
-	sess.LogHeader.BotLevel = uint8(diff)
-	if board.Turn == bg.Black {
-		sess.LastBotDice = board.Dice
+	sess.Message = sess.dealOpening()
+	if sess.Crawford {
+		sess.Message = "Crawford. " + sess.Message
 	}
 
 	s.mu.Lock()
@@ -253,11 +249,86 @@ func (s *Store) Start(diff bg.Difficulty, seed *int64) (*Session, error) {
 	s.resolveTurnsLocked(sess)
 	s.persist(sess, "playing")
 	if sess.GameOver {
-		s.finishLocked(sess)
+		s.endGameLocked(sess)
 	}
 	s.mu.Unlock()
 
 	return sess, nil
+}
+
+// dealOpening rolls the opening dice onto a fresh board.
+// It consumes the session RNG, so a seeded match stays reproducible across games.
+func (sess *Session) dealOpening() string {
+	board := bg.NewStartingBoard()
+	var dW, dB int8
+	for {
+		dW, dB = sess.rollDie(), sess.rollDie()
+		if dW != dB {
+			break
+		}
+	}
+	var first bg.Color
+	var msg string
+	// Opening: each side rolls one die; winner plays both as their first turn
+	// (standard backgammon — not the same as sharing rolls every turn).
+	if dW > dB {
+		first = bg.White
+		board.Turn = bg.White
+		board.SetDice(dW, dB)
+		msg = fmt.Sprintf(
+			"Opening (one die each): you %d · bot %d — you start with %d–%d. Later turns: full independent rolls. [%s]",
+			dW, dB, dW, dB, sess.BotName,
+		)
+	} else {
+		first = bg.Black
+		board.Turn = bg.Black
+		board.SetDice(dB, dW)
+		msg = fmt.Sprintf(
+			"Opening (one die each): you %d · bot %d — bot starts with %d–%d. Later turns: full independent rolls. [%s]",
+			dW, dB, dB, dW, sess.BotName,
+		)
+	}
+	sess.Board = board
+	sess.HumanTurn = board.Turn == bg.White
+	sess.TurnDice = board.Dice
+	sess.LastBot = nil
+	sess.LastBotDice = [2]int8{}
+	if board.Turn == bg.Black {
+		sess.LastBotDice = board.Dice
+	}
+	sess.initLog(dW, dB, first)
+	sess.LogHeader.BotLevel = uint8(sess.Diff)
+	return msg
+}
+
+// adoptMatch copies XGID match fields off the board onto the session.
+func (sess *Session) adoptMatch() {
+	b := sess.Board
+	sess.MatchLength = b.MatchLength
+	sess.ScoreWhite = b.ScoreWhite
+	sess.ScoreBlack = b.ScoreBlack
+	sess.Crawford = false
+	sess.PostCrawford = false
+	sess.GameNumber = 0
+	sess.MatchOver = false
+	if b.MatchLength <= 0 {
+		return
+	}
+	sess.GameNumber = 1
+	sess.Crawford = b.Crawford
+	away := (b.ScoreWhite == b.MatchLength-1 || b.ScoreBlack == b.MatchLength-1) &&
+		b.ScoreWhite < b.MatchLength && b.ScoreBlack < b.MatchLength
+	sess.PostCrawford = !b.Crawford && away
+}
+
+// XGID encodes the board plus the session's match score.
+func (sess *Session) XGID() string {
+	b := sess.Board
+	b.MatchLength = sess.MatchLength
+	b.ScoreWhite = sess.ScoreWhite
+	b.ScoreBlack = sess.ScoreBlack
+	b.Crawford = sess.Crawford
+	return bg.EncodeXGID(&b)
 }
 
 // LoadXGID starts (or resets) a session from an XGID position, human to play if on roll.
@@ -292,6 +363,7 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 	}
 	sess.Board = board
 	sess.BotName = bot.Name()
+	sess.adoptMatch()
 	sess.Message = fmt.Sprintf("Loaded XGID. [%s] You are White.", bot.Name())
 	sess.HumanTurn = board.Turn == bg.White
 	sess.TurnDice = board.Dice
@@ -309,7 +381,7 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 	}
 	s.persist(sess, "playing")
 	if sess.GameOver {
-		s.finishLocked(sess)
+		s.endGameLocked(sess)
 	}
 	s.mu.Unlock()
 	return sess, nil
@@ -393,7 +465,7 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 	if w := sess.Board.Winner(); w != bg.None {
 		sess.finishCheckers(w)
 		sess.Message = "You win!"
-		s.finishLocked(sess)
+		s.endGameLocked(sess)
 		return sess, nil
 	}
 
@@ -406,7 +478,7 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 	sess.Message += fmt.Sprintf(" Bot rolls %d–%d.", d1, d2)
 	s.resolveTurnsLocked(sess)
 	if sess.GameOver {
-		s.finishLocked(sess)
+		s.endGameLocked(sess)
 	} else {
 		s.persist(sess, "playing")
 	}
@@ -434,8 +506,80 @@ func (s *Store) Resign(id string) (*Session, error) {
 	sess.Result = "resigned"
 	sess.Points = sess.Board.CubeStake()
 	sess.Message = "You resigned."
-	s.finishLocked(sess)
+	s.endGameLocked(sess)
 	return sess, nil
+}
+
+// endGameLocked scores a finished game. Money games are saved and rated.
+// A match adds the stake to the winner. The next game starts in this same
+// session until someone reaches the match length. Caller holds mu.
+// Match history is not stored: the database row is the last game only,
+// written when the match ends.
+func (s *Store) endGameLocked(sess *Session) {
+	if sess.MatchLength <= 0 {
+		s.finishLocked(sess)
+		return
+	}
+	switch sess.Winner {
+	case bg.White.String():
+		sess.ScoreWhite += sess.Points
+	case bg.Black.String():
+		sess.ScoreBlack += sess.Points
+	}
+	if sess.ScoreWhite >= sess.MatchLength || sess.ScoreBlack >= sess.MatchLength {
+		sess.MatchOver = true
+		sess.GameOver = true
+		sess.HumanTurn = false
+		lead := "You win"
+		if sess.Winner == bg.Black.String() {
+			lead = "Bot wins"
+		}
+		if sess.Result == "resigned" {
+			lead = "You resigned."
+			sess.Message = fmt.Sprintf("%s Match %d–%d.", lead, sess.ScoreWhite, sess.ScoreBlack)
+		} else {
+			sess.Message = fmt.Sprintf("%s the match, %d–%d.", lead, sess.ScoreWhite, sess.ScoreBlack)
+		}
+		s.finishLocked(sess)
+		return
+	}
+	points := sess.Points
+	winner := sess.Winner
+	if sess.Crawford || sess.PostCrawford {
+		sess.PostCrawford = true
+		sess.Crawford = false
+	} else {
+		sess.Crawford = bg.CrawfordNow(sess.MatchLength, sess.ScoreWhite, sess.ScoreBlack, false)
+	}
+	sess.GameNumber++
+	sess.GameOver = false
+	sess.MatchOver = false
+	sess.Winner = ""
+	sess.Result = ""
+	sess.Points = 0
+	sess.PendingDouble = bg.None
+	sess.LastBot = nil
+	sess.BotTurns = nil
+	sess.pendingWhitePass = nil
+	sess.LastGrade = nil
+	who := "You score"
+	if winner == bg.Black.String() {
+		who = "Bot scores"
+	}
+	note := ""
+	if sess.Crawford {
+		note = " Crawford."
+	}
+	opening := sess.dealOpening()
+	sess.Message = fmt.Sprintf("%s %d. Match %d–%d.%s %s", who, points, sess.ScoreWhite, sess.ScoreBlack, note, opening)
+	s.resolveTurnsLocked(sess)
+	if sess.GameOver {
+		// A fresh opening cannot already be won. Save it if that ever changes
+		// rather than chaining again.
+		s.finishLocked(sess)
+		return
+	}
+	s.persist(sess, "playing")
 }
 
 // finishLocked writes the gamelog end event, saves history, and updates ratings.
@@ -662,8 +806,18 @@ func (s *Store) Public(sess *Session) State {
 		LoseBg:      pr.LoseBg,
 		CubeValue:   b.CubeValue,
 		CubeOwner:   b.CubeOwner.String(),
-		XGID:        bg.EncodeXGID(&b),
+		XGID:        sess.XGID(),
 		LastGrade:   sess.LastGrade,
+	}
+	if sess.MatchLength > 0 {
+		st.Match = &MatchState{
+			Length:     sess.MatchLength,
+			ScoreWhite: sess.ScoreWhite,
+			ScoreBlack: sess.ScoreBlack,
+			Crawford:   sess.Crawford,
+			Game:       sess.GameNumber,
+			Over:       sess.MatchOver,
+		}
 	}
 	if st.CubeValue < 1 {
 		st.CubeValue = 1

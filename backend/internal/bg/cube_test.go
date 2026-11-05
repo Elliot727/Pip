@@ -306,3 +306,71 @@ func TestMoneyPointsJacoby(t *testing.T) {
 		})
 	}
 }
+
+func TestMatchPointsNoJacoby(t *testing.T) {
+	gammon := func(cube int8, owner CubeOwner) Board {
+		b := Board{OffWhite: 15, CubeValue: cube, CubeOwner: owner}
+		b.Points[12] = -15
+		return b
+	}
+	backgammon := func(cube int8) Board {
+		b := Board{OffWhite: 15, CubeValue: cube, CubeOwner: CubeWhite}
+		b.Points[2] = -1
+		b.Points[12] = -14
+		return b
+	}
+	single := func(cube int8) Board {
+		b := Board{OffWhite: 15, OffBlack: 1, CubeValue: cube, CubeOwner: CubeBlack}
+		b.Points[12] = -14
+		return b
+	}
+	tests := []struct {
+		name   string
+		board  Board
+		winner Color
+		want   int
+	}{
+		{name: "centred gammon scores 2", board: gammon(1, CubeCentre), winner: White, want: 2},
+		{name: "unset cube gammon scores 2", board: gammon(0, CubeCentre), winner: White, want: 2},
+		{name: "gammon at 2 scores 4", board: gammon(2, CubeWhite), winner: White, want: 4},
+		{name: "backgammon at 4 scores 12", board: backgammon(4), winner: White, want: 12},
+		{name: "single at 8 scores 8", board: single(8), winner: White, want: 8},
+		{name: "black gammon at 2 scores 4", board: func() Board {
+			b := Board{OffBlack: 15, CubeValue: 2, CubeOwner: CubeBlack}
+			b.Points[13] = 15
+			return b
+		}(), winner: Black, want: 4},
+		{name: "unfinished scores 0", board: NewStartingBoard(), winner: White, want: 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.board.MatchPoints(tc.winner); got != tc.want {
+				t.Fatalf("points %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCrawfordNow(t *testing.T) {
+	tests := []struct {
+		name         string
+		length, w, b int
+		played, want bool
+	}{
+		{name: "money", length: 0, want: false},
+		{name: "opening 7", length: 7, want: false},
+		{name: "opening 1", length: 1, want: true},
+		{name: "first to 6 in a 7", length: 7, w: 6, b: 4, want: true},
+		{name: "2-0 in a 3", length: 3, w: 2, want: true},
+		{name: "2-1 in a 5 is not yet", length: 5, w: 2, b: 1, want: false},
+		{name: "6-6 after crawford was played", length: 7, w: 6, b: 6, played: true, want: false},
+		{name: "match already over", length: 7, w: 7, b: 4, want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := CrawfordNow(tc.length, tc.w, tc.b, tc.played); got != tc.want {
+				t.Fatalf("crawford %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

@@ -18,11 +18,16 @@ func (s *Store) live(id string) (*Session, error) {
 	return sess, nil
 }
 
-// finishCheckers records a natural win and the Jacoby money score.
+// finishCheckers records a natural win.
+// Money games use Jacoby. Match games pay the full gammon multiplier.
 func (sess *Session) finishCheckers(w bg.Color) {
 	sess.GameOver = true
 	sess.HumanTurn = false
 	sess.Winner = w.String()
+	if sess.MatchLength > 0 {
+		sess.Points = sess.Board.MatchPoints(w)
+		return
+	}
 	sess.Points = sess.Board.MoneyPoints(w)
 }
 
@@ -34,6 +39,9 @@ func (s *Store) Double(id string) (*Session, error) {
 	sess, err := s.live(id)
 	if err != nil {
 		return nil, err
+	}
+	if sess.Crawford {
+		return nil, bg.IllegalCube("no doubling in the Crawford game")
 	}
 	if err := sess.Board.OfferDouble(bg.White, sess.PendingDouble); err != nil {
 		return nil, err
@@ -105,7 +113,7 @@ func (s *Store) Take(id string) (*Session, error) {
 	sess.Board.SetDice(d1, d2)
 	s.resolveTurnsLocked(sess)
 	if sess.GameOver {
-		s.finishLocked(sess)
+		s.endGameLocked(sess)
 	} else {
 		s.persist(sess, "playing")
 	}
@@ -133,6 +141,6 @@ func (s *Store) Drop(id string) (*Session, error) {
 	sess.Winner = winner.String()
 	sess.Points = points
 	sess.Message = "You drop."
-	s.finishLocked(sess)
+	s.endGameLocked(sess)
 	return sess, nil
 }

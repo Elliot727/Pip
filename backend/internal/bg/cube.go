@@ -169,6 +169,16 @@ func (b *Board) CubeStake() int {
 // Points = cube × (1 single / 2 gammon / 3 backgammon).
 // Jacoby is on: if the cube was never turned, a gammon or backgammon scores 1.
 func (b *Board) MoneyPoints(winner Color) int {
+	return b.scorePoints(winner, true)
+}
+
+// MatchPoints is the same stake without Jacoby. A centred cube still pays
+// 2 for a gammon and 3 for a backgammon.
+func (b *Board) MatchPoints(winner Color) int {
+	return b.scorePoints(winner, false)
+}
+
+func (b *Board) scorePoints(winner Color, jacoby bool) int {
 	if winner != White && winner != Black || b.Off(winner) < 15 {
 		return 0
 	}
@@ -180,8 +190,18 @@ func (b *Board) MoneyPoints(winner Color) int {
 		}
 	}
 	v := b.CubeStake()
-	if v <= 1 {
+	if jacoby && v <= 1 {
 		return 1
 	}
 	return v * mult
+}
+
+// CrawfordNow reports whether the game at this score is the Crawford game.
+// played is true once that game has already been played (post-Crawford).
+// A 1-point match starts Crawford: both players are one away at 0–0.
+func CrawfordNow(length, white, black int, played bool) bool {
+	if length <= 0 || played || white >= length || black >= length {
+		return false
+	}
+	return white >= length-1 || black >= length-1
 }

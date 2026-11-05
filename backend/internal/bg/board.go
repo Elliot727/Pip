@@ -37,18 +37,26 @@ func (c Color) String() string {
 	}
 }
 
-// Board is a money-game position: checkers plus the doubling cube.
+// Board is a position: checkers, the doubling cube, and the XGID match fields.
 // Points[1]..Points[24]: positive = White count, negative = Black count.
 // CubeValue is 1, 2, 4, ..., 64 (0 means 1). CubeOwner is centre, white, or black.
+// MatchLength 0 is a money game. ScoreWhite is the bottom player (White).
+// Crawford is the XGID flag for this game: no doubling. Rules is the money-game
+// rules field (0 none, 1 Jacoby, 2 beavers, 3 both) and is ignored when MatchLength > 0.
 type Board struct {
-	Points    [25]int8 // 1–24
-	BarWhite  int8
-	BarBlack  int8
-	OffWhite  int8
-	OffBlack  int8
-	Turn      Color
-	CubeValue int8
-	CubeOwner CubeOwner
+	Points      [25]int8 // 1–24
+	BarWhite    int8
+	BarBlack    int8
+	OffWhite    int8
+	OffBlack    int8
+	Turn        Color
+	CubeValue   int8
+	CubeOwner   CubeOwner
+	MatchLength int
+	ScoreWhite  int
+	ScoreBlack  int
+	Crawford    bool
+	Rules       int
 	// Dice are the two rolled faces (both set even on doubles).
 	// Remaining is the unused values for the current turn (length 0–4).
 	Dice      [2]int8
