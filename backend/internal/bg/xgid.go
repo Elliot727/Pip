@@ -20,9 +20,13 @@ import (
 // Dice: "00" none, "31" = 3 and 1, "66" doubles.
 // Cube exponent is log2 of the value (0 = 1, 1 = 2, …, 6 = 64).
 // Cube position: 0 centred, 1 bottom (White), -1 top (Black).
-// Score, rules, match length, and max-cube stay money-game defaults. Jacoby is always on.
+// Score is bottom then top. Match length 0 is money.
+// Rules, when the match length is 0: 0 none, 1 Jacoby, 2 beavers, 3 both.
+// Those bits round-trip. Money scoring in Pip still always uses Jacoby and never beavers.
+// When the match length is > 0 the same field is the Crawford flag: 1 means this game.
+// Max cube is written as 10 and ignored on read.
 
-// EncodeXGID builds an XGID. Cube exponent and owner come from the board.
+// EncodeXGID builds an XGID. Cube, score, Crawford, and match length come from the board.
 func EncodeXGID(b *Board) string {
 	pos := make([]byte, 26)
 	for i := 0; i < 26; i++ {
@@ -53,9 +57,16 @@ func EncodeXGID(b *Board) string {
 		dice = fmt.Sprintf("%d%d", b.Dice[0], b.Dice[1])
 	}
 	exp, owner := b.cubeXGID()
-
-	// money (matchLen 0), maxcube 10
-	return fmt.Sprintf("XGID=%s:%d:%d:%d:%s:0:0:0:0:10", string(pos), exp, owner, turn, dice)
+	rules := b.Rules
+	if b.MatchLength > 0 {
+		rules = 0
+		if b.Crawford {
+			rules = 1
+		}
+	}
+	// max cube 10. Pip does not vary it; readers may send 8 and we still re-encode 10.
+	return fmt.Sprintf("XGID=%s:%d:%d:%d:%s:%d:%d:%d:%d:10",
+		string(pos), exp, owner, turn, dice, b.ScoreWhite, b.ScoreBlack, rules, b.MatchLength)
 }
 
 // ParseXGID loads a position into a Board. Off checkers are inferred (15 − on board − bar).
@@ -163,7 +174,63 @@ func ParseXGID(s string) (Board, error) {
 		return Board{}, fmt.Errorf("invalid XGID dice %q", dice)
 	}
 
+	if err := parseXGIDMatch(&b, parts); err != nil {
+		return Board{}, err
+	}
 	return b, nil
+}
+
+// parseXGIDMatch reads score, rules/Crawford, and match length.
+// Fields after the dice are optional so a short money id still parses.
+func parseXGIDMatch(b *Board, parts []string) error {
+	var err error
+	if len(parts) > 5 {
+		if b.ScoreWhite, err = parseXGIDNonNeg(parts[5], "score"); err != nil {
+			return err
+		}
+	}
+	if len(parts) > 6 {
+		if b.ScoreBlack, err = parseXGIDNonNeg(parts[6], "score"); err != nil {
+			return err
+		}
+	}
+	rules := 0
+	if len(parts) > 7 {
+		if rules, err = parseXGIDNonNeg(parts[7], "rules"); err != nil {
+			return err
+		}
+	}
+	if len(parts) > 8 {
+		if b.MatchLength, err = parseXGIDNonNeg(parts[8], "match length"); err != nil {
+			return err
+		}
+	}
+	// parts[9] is the max cube. It is not stored.
+	if b.MatchLength > 0 {
+		if rules != 0 && rules != 1 {
+			return fmt.Errorf("bad crawford field %d", rules)
+		}
+		b.Crawford = rules == 1
+		b.Rules = 0
+		return nil
+	}
+	if rules > 3 {
+		return fmt.Errorf("bad rules field %d", rules)
+	}
+	b.Rules = rules
+	b.Crawford = false
+	return nil
+}
+
+func parseXGIDNonNeg(field, name string) (int, error) {
+	if field == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(field)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("bad %s field %q", name, field)
+	}
+	return n, nil
 }
 
 // decodePointChar maps one XGID cell. Uppercase is White, lowercase is Black.

@@ -115,6 +115,9 @@ type startReq struct {
 	Difficulty string `json:"difficulty"`
 	// Seed fixes the dice stream when present. Omitted (or null) chooses a random seed.
 	Seed *int64 `json:"seed"`
+	// MatchLength 0 or omitted is a money game. A positive value starts a match
+	// of that length. 7 is the usual length to send. Crawford is on.
+	MatchLength *int `json:"matchLength"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +130,15 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	sess, err := s.Store.Start(diff, req.Seed)
+	matchLength := 0
+	if req.MatchLength != nil {
+		matchLength = *req.MatchLength
+	}
+	if matchLength < 0 {
+		writeErr(w, http.StatusBadRequest, "matchLength must be 0 or more")
+		return
+	}
+	sess, err := s.Store.Start(diff, req.Seed, matchLength)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -259,7 +270,7 @@ func (s *Server) encodeXGID(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"xgid": bg.EncodeXGID(&sess.Board)})
+	writeJSON(w, http.StatusOK, map[string]string{"xgid": sess.XGID()})
 }
 
 type positionParseReq struct {

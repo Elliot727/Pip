@@ -73,3 +73,105 @@ func joinXGID(parts []string) string {
 	}
 	return out
 }
+
+func TestXGIDMatchRoundTrip(t *testing.T) {
+	const opening = "-b----E-C---eE---c-e----B-"
+	tests := []struct {
+		name string
+		id   string
+		want Board
+	}{
+		{
+			name: "money jacoby bit stays 1 and is not crawford",
+			id:   "XGID=" + opening + ":0:0:1:00:0:0:1:0:10",
+			want: func() Board {
+				b := NewStartingBoard()
+				b.Turn = White
+				b.Rules = 1
+				return b
+			}(),
+		},
+		{
+			name: "crawford 4-2 in a 7",
+			id:   "XGID=" + opening + ":1:1:-1:00:4:2:1:7:10",
+			want: func() Board {
+				b := NewStartingBoard()
+				b.Turn = Black
+				b.CubeValue = 2
+				b.CubeOwner = CubeWhite
+				b.ScoreWhite = 4
+				b.ScoreBlack = 2
+				b.Crawford = true
+				b.MatchLength = 7
+				return b
+			}(),
+		},
+		{
+			name: "post-crawford encodes rules 0",
+			id:   "XGID=" + opening + ":0:0:1:52:6:3:0:7:10",
+			want: func() Board {
+				b := NewStartingBoard()
+				b.Turn = White
+				b.SetDice(5, 2)
+				b.ScoreWhite = 6
+				b.ScoreBlack = 3
+				b.MatchLength = 7
+				return b
+			}(),
+		},
+		{
+			name: "beavers bit round-trips on a money game",
+			id:   "XGID=" + opening + ":0:0:1:00:0:0:3:0:10",
+			want: func() Board {
+				b := NewStartingBoard()
+				b.Turn = White
+				b.Rules = 3
+				return b
+			}(),
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseXGID(tc.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.CubeValue != tc.want.CubeValue || got.CubeOwner != tc.want.CubeOwner || got.Turn != tc.want.Turn {
+				t.Fatalf("cube/turn got %d %s %s", got.CubeValue, got.CubeOwner, got.Turn)
+			}
+			if got.Dice != tc.want.Dice {
+				t.Fatalf("dice %v, want %v", got.Dice, tc.want.Dice)
+			}
+			if got.ScoreWhite != tc.want.ScoreWhite || got.ScoreBlack != tc.want.ScoreBlack ||
+				got.MatchLength != tc.want.MatchLength || got.Crawford != tc.want.Crawford || got.Rules != tc.want.Rules {
+				t.Fatalf("match got white %d black %d len %d crawford %v rules %d",
+					got.ScoreWhite, got.ScoreBlack, got.MatchLength, got.Crawford, got.Rules)
+			}
+			if again := EncodeXGID(&got); again != tc.id {
+				t.Fatalf("round-trip\n got %s\nwant %s", again, tc.id)
+			}
+			// Encoding the fields we asked for, not a mutated parse, matches too.
+			if fresh := EncodeXGID(&tc.want); fresh != tc.id {
+				t.Fatalf("encode\n got %s\nwant %s", fresh, tc.id)
+			}
+		})
+	}
+}
+
+func TestXGIDMatchRejects(t *testing.T) {
+	const opening = "-b----E-C---eE---c-e----B-"
+	tests := []string{
+		"XGID=" + opening + ":0:0:1:00:0:0:2:7:10",  // crawford flag only 0 or 1
+		"XGID=" + opening + ":0:0:1:00:0:0:4:0:10",  // money rules stop at 3
+		"XGID=" + opening + ":0:0:1:00:-1:0:0:7:10", // negative score
+		"XGID=" + opening + ":0:0:1:00:0:0:0:-3:10", // negative length
+		"XGID=" + opening + ":0:0:1:00:x:0:0:7:10",
+	}
+	for _, id := range tests {
+		t.Run(id, func(t *testing.T) {
+			if _, err := ParseXGID(id); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
