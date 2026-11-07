@@ -329,6 +329,8 @@
 						{#each Array(Math.min(s.n, 5)) as _, j}
 							<span class="chk {s.color}" style:--j={j}></span>
 						{/each}
+						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
+						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
 						{#if s.n > 5}<span class="cnt topc">{s.n}</span>{/if}
 					</button>
 				{/each}
@@ -373,6 +375,8 @@
 						{#each Array(Math.min(s.n, 5)) as _, j}
 							<span class="chk {s.color}" style:--j={j}></span>
 						{/each}
+						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
+						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
 						{#if s.n > 5}<span class="cnt topc">{s.n}</span>{/if}
 					</button>
 				{/each}
@@ -427,6 +431,8 @@
 						{#each Array(Math.min(s.n, 5)) as _, j}
 							<span class="chk {s.color}" style:--j={j}></span>
 						{/each}
+						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
+						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
 						{#if s.n > 5}<span class="cnt botc">{s.n}</span>{/if}
 						<span class="num">{p}</span>
 					</button>
@@ -453,6 +459,8 @@
 						{#each Array(Math.min(s.n, 5)) as _, j}
 							<span class="chk {s.color}" style:--j={j}></span>
 						{/each}
+						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
+						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
 						{#if s.n > 5}<span class="cnt botc">{s.n}</span>{/if}
 						<span class="num">{p}</span>
 					</button>
@@ -658,53 +666,42 @@
 		clip-path: polygon(50% 0, 0 100%, 100% 100%);
 	}
 
-	/* underline only — no fill highlight on legal from-points */
-	.pt.from::after {
-		content: '';
+	/* Explicit indicators stay in the point's top stacking layer, above checkers. */
+	.point-indicator {
 		position: absolute;
 		left: 50%;
-		transform: translateX(-50%);
+		pointer-events: none;
+		z-index: 20;
+	}
+	.from-indicator {
 		width: 62%;
 		height: 5px;
+		margin-left: -31%;
 		border-radius: 99px;
 		background: var(--ui-from, var(--accent));
-		box-shadow:
-			0 0 0 1px #0006,
-			0 0 14px var(--ui-from-glow, var(--accent));
-		z-index: 5;
-		pointer-events: none;
+		box-shadow: 0 0 0 1px #0006, 0 0 14px var(--ui-from-glow, var(--accent));
 		animation: glow 1.2s ease-in-out infinite;
 	}
-	/* sit just inside the numbers so they don't cover digits */
-	.pt.top.from::after {
+	.pt.top .from-indicator {
 		top: 1.15rem;
 	}
-	.pt.bot.from::after {
+	.pt.bot .from-indicator {
 		bottom: 1.15rem;
 	}
 
-	.pt.to::after {
-		content: '';
-		position: absolute;
-		left: 50%;
-		transform: translateX(-50%);
+	.to-indicator {
 		width: clamp(14px, 2vw, 20px);
 		height: clamp(14px, 2vw, 20px);
+		margin-left: calc(clamp(14px, 2vw, 20px) / -2);
 		border-radius: 50%;
 		background: var(--ui-to, var(--target));
-		box-shadow:
-			0 0 0 1px #0005,
-			0 0 16px var(--ui-to-glow, var(--target-glow));
-		z-index: 5;
-		pointer-events: none;
+		box-shadow: 0 0 0 1px #0005, 0 0 16px var(--ui-to-glow, var(--target-glow));
 		border: 2px solid color-mix(in srgb, var(--ui-to, var(--target)) 40%, #fff);
-		animation: bounce 0.9s ease-in-out infinite;
 	}
-	.pt.top.to::after {
+	.pt.top .to-indicator {
 		bottom: 12%;
-		top: auto;
 	}
-	.pt.bot.to::after {
+	.pt.bot .to-indicator {
 		top: 12%;
 	}
 

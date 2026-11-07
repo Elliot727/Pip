@@ -1270,6 +1270,7 @@
 						onclick={() => (moreOpen = false)}
 					></button>
 					<ul class="more-menu" role="menu">
+						<li><a href="/quiz" role="menuitem">Quiz</a></li>
 						<li><button type="button" role="menuitem" onclick={startSpectating}>Spectator mode</button></li>
 						<li>
 							<button type="button" role="menuitem" onclick={() => { moreOpen = false; void startTrainer(); }}>Drill mistakes</button>
@@ -2086,7 +2087,8 @@
 		border-radius: 10px;
 		box-shadow: 0 12px 32px #000c;
 	}
-	.more-menu button {
+	.more-menu button,
+	.more-menu a {
 		display: block;
 		width: 100%;
 		text-align: left;
@@ -2095,11 +2097,14 @@
 		color: var(--ink, #f3ebe0);
 		padding: var(--ui-2) var(--ui-3);
 		border-radius: var(--control-radius);
+		font: inherit;
 		font-weight: 700;
 		font-size: 0.9rem;
 		cursor: pointer;
+		text-decoration: none;
 	}
-	.more-menu button:hover {
+	.more-menu button:hover,
+	.more-menu a:hover {
 		background: color-mix(in srgb, var(--accent, #e8c57a) 18%, transparent);
 	}
 	.more-theme {
