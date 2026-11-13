@@ -210,6 +210,11 @@ func parseXGIDMatch(b *Board, parts []string) error {
 		if rules != 0 && rules != 1 {
 			return fmt.Errorf("bad crawford field %d", rules)
 		}
+		// 1 is the Crawford flag, and only when a player is one point from winning.
+		// A money game never reaches this branch: match length 0 uses the rules bits.
+		if rules == 1 && b.ScoreWhite != b.MatchLength-1 && b.ScoreBlack != b.MatchLength-1 {
+			return fmt.Errorf("crawford flag set but neither player is 1-away")
+		}
 		b.Crawford = rules == 1
 		b.Rules = 0
 		return nil

@@ -92,14 +92,14 @@ func TestXGIDMatchRoundTrip(t *testing.T) {
 			}(),
 		},
 		{
-			name: "crawford 4-2 in a 7",
-			id:   "XGID=" + opening + ":1:1:-1:00:4:2:1:7:10",
+			name: "crawford 6-2 in a 7",
+			id:   "XGID=" + opening + ":1:1:-1:00:6:2:1:7:10",
 			want: func() Board {
 				b := NewStartingBoard()
 				b.Turn = Black
 				b.CubeValue = 2
 				b.CubeOwner = CubeWhite
-				b.ScoreWhite = 4
+				b.ScoreWhite = 6
 				b.ScoreBlack = 2
 				b.Crawford = true
 				b.MatchLength = 7
@@ -158,10 +158,57 @@ func TestXGIDMatchRoundTrip(t *testing.T) {
 	}
 }
 
+func TestXGIDCrawfordFlag(t *testing.T) {
+	const opening = "-b----E-C---eE---c-e----B-"
+	tests := []struct {
+		name         string
+		id           string
+		wantErr      bool
+		wantCrawford bool
+	}{
+		{
+			name:         "valid crawford",
+			id:           "XGID=" + opening + ":0:0:1:00:0:0:1:1:10",
+			wantCrawford: true,
+		},
+		{
+			name:    "neither side 1-away",
+			id:      "XGID=" + opening + ":0:0:1:00:4:2:1:7:10",
+			wantErr: true,
+		},
+		{
+			// Rules 1 with match length 0 is the Jacoby bit, not a Crawford flag.
+			name: "money game with the flag set",
+			id:   "XGID=" + opening + ":0:0:1:00:0:0:1:0:10",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseXGID(tc.id)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Crawford != tc.wantCrawford {
+				t.Fatalf("crawford %v, want %v", got.Crawford, tc.wantCrawford)
+			}
+			if again := EncodeXGID(&got); again != tc.id {
+				t.Fatalf("round-trip\n got %s\nwant %s", again, tc.id)
+			}
+		})
+	}
+}
+
 func TestXGIDMatchRejects(t *testing.T) {
 	const opening = "-b----E-C---eE---c-e----B-"
 	tests := []string{
 		"XGID=" + opening + ":0:0:1:00:0:0:2:7:10",  // crawford flag only 0 or 1
+		"XGID=" + opening + ":0:0:1:00:4:2:1:7:10",  // crawford but neither side 1-away
 		"XGID=" + opening + ":0:0:1:00:0:0:4:0:10",  // money rules stop at 3
 		"XGID=" + opening + ":0:0:1:00:-1:0:0:7:10", // negative score
 		"XGID=" + opening + ":0:0:1:00:0:0:0:-3:10", // negative length
