@@ -7,10 +7,13 @@
 		dice: number[];
 		/** Bumps on every new roll so both dice remount + re-toss (even if a face matches the previous roll). */
 		diceKey?: number | string;
+		diceUsed?: boolean[];
 		movesLeft: number;
 		selectableFrom: number[];
 		selectableTo: number[];
 		selectedFrom: number | null;
+		analysisBestPoints?: number[];
+		analysisPlayedPoints?: number[];
 		turn: string;
 		gameOver: boolean;
 		disabled?: boolean;
@@ -25,10 +28,13 @@
 		board,
 		dice,
 		diceKey = 0,
+		diceUsed = [],
 		movesLeft,
 		selectableFrom,
 		selectableTo,
 		selectedFrom,
+		analysisBestPoints = [],
+		analysisPlayedPoints = [],
 		turn,
 		gameOver,
 		disabled = false,
@@ -37,6 +43,12 @@
 		onPoint,
 		statusLine = ''
 	}: Props = $props();
+
+	function dimChecker(point: number, color: 'w' | 'b'): boolean {
+		if (!selectableFrom.length) return false;
+		const movingColor = turn === 'black' ? 'b' : 'w';
+		return color === movingColor && !selectableFrom.includes(point);
+	}
 
 	const whiteOff = $derived(offTrayPoint(turn, selectableTo, 'white'));
 	const blackOff = $derived(offTrayPoint(turn, selectableTo, 'black'));
@@ -320,6 +332,8 @@
 						class:light={i % 2 === 1}
 						class:from={selectableFrom.includes(p)}
 						class:to={selectableTo.includes(p)}
+						class:analysis-best={analysisBestPoints.includes(p)}
+						class:analysis-played={analysisPlayedPoints.includes(p)}
 						class:sel={selectedFrom === p}
 						
 						data-slot="p-{p}"
@@ -327,11 +341,11 @@
 					>
 						<span class="num">{p}</span>
 						{#each Array(Math.min(s.n, 5)) as _, j}
-							<span class="chk {s.color}" style:--j={j}></span>
+							<span class="chk {s.color}" class:dimmed={dimChecker(p, s.color)} style:--j={j}></span>
 						{/each}
 						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
 						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
-						{#if s.n > 5}<span class="cnt topc">{s.n}</span>{/if}
+						{#if s.n > 5}<span class="cnt topc" class:dimmed={dimChecker(p, s.color)}>{s.n}</span>{/if}
 					</button>
 				{/each}
 			</div>
@@ -366,6 +380,8 @@
 						class:light={i % 2 === 1}
 						class:from={selectableFrom.includes(p)}
 						class:to={selectableTo.includes(p)}
+						class:analysis-best={analysisBestPoints.includes(p)}
+						class:analysis-played={analysisPlayedPoints.includes(p)}
 						class:sel={selectedFrom === p}
 						
 						data-slot="p-{p}"
@@ -373,11 +389,11 @@
 					>
 						<span class="num">{p}</span>
 						{#each Array(Math.min(s.n, 5)) as _, j}
-							<span class="chk {s.color}" style:--j={j}></span>
+							<span class="chk {s.color}" class:dimmed={dimChecker(p, s.color)} style:--j={j}></span>
 						{/each}
 						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
 						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
-						{#if s.n > 5}<span class="cnt topc">{s.n}</span>{/if}
+						{#if s.n > 5}<span class="cnt topc" class:dimmed={dimChecker(p, s.color)}>{s.n}</span>{/if}
 					</button>
 				{/each}
 			</div>
@@ -388,7 +404,7 @@
 			<div class="dice" class:bot-roll={turn === 'black'}>
 				{#key `${diceKey}-${dice[0]}-${dice[1]}-${turn}`}
 					{#each dice as d, i}
-						<div class="die toss" style:--d={i} aria-label="Die {d}">
+						<div class="die toss" class:used={diceUsed[i]} style:--d={i} aria-label="Die {d}{diceUsed[i] ? ', used' : ', available'}">
 							{#each diePips(d) as pip}
 								<span class="pip" style:grid-area={pip}></span>
 							{/each}
@@ -424,16 +440,18 @@
 						class:from={selectableFrom.includes(p)}
 						class:to={selectableTo.includes(p)}
 						class:sel={selectedFrom === p}
+						class:analysis-best={analysisBestPoints.includes(p)}
+						class:analysis-played={analysisPlayedPoints.includes(p)}
 						
 						data-slot="p-{p}"
 						onclick={() => onPoint(p)}
 					>
 						{#each Array(Math.min(s.n, 5)) as _, j}
-							<span class="chk {s.color}" style:--j={j}></span>
+							<span class="chk {s.color}" class:dimmed={dimChecker(p, s.color)} style:--j={j}></span>
 						{/each}
 						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
 						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
-						{#if s.n > 5}<span class="cnt botc">{s.n}</span>{/if}
+						{#if s.n > 5}<span class="cnt botc" class:dimmed={dimChecker(p, s.color)}>{s.n}</span>{/if}
 						<span class="num">{p}</span>
 					</button>
 				{/each}
@@ -451,17 +469,19 @@
 						class:light={i % 2 === 1}
 						class:from={selectableFrom.includes(p)}
 						class:to={selectableTo.includes(p)}
+						class:analysis-best={analysisBestPoints.includes(p)}
+						class:analysis-played={analysisPlayedPoints.includes(p)}
 						class:sel={selectedFrom === p}
 						
 						data-slot="p-{p}"
 						onclick={() => onPoint(p)}
 					>
 						{#each Array(Math.min(s.n, 5)) as _, j}
-							<span class="chk {s.color}" style:--j={j}></span>
+							<span class="chk {s.color}" class:dimmed={dimChecker(p, s.color)} style:--j={j}></span>
 						{/each}
 						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
 						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
-						{#if s.n > 5}<span class="cnt botc">{s.n}</span>{/if}
+						{#if s.n > 5}<span class="cnt botc" class:dimmed={dimChecker(p, s.color)}>{s.n}</span>{/if}
 						<span class="num">{p}</span>
 					</button>
 				{/each}
@@ -624,6 +644,7 @@
 
 	.pt {
 		position: relative;
+		overflow: visible;
 		border: 0;
 		padding: 0;
 		margin: 0;
@@ -669,6 +690,7 @@
 	/* Explicit indicators stay in the point's top stacking layer, above checkers. */
 	.point-indicator {
 		position: absolute;
+		display: block;
 		left: 50%;
 		pointer-events: none;
 		z-index: 20;
@@ -718,6 +740,18 @@
 			drop-shadow(0 0 6px var(--ui-from-glow, var(--accent)))
 			drop-shadow(0 0 12px color-mix(in srgb, var(--ui-select, var(--accent)) 55%, transparent));
 	}
+	.pt.analysis-best::after,
+	.pt.analysis-played::after {
+		content: '';
+		position: absolute;
+		inset: 5%;
+		border: 2px solid;
+		border-radius: 10px;
+		pointer-events: none;
+		z-index: 8;
+	}
+	.pt.analysis-best::after { border-color: #69e39a; box-shadow: 0 0 12px #69e39a99; }
+	.pt.analysis-played::after { border-color: #ff9b66; box-shadow: 0 0 12px #ff9b6699; }
 	.pt.top.sel::before {
 		transform: scale(1.05);
 		transform-origin: 50% 0%;
@@ -766,6 +800,14 @@
 			0 2px 5px #0008;
 		/* no position transitions — those caused the janky “drop into place” */
 		transition: none;
+	}
+	.chk.dimmed {
+		opacity: 0.28;
+		filter: saturate(0.35);
+	}
+	.cnt.dimmed {
+		opacity: 0.28;
+		filter: saturate(0.35);
 	}
 	.chk.w {
 		background: radial-gradient(
@@ -885,6 +927,7 @@
 		gap: var(--ui-2, 0.5rem);
 	}
 	.die {
+		position: relative;
 		width: 44px;
 		height: 44px;
 		background: linear-gradient(145deg, #fffdf8, #efe6d4);
@@ -977,6 +1020,11 @@
 		appearance: none;
 		-webkit-appearance: none;
 		border: 3px solid var(--wood);
+	}
+	.die.used {
+		opacity: 0.32;
+		filter: saturate(0.25);
+		transform: scale(0.9);
 	}
 	.bot-tray.glow {
 		cursor: pointer;

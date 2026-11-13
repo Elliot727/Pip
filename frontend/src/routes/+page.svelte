@@ -53,6 +53,7 @@
 		pipCount,
 		playsToDestination,
 		startingBoard,
+		usedDiceForPlays,
 		winPctFromEquity,
 		type FlySpec,
 		type LocalBoard
@@ -201,7 +202,24 @@
 	const selectableTo = $derived(
 		yourTurn && moveFrom !== null ? legalTos(activeMoves, movePartial, moveFrom) : []
 	);
+	function pointsInPlays(plays: Play[]): number[] {
+		return [...new Set(plays.flatMap((p) => [p.from, p.to]).filter((p) => p > 0))];
+	}
+	const analysisBestPoints = $derived(
+		analyzeResult?.candidates[analyzeResult.bestIndex]?.plays ? pointsInPlays(analyzeResult.candidates[analyzeResult.bestIndex].plays) : []
+	);
+	const analysisPlayedPoints = $derived(
+		analyzeResult?.playedIndex != null && analyzeResult.candidates[analyzeResult.playedIndex]?.plays
+			? pointsInPlays(analyzeResult.candidates[analyzeResult.playedIndex].plays)
+			: []
+	);
 	const spectatorFrame = $derived(spectator?.frames[spectatorIndex] ?? null);
+	const boardTurn = $derived(
+		spectatorOpen ? (spectatorFrame?.side ?? 'white') : analyzeOpen ? analyzeTurn : trainerOpen ? 'white' : diceOwner === 'bot' || (animating && !statusLine.startsWith('You')) ? 'black' : (game?.turn ?? 'white')
+	);
+	const boardDice = $derived(
+		spectatorOpen ? [...(spectatorFrame?.dice ?? [1, 1])] : analyzeOpen ? [analyzeD1, analyzeD2] : game || trainerOpen ? [...displayDice] : []
+	);
 	const spectatorBoard = $derived(spectatorFrame ? { points: [...spectatorFrame.points], barWhite: spectatorFrame.barWhite, barBlack: spectatorFrame.barBlack, offWhite: spectatorFrame.offWhite, offBlack: spectatorFrame.offBlack } : null);
 	const shownBoard = $derived(
 		spectatorOpen ? spectatorBoard : analyzeOpen ? analyzeBoard : trainerOpen ? trainerBoard : local
@@ -1445,15 +1463,16 @@
 		{#if shownBoard}
 			<Board
 				board={shownBoard}
-				dice={spectatorOpen ? [...(spectatorFrame?.dice ?? [1, 1])] : analyzeOpen ? [analyzeD1, analyzeD2] : game || trainerOpen ? [...displayDice] : []}
+				dice={boardDice}
 				diceKey={analyzeOpen ? analyzeDiceKey : diceRollId}
+				diceUsed={usedDiceForPlays(movePartial, boardDice, boardTurn === 'black' ? 'black' : 'white')}
 				movesLeft={spectatorOpen ? 0 : movesLeft()}
 				{selectableFrom}
 				{selectableTo}
 				selectedFrom={analyzeOpen ? analyzeSelected : selectedFrom}
-				turn={spectatorOpen ? (spectatorFrame?.side ?? 'white') : analyzeOpen ? analyzeTurn : trainerOpen ? 'white' : diceOwner === 'bot' || (animating && !statusLine.startsWith('You'))
-					? 'black'
-					: (game?.turn ?? 'white')}
+				analysisBestPoints={analyzeOpen ? analysisBestPoints : []}
+				analysisPlayedPoints={analyzeOpen ? analysisPlayedPoints : []}
+				turn={boardTurn}
 				gameOver={spectatorOpen ? spectatorIndex === (spectator?.frames.length ?? 1) - 1 : analyzeOpen ? analyzeGameOver : trainerOpen ? false : !!game?.gameOver}
 				disabled={spectatorOpen || !yourTurn}
 				{fly}
@@ -1463,6 +1482,12 @@
 			/>
 			{#if analyzeOpen}
 				<aside class="cand-pane" aria-label="Ranked moves">
+					{#if analyzeResult}
+						<div class="analysis-legend" aria-label="Board comparison legend">
+							<span><i class="legend-swatch best"></i>Best move</span>
+							{#if analyzeResult.playedIndex != null}<span><i class="legend-swatch played"></i>Played move</span>{/if}
+						</div>
+					{/if}
 					{#if analyzeResult && analyzeResult.candidates.length === 0}
 						<p class="cand-empty">No legal move</p>
 					{:else if analyzeResult}
@@ -1998,6 +2023,18 @@
 		background: var(--chrome-0);
 		padding: var(--ui-2);
 	}
+	.analysis-legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem 0.8rem;
+		padding: 0.35rem 0.2rem 0.55rem;
+		color: var(--muted);
+		font-size: 0.7rem;
+	}
+	.analysis-legend span { display: inline-flex; align-items: center; gap: 0.3rem; }
+	.legend-swatch { width: 0.65rem; height: 0.65rem; border: 2px solid; border-radius: 3px; }
+	.legend-swatch.best { border-color: #69e39a; }
+	.legend-swatch.played { border-color: #ff9b66; }
 	.cand-list {
 		list-style: none;
 		margin: 0;

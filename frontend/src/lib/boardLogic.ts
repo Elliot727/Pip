@@ -180,9 +180,10 @@ export function milliToPct(milli?: number): number | undefined {
 export function matchingMoves(legal: Move[] | undefined, partial: Play[]): Move[] {
 	if (!legal) return [];
 	return legal.filter((m) => {
-		if (partial.length > m.plays.length) return false;
+		const plays = m.plays ?? [];
+		if (partial.length > plays.length) return false;
 		for (let i = 0; i < partial.length; i++) {
-			if (partial[i].from !== m.plays[i].from || partial[i].to !== m.plays[i].to) return false;
+			if (partial[i].from !== plays[i].from || partial[i].to !== plays[i].to) return false;
 		}
 		return true;
 	});
@@ -191,7 +192,7 @@ export function matchingMoves(legal: Move[] | undefined, partial: Play[]): Move[
 export function legalFroms(legal: Move[] | undefined, partial: Play[]): number[] {
 	const set = new Set<number>();
 	for (const m of matchingMoves(legal, partial)) {
-		const next = m.plays[partial.length];
+		const next = (m.plays ?? [])[partial.length];
 		if (next) set.add(next.from);
 	}
 	return [...set];
@@ -205,7 +206,7 @@ export function legalFroms(legal: Move[] | undefined, partial: Play[]): number[]
 export function legalTos(legal: Move[] | undefined, partial: Play[], from: number): number[] {
 	const set = new Set<number>();
 	for (const m of matchingMoves(legal, partial)) {
-		const rest = m.plays.slice(partial.length);
+		const rest = (m.plays ?? []).slice(partial.length);
 		if (!rest.length) continue;
 
 		// Immediate next hop only if it leaves `from`
@@ -226,6 +227,19 @@ export function legalTos(legal: Move[] | undefined, partial: Play[], from: numbe
 	return [...set];
 }
 
+/** Mark which rolled dice are consumed by the already-played prefix. */
+export function usedDiceForPlays(plays: Play[], dice: readonly number[], side: Side): boolean[] {
+	const used = dice.map(() => false);
+	for (const play of plays) {
+		const distance = side === 'white'
+			? play.from === 0 ? 25 - play.to : play.to === 0 ? play.from : play.from - play.to
+			: play.from === 0 ? 25 - play.to : play.to === 0 ? 25 - play.from : play.to - play.from;
+		const index = dice.findIndex((die, i) => !used[i] && (distance === die || (play.to === 0 && distance < die)));
+		if (index >= 0) used[index] = true;
+	}
+	return used;
+}
+
 /**
  * Plays to append after `partial` to go from `from` to `to` (may be multiple hops
  * when both dice are used with the same checker).
@@ -240,7 +254,7 @@ export function playsToDestination(
 
 	// Prefer a single next hop when possible
 	for (const m of matches) {
-		const next = m.plays[partial.length];
+		const next = (m.plays ?? [])[partial.length];
 		if (next && next.from === from && next.to === to) {
 			return [next];
 		}
@@ -248,7 +262,7 @@ export function playsToDestination(
 
 	// Multi-hop chain with the same checker
 	for (const m of matches) {
-		const rest = m.plays.slice(partial.length);
+		const rest = (m.plays ?? []).slice(partial.length);
 		if (!rest.length || rest[0].from !== from) continue;
 		const chain: Play[] = [];
 		let pos = from;
@@ -265,9 +279,9 @@ export function playsToDestination(
 
 export function isTurnComplete(legal: Move[] | undefined, partial: Play[]): Move | null {
 	const matches = matchingMoves(legal, partial);
-	const done = matches.filter((m) => m.plays.length === partial.length);
+	const done = matches.filter((m) => (m.plays ?? []).length === partial.length);
 	if (done.length === 0) return null;
-	if (matches.every((m) => m.plays.length === partial.length)) return done[0];
+	if (matches.every((m) => (m.plays ?? []).length === partial.length)) return done[0];
 	if (done.length === 1 && matches.length === 1) return done[0];
 	return null;
 }
