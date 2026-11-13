@@ -44,12 +44,6 @@
 		statusLine = ''
 	}: Props = $props();
 
-	function dimChecker(point: number, color: 'w' | 'b'): boolean {
-		if (!selectableFrom.length) return false;
-		const movingColor = turn === 'black' ? 'b' : 'w';
-		return color === movingColor && !selectableFrom.includes(point);
-	}
-
 	const whiteOff = $derived(offTrayPoint(turn, selectableTo, 'white'));
 	const blackOff = $derived(offTrayPoint(turn, selectableTo, 'black'));
 
@@ -341,11 +335,11 @@
 					>
 						<span class="num">{p}</span>
 						{#each Array(Math.min(s.n, 5)) as _, j}
-							<span class="chk {s.color}" class:dimmed={dimChecker(p, s.color)} style:--j={j}></span>
+							<span class="chk {s.color}" style:--j={j}></span>
 						{/each}
 						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
 						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
-						{#if s.n > 5}<span class="cnt topc" class:dimmed={dimChecker(p, s.color)}>{s.n}</span>{/if}
+						{#if s.n > 5}<span class="cnt topc">{s.n}</span>{/if}
 					</button>
 				{/each}
 			</div>
@@ -389,11 +383,11 @@
 					>
 						<span class="num">{p}</span>
 						{#each Array(Math.min(s.n, 5)) as _, j}
-							<span class="chk {s.color}" class:dimmed={dimChecker(p, s.color)} style:--j={j}></span>
+							<span class="chk {s.color}" style:--j={j}></span>
 						{/each}
 						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
 						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
-						{#if s.n > 5}<span class="cnt topc" class:dimmed={dimChecker(p, s.color)}>{s.n}</span>{/if}
+						{#if s.n > 5}<span class="cnt topc">{s.n}</span>{/if}
 					</button>
 				{/each}
 			</div>
@@ -447,11 +441,11 @@
 						onclick={() => onPoint(p)}
 					>
 						{#each Array(Math.min(s.n, 5)) as _, j}
-							<span class="chk {s.color}" class:dimmed={dimChecker(p, s.color)} style:--j={j}></span>
+							<span class="chk {s.color}" style:--j={j}></span>
 						{/each}
 						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
 						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
-						{#if s.n > 5}<span class="cnt botc" class:dimmed={dimChecker(p, s.color)}>{s.n}</span>{/if}
+						{#if s.n > 5}<span class="cnt botc">{s.n}</span>{/if}
 						<span class="num">{p}</span>
 					</button>
 				{/each}
@@ -477,11 +471,11 @@
 						onclick={() => onPoint(p)}
 					>
 						{#each Array(Math.min(s.n, 5)) as _, j}
-							<span class="chk {s.color}" class:dimmed={dimChecker(p, s.color)} style:--j={j}></span>
+							<span class="chk {s.color}" style:--j={j}></span>
 						{/each}
 						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
 						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
-						{#if s.n > 5}<span class="cnt botc" class:dimmed={dimChecker(p, s.color)}>{s.n}</span>{/if}
+						{#if s.n > 5}<span class="cnt botc">{s.n}</span>{/if}
 						<span class="num">{p}</span>
 					</button>
 				{/each}
@@ -800,14 +794,6 @@
 			0 2px 5px #0008;
 		/* no position transitions — those caused the janky “drop into place” */
 		transition: none;
-	}
-	.chk.dimmed {
-		opacity: 0.28;
-		filter: saturate(0.35);
-	}
-	.cnt.dimmed {
-		opacity: 0.28;
-		filter: saturate(0.35);
 	}
 	.chk.w {
 		background: radial-gradient(

@@ -227,17 +227,44 @@ export function legalTos(legal: Move[] | undefined, partial: Play[], from: numbe
 	return [...set];
 }
 
-/** Mark which rolled dice are consumed by the already-played prefix. */
+/** Pips a play consumes. Black enters on 1–6, so bar entry is the point itself. */
+function playDistance(play: Play, side: Side): number {
+	if (play.from === 0) return side === 'white' ? 25 - play.to : play.to;
+	if (play.to === 0) return side === 'white' ? play.from : 25 - play.from;
+	return side === 'white' ? play.from - play.to : play.to - play.from;
+}
+
+/** Exact die first; bearing off may use the smallest die strictly larger than the distance. */
+function dieSlotForDistance(
+	slots: readonly number[],
+	used: readonly boolean[],
+	distance: number,
+	bearingOff: boolean
+): number {
+	const exact = slots.findIndex((die, i) => !used[i] && die === distance);
+	if (exact >= 0 || !bearingOff) return exact;
+	let best = -1;
+	for (let i = 0; i < slots.length; i++) {
+		if (used[i] || slots[i] <= distance) continue;
+		if (best < 0 || slots[i] < slots[best]) best = i;
+	}
+	return best;
+}
+
+/**
+ * Mark which rolled dice are consumed by the already-played prefix.
+ * A double is four moves on two faces: each face stays available until both of its uses are spent.
+ */
 export function usedDiceForPlays(plays: Play[], dice: readonly number[], side: Side): boolean[] {
-	const used = dice.map(() => false);
+	const doubled = dice.length === 2 && dice[0] === dice[1];
+	const slots = doubled ? [dice[0], dice[0], dice[0], dice[0]] : [...dice];
+	const used = slots.map(() => false);
 	for (const play of plays) {
-		const distance = side === 'white'
-			? play.from === 0 ? 25 - play.to : play.to === 0 ? play.from : play.from - play.to
-			: play.from === 0 ? 25 - play.to : play.to === 0 ? 25 - play.from : play.to - play.from;
-		const index = dice.findIndex((die, i) => !used[i] && (distance === die || (play.to === 0 && distance < die)));
+		const index = dieSlotForDistance(slots, used, playDistance(play, side), play.to === 0);
 		if (index >= 0) used[index] = true;
 	}
-	return used;
+	if (!doubled) return used;
+	return [used[0] && used[1], used[2] && used[3]];
 }
 
 /**

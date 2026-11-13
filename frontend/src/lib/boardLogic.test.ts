@@ -6,6 +6,7 @@ import {
 	legalFroms,
 	offTrayPoint,
 	playsToDestination,
+	usedDiceForPlays,
 	type LocalBoard,
 	type Side
 } from './boardLogic';
@@ -170,5 +171,31 @@ describe('offTrayPoint', () => {
 		expect(offTrayPoint('black', [0, 22], 'black')).toBe(25);
 		expect(offTrayPoint('black', [22], 'black')).toBeNull();
 		expect(offTrayPoint('black', [0], 'white')).toBeNull();
+	});
+});
+
+describe('usedDiceForPlays', () => {
+	it.each<[string, Play[], number[], Side, boolean[]]>([
+		['no plays yet', [], [4, 4], 'white', [false, false]],
+		['one of four double moves', [play(13, 9)], [4, 4], 'white', [false, false]],
+		['two of four double moves', [play(13, 9), play(9, 5)], [4, 4], 'white', [true, false]],
+		['three of four double moves', [play(13, 9), play(9, 5), play(8, 4)], [4, 4], 'white', [true, false]],
+		['all four double moves', [play(13, 9), play(9, 5), play(8, 4), play(6, 2)], [4, 4], 'white', [true, true]],
+		['a double bear-off still spends one half', [play(2, 0)], [4, 4], 'white', [false, false]],
+		['two double bear-offs spend one face', [play(2, 0), play(3, 0)], [4, 4], 'white', [true, false]],
+		['a non-double uses one face per play', [play(13, 8)], [5, 3], 'white', [true, false]],
+		['a non-double uses both faces', [play(13, 8), play(8, 5)], [5, 3], 'white', [true, true]],
+		['a repeated non-double does not invent extra uses', [play(13, 8), play(8, 3)], [5, 2], 'white', [true, false]],
+		['bear-off prefers the exact die over an earlier larger one', [play(3, 0)], [6, 3], 'white', [false, true]],
+		['bear-off uses the smallest die larger than the distance', [play(2, 0)], [6, 3], 'white', [false, true]],
+		['bear-off uses the only larger die', [play(4, 0)], [6, 3], 'white', [true, false]],
+		['bear-off keeps the exact die when it is listed first', [play(3, 0)], [3, 6], 'white', [true, false]],
+		['bear-off picks 5 rather than 6', [play(4, 0)], [6, 5], 'white', [false, true]],
+		['black bear-off uses the exact shorter die', [play(22, 0)], [6, 3], 'black', [false, true]],
+		['black bar entry uses the point as the die', [play(0, 4)], [6, 4], 'black', [false, true]],
+		['black bar entry does not consume 25 minus the point', [play(0, 19)], [6, 4], 'black', [false, false]],
+		['white bar entry still counts down from 25', [play(0, 21)], [6, 4], 'white', [false, true]]
+	])('%s', (_name, plays, dice, side, expected) => {
+		expect(usedDiceForPlays(plays, dice, side)).toEqual(expected);
 	});
 });
