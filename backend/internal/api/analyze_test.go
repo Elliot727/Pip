@@ -7,11 +7,15 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/game"
+	"github.com/Elliot727/pip-backend/internal/rating"
 )
 
 func TestCandidateLossesAreOrdered(t *testing.T) {
@@ -429,6 +433,196 @@ func TestAnalyzeCubeMode(t *testing.T) {
 	rec = postAnalyze(t, h, mustJSON(t, map[string]any{"xgid": opening, "mode": "rollout"}), context.Background())
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("mode status %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAnalyzeQuizRating(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := database.QuizRating(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before != rating.DefaultQuizRating {
+		t.Fatalf("new player rating %v, want %v", before, rating.DefaultQuizRating)
+	}
+	h := New(game.NewStore(database)).Handler()
+
+	plain := postAnalyze(t, h, mustJSON(t, nestedOpening()), context.Background())
+	if plain.Code != http.StatusOK {
+		t.Fatalf("status %d %s", plain.Code, plain.Body.Bytes())
+	}
+	if strings.Contains(plain.Body.String(), `"rating"`) {
+		t.Fatalf("ungraded analyze returned a rating: %s", plain.Body.String())
+	}
+
+	body := nestedOpening()
+	body["played"] = map[string]any{
+		"plays": []bg.Play{{From: 8, To: 5}, {From: 6, To: 5}},
+	}
+	unranked := postAnalyze(t, h, mustJSON(t, body), context.Background())
+	if unranked.Code != http.StatusOK {
+		t.Fatalf("status %d %s", unranked.Code, unranked.Body.Bytes())
+	}
+	if strings.Contains(unranked.Body.String(), `"rating"`) {
+		t.Fatalf("played without ranked returned a rating: %s", unranked.Body.String())
+	}
+	if n := countAttempts(t, database); n != 0 {
+		t.Fatalf("attempts %d, want 0", n)
+	}
+	if got, err := database.QuizRating(rating.HumanID); err != nil || got != before {
+		t.Fatalf("rating %v err %v, want unchanged %v", got, err, before)
+	}
+
+	body["ranked"] = true
+	rec := postAnalyze(t, h, mustJSON(t, body), context.Background())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d %s", rec.Code, rec.Body.Bytes())
+	}
+	resp := decodeAnalyze(t, rec)
+	if resp.EquityType != equityTypeCubeless || resp.BestIndex != 0 || resp.PlayedIndex == nil || *resp.PlayedIndex != 0 {
+		t.Fatalf("ranking %+v", resp)
+	}
+	played := resp.Candidates[*resp.PlayedIndex]
+	if played.Notation != "8/5 6/5" || played.Loss != 0 || played.Grade != "top" {
+		t.Fatalf("played %+v", played)
+	}
+	if resp.Rating == nil || resp.RatingChange == nil {
+		t.Fatal("missing rating or ratingChange")
+	}
+	if *resp.RatingChange < 0 || *resp.Rating < before {
+		t.Fatalf("top move lowered rating to %v (%v)", *resp.Rating, *resp.RatingChange)
+	}
+
+	board := bg.NewStartingBoard()
+	board.Turn = bg.White
+	board.SetDice(3, 1)
+	ranked := bg.RankedStaticMoves(board)
+	gap := 0.0
+	if len(ranked) > 1 {
+		gap = ranked[1].Loss
+	}
+	want, wantChange, err := rating.UpdateQuizRating(before, rating.PositionDifficulty(gap), played.Loss, len(ranked))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(*resp.Rating-want) > 1e-9 || math.Abs(*resp.RatingChange-wantChange) > 1e-9 {
+		t.Fatalf("rating %v change %v, want %v %v", *resp.Rating, *resp.RatingChange, want, wantChange)
+	}
+
+	attempts, err := database.ListQuizAttempts(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(attempts) != 1 {
+		t.Fatalf("attempts %+v, want one row for one graded answer", attempts)
+	}
+	got := attempts[0]
+	if got.Dice != "3,1" || got.Move != played.Notation || got.EquityLoss != played.Loss || got.RatingBefore != before || math.Abs(got.RatingAfter-*resp.Rating) > 1e-9 || got.PlayedAt == 0 || !strings.HasPrefix(got.XGID, "XGID=") {
+		t.Fatalf("attempt %+v", got)
+	}
+
+	again := postAnalyze(t, h, mustJSON(t, body), context.Background())
+	if again.Code != http.StatusOK {
+		t.Fatalf("second status %d %s", again.Code, again.Body.Bytes())
+	}
+	if n := countAttempts(t, database); n != 2 {
+		t.Fatalf("attempts %d, want one new row", n)
+	}
+
+	stored, err := database.QuizRating(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forced := postAnalyze(t, h, mustJSON(t, forcedRankedBody(t)), context.Background())
+	if forced.Code != http.StatusOK {
+		t.Fatalf("forced status %d %s", forced.Code, forced.Body.Bytes())
+	}
+	forcedResp := decodeAnalyze(t, forced)
+	if forcedResp.Rating == nil || forcedResp.RatingChange == nil || *forcedResp.RatingChange != 0 || math.Abs(*forcedResp.Rating-stored) > 1e-9 {
+		t.Fatalf("forced response rating %v change %v, stored %v", forcedResp.Rating, forcedResp.RatingChange, stored)
+	}
+	attempts, err = database.ListQuizAttempts(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(attempts) != 3 {
+		t.Fatalf("attempts %d, want one row per graded answer", len(attempts))
+	}
+	last := attempts[2]
+	if last.RatingBefore != last.RatingAfter || math.Abs(last.RatingAfter-stored) > 1e-9 {
+		t.Fatalf("forced attempt %+v, stored %v", last, stored)
+	}
+
+	quizRec := postQuiz(t, h, mustJSON(t, quizBody(quizOpeningXGID(), [2]int{3, 1}, []bg.Play{{From: 8, To: 5}, {From: 6, To: 5}})))
+	if quizRec.Code != http.StatusOK {
+		t.Fatalf("quiz status %d %s", quizRec.Code, quizRec.Body.Bytes())
+	}
+	if !strings.Contains(quizRec.Body.String(), `"rating"`) || !strings.Contains(quizRec.Body.String(), `"ratingChange"`) {
+		t.Fatalf("quiz response %s", quizRec.Body.Bytes())
+	}
+	var quizResp quizAnswerResponse
+	if err := json.Unmarshal(quizRec.Body.Bytes(), &quizResp); err != nil {
+		t.Fatal(err)
+	}
+	if quizResp.Rank < 1 || quizResp.Grade == "" || quizResp.Rating < rating.QuizRatingFloor {
+		t.Fatalf("quiz response %+v", quizResp)
+	}
+	if n := countAttempts(t, database); n != 4 {
+		t.Fatalf("attempts %d, want one quiz row", n)
+	}
+
+	final, err := database.QuizRating(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	saved, err := reopened.QuizRating(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(saved-final) > 1e-9 {
+		t.Fatalf("saved %v, want %v", saved, final)
+	}
+	if n := countAttempts(t, reopened); n != 4 {
+		t.Fatalf("reopened attempts %d", n)
+	}
+}
+
+func countAttempts(t *testing.T, database *db.DB) int {
+	t.Helper()
+	attempts, err := database.ListQuizAttempts(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(attempts)
+}
+
+func forcedRankedBody(t *testing.T) map[string]any {
+	t.Helper()
+	board := bg.Board{BarWhite: 1, OffWhite: 14}
+	board.Points[24] = -2
+	board.Turn = bg.White
+	board.SetDice(3, 1)
+	moves := bg.RankedStaticMoves(board)
+	if len(moves) != 1 || len(moves[0].Move.Plays) == 0 {
+		t.Fatalf("forced position has %d moves", len(moves))
+	}
+	return map[string]any{
+		"xgid":   bg.EncodeXGID(&board),
+		"dice":   []int{3, 1},
+		"ranked": true,
+		"played": map[string]any{"plays": moves[0].Move.Plays},
 	}
 }
 

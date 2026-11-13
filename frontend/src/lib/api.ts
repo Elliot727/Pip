@@ -317,6 +317,8 @@ export type AnalyzeResult = {
 	candidates: AnalyzeCandidate[] | null;
 	bestIndex: number;
 	playedIndex?: number;
+	rating?: number;
+	ratingChange?: number;
 };
 
 export type ApplyResult = {
@@ -339,6 +341,7 @@ export function analyzePosition(body: {
 	xgid: string;
 	dice: [number, number];
 	played?: { plays: Play[] };
+	ranked?: boolean;
 }) {
 	return req<AnalyzeResult>('/api/v1/analyze', {
 		method: 'POST',

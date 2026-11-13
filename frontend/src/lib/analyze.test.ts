@@ -46,6 +46,12 @@ describe('analyze helpers', () => {
 			dice: [3, 1],
 			played: { plays: [{ from: 13, to: 10 }] }
 		});
+		expect(analyzePayload('XGID=abc', [3, 1], [{ from: 13, to: 10 }], true)).toEqual({
+			xgid: 'XGID=abc',
+			dice: [3, 1],
+			played: { plays: [{ from: 13, to: 10 }] },
+			ranked: true
+		});
 	});
 
 	it('drops a pass and keeps a finished move', () => {

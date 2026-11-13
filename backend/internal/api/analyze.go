@@ -35,10 +35,16 @@ type analyzeCandidate struct {
 }
 
 type analyzeResponse struct {
-	EquityType  string             `json:"equityType"`
-	Candidates  []analyzeCandidate `json:"candidates"`
-	BestIndex   int                `json:"bestIndex"`
-	PlayedIndex *int               `json:"playedIndex,omitempty"`
+	EquityType   string             `json:"equityType"`
+	Candidates   []analyzeCandidate `json:"candidates"`
+	BestIndex    int                `json:"bestIndex"`
+	PlayedIndex  *int               `json:"playedIndex,omitempty"`
+	Rating       *float64           `json:"rating,omitempty"`
+	RatingChange *float64           `json:"ratingChange,omitempty"`
+	// equityGap is the best-to-second-best equity gap before any limit cut.
+	equityGap float64 `json:"-"`
+	// choices is the number of legal moves before any limit cut.
+	choices int `json:"-"`
 }
 
 // cubeDecisionResponse is the cube-mode body. Equities are for the side to move.
@@ -69,7 +75,7 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	board, played, limit, depth, mode, err := parseAnalyzeRequest(raw)
+	board, played, limit, depth, mode, ranked, err := parseAnalyzeRequest(raw)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -121,11 +127,21 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, res.err.Error())
 			return
 		}
+		if ranked && played != nil && res.resp.PlayedIndex != nil {
+			playedLine := res.resp.Candidates[*res.resp.PlayedIndex]
+			next, change, err := s.gradeQuiz(board, playedLine.Notation, playedLine.Loss, res.resp.equityGap, res.resp.choices)
+			if err != nil {
+				writeErr(w, quizStatus(err), err.Error())
+				return
+			}
+			res.resp.Rating = &next
+			res.resp.RatingChange = &change
+		}
 		writeJSON(w, http.StatusOK, res.resp)
 	}
 }
 
-func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, error) {
+func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, bool, error) {
 	var env struct {
 		Position *positionReq `json:"position"`
 		XGID     string       `json:"xgid"`
@@ -134,6 +150,7 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, e
 		Limit    *int         `json:"limit"`
 		Depth    *string      `json:"depth"`
 		Mode     *string      `json:"mode"`
+		Ranked   *bool        `json:"ranked"`
 		Points   []int        `json:"points"`
 		BarWhite int          `json:"barWhite"`
 		BarBlack int          `json:"barBlack"`
@@ -142,7 +159,7 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, e
 		Turn     string       `json:"turn"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return bg.Board{}, nil, 0, "", "", errors.New("invalid json")
+		return bg.Board{}, nil, 0, "", "", false, errors.New("invalid json")
 	}
 	mode := ""
 	if env.Mode != nil {
@@ -150,7 +167,7 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, e
 	}
 	cubeMode := mode == analyzeModeCube
 	if mode != "" && !cubeMode {
-		return bg.Board{}, nil, 0, "", "", errors.New("mode must be cube")
+		return bg.Board{}, nil, 0, "", "", false, errors.New("mode must be cube")
 	}
 
 	xgid := strings.TrimSpace(env.XGID)
@@ -166,10 +183,10 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, e
 		sources++
 	}
 	if sources == 0 {
-		return bg.Board{}, nil, 0, "", "", errors.New("need position or xgid")
+		return bg.Board{}, nil, 0, "", "", false, errors.New("need position or xgid")
 	}
 	if sources > 1 {
-		return bg.Board{}, nil, 0, "", "", errors.New("provide position or xgid, not both")
+		return bg.Board{}, nil, 0, "", "", false, errors.New("provide position or xgid, not both")
 	}
 
 	var board bg.Board
@@ -178,19 +195,19 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, e
 	case xgid != "":
 		board, err = bg.ParseXGID(xgid)
 		if err != nil {
-			return bg.Board{}, nil, 0, "", "", err
+			return bg.Board{}, nil, 0, "", "", false, err
 		}
 		if env.Dice != nil {
 			if cubeMode && env.Dice[0] == 0 && env.Dice[1] == 0 {
 				board.Dice = [2]int8{}
 				board.Remaining = nil
 			} else if !diceOK(*env.Dice) {
-				return bg.Board{}, nil, 0, "", "", errors.New("dice must be 1–6")
+				return bg.Board{}, nil, 0, "", "", false, errors.New("dice must be 1–6")
 			} else {
 				board.SetDice(int8(env.Dice[0]), int8(env.Dice[1]))
 			}
 		} else if !cubeMode && (board.Dice[0] < 1 || board.Dice[1] < 1) {
-			return bg.Board{}, nil, 0, "", "", errors.New("dice must be 1–6")
+			return bg.Board{}, nil, 0, "", "", false, errors.New("dice must be 1–6")
 		}
 	case env.Position != nil:
 		pos := *env.Position
@@ -213,23 +230,23 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, e
 		board, err = parsePosition(pos, cubeMode)
 	}
 	if err != nil {
-		return bg.Board{}, nil, 0, "", "", err
+		return bg.Board{}, nil, 0, "", "", false, err
 	}
 	if cubeMode && (board.Dice[0] >= 1 || board.Dice[1] >= 1) {
-		return bg.Board{}, nil, 0, "", "", errors.New("cube decision is before the roll")
+		return bg.Board{}, nil, 0, "", "", false, errors.New("cube decision is before the roll")
 	}
 
 	limit := 0
 	if env.Limit != nil {
 		if *env.Limit < 0 {
-			return bg.Board{}, nil, 0, "", "", errors.New("limit must be non-negative")
+			return bg.Board{}, nil, 0, "", "", false, errors.New("limit must be non-negative")
 		}
 		limit = *env.Limit
 	}
 	var played *bg.Move
 	if env.Played != nil {
 		if cubeMode {
-			return bg.Board{}, nil, 0, "", "", errors.New("cube mode does not grade a move")
+			return bg.Board{}, nil, 0, "", "", false, errors.New("cube mode does not grade a move")
 		}
 		played = &bg.Move{Plays: env.Played.Plays}
 	}
@@ -237,7 +254,8 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, e
 	if env.Depth != nil {
 		depth = *env.Depth
 	}
-	return board, played, limit, depth, mode, nil
+	ranked := env.Ranked != nil && *env.Ranked
+	return board, played, limit, depth, mode, ranked, nil
 }
 
 func diceOK(d [2]int) bool {
@@ -278,6 +296,10 @@ func assembleAnalysis(ctx context.Context, b bg.Board, played *bg.Move, limit in
 		EquityType: equityTypeCubeless,
 		Candidates: make([]analyzeCandidate, 0, end),
 		BestIndex:  -1,
+		choices:    len(ranked),
+	}
+	if len(ranked) > 1 {
+		resp.equityGap = ranked[1].Loss
 	}
 	if end == 0 {
 		return resp, nil
