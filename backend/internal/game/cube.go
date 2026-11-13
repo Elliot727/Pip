@@ -32,7 +32,8 @@ func (sess *Session) finishCheckers(w bg.Color) {
 }
 
 // Double is the human (White) offering the cube before rolling.
-// The bot always takes. Beavers are rejected, and the cube never goes past 64.
+// The bot takes or drops from the cube market. Beavers are rejected,
+// and the cube never goes past 64.
 func (s *Store) Double(id string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -46,15 +47,40 @@ func (s *Store) Double(id string) (*Session, error) {
 	if err := sess.Board.OfferDouble(bg.White, sess.PendingDouble); err != nil {
 		return nil, err
 	}
-	// Placeholder until a cube-aware eval exists: the bot always takes.
-	if err := sess.Board.TakeDouble(bg.White); err != nil {
+	view := sess.cubeView()
+	market := bg.EvaluateCube(&view)
+	if market.DoubleTake <= market.DoublePass {
+		if err := sess.Board.TakeDouble(bg.White); err != nil {
+			return nil, err
+		}
+		sess.PendingDouble = bg.None
+		sess.HumanTurn = true
+		sess.Message = "You double. Bot takes."
+		s.persist(sess, "playing")
+		return sess, nil
+	}
+	winner, points, err := sess.Board.DropResult(bg.White)
+	if err != nil {
 		return nil, err
 	}
 	sess.PendingDouble = bg.None
-	sess.HumanTurn = true
-	sess.Message = "You double. Bot takes."
-	s.persist(sess, "playing")
+	sess.GameOver = true
+	sess.HumanTurn = false
+	sess.Winner = winner.String()
+	sess.Points = points
+	sess.Message = "You double. Bot drops."
+	s.endGameLocked(sess)
 	return sess, nil
+}
+
+// botDoubles reports whether Black, on roll with no dice, should offer.
+func (s *Store) botDoubles(sess *Session) bool {
+	b := sess.cubeView()
+	if err := b.OfferDouble(bg.Black, sess.PendingDouble); err != nil {
+		return false
+	}
+	d := bg.EvaluateCube(&b)
+	return d.Action == bg.ActionDoubleTake || d.Action == bg.ActionDoublePass
 }
 
 // Roll throws White's dice. 409 if it is not White's turn or the dice are already rolled.

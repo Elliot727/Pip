@@ -52,8 +52,8 @@ type Session struct {
 	LastGrade *MoveGrade `json:"-"`
 
 	// PendingDouble is the player who offered a double that is not yet taken
-	// or dropped. None means no offer is live. The bot never offers; a human
-	// double is accepted immediately.
+	// or dropped. None means no offer is live. A human double is answered
+	// immediately. A bot double waits for /take or /drop.
 	PendingDouble bg.Color `json:"-"`
 	// Points is the stake the winner of the current game collects.
 	// It stays on the session: the game table has no points column.
@@ -131,6 +131,9 @@ type State struct {
 	// CubeValue is 1, 2, 4, ..., 64. CubeOwner is centre, white, or black.
 	CubeValue int8   `json:"cubeValue"`
 	CubeOwner string `json:"cubeOwner"`
+	// PendingDouble is white or black when a double is waiting for a
+	// take or a drop. Empty when nothing is offered.
+	PendingDouble string `json:"pendingDouble,omitempty"`
 	// Result is the stake once this game (or the match) is over.
 	Result *GameResult `json:"result,omitempty"`
 	// Match is set for a match. Money games omit it.
@@ -321,6 +324,16 @@ func (sess *Session) adoptMatch() {
 	sess.PostCrawford = !b.Crawford && away
 }
 
+// cubeView is the board plus the session match, for a cube decision.
+func (sess *Session) cubeView() bg.Board {
+	b := sess.Board
+	b.MatchLength = sess.MatchLength
+	b.ScoreWhite = sess.ScoreWhite
+	b.ScoreBlack = sess.ScoreBlack
+	b.Crawford = sess.Crawford
+	return b
+}
+
 // XGID encodes the board plus the session's match score.
 func (sess *Session) XGID() string {
 	b := sess.Board
@@ -350,12 +363,8 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 		Seed:    chosen,
 		rng:     newDiceRNG(chosen),
 	}
-	// White's turn starts unrolled so they can double or call /roll.
-	// The bot never doubles, so a Black-to-play position with no dice is rolled here.
-	if board.Turn == bg.Black && (board.Dice[0] < 1 || board.Dice[1] < 1) {
-		d1, d2 := sess.rollDice()
-		board.SetDice(d1, d2)
-	}
+	// A side with no dice may double before rolling. White waits for
+	// /double or /roll. Black decides in resolveTurnsLocked.
 	// Opening dice unknown — store turn die as open
 	openW, openB := board.Dice[0], board.Dice[1]
 	if board.Turn == bg.Black {
@@ -469,13 +478,12 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 		return sess, nil
 	}
 
-	// Hand off to bot with a fresh independent roll (not your dice)
+	// Bot may double before rolling. resolveTurnsLocked rolls if it does not.
 	sess.Board.Turn = bg.Black
-	d1, d2 := sess.rollDice()
-	sess.LastBotDice = [2]int8{d1, d2}
-	sess.TurnDice = [2]int8{d1, d2}
-	sess.Board.SetDice(d1, d2)
-	sess.Message += fmt.Sprintf(" Bot rolls %d–%d.", d1, d2)
+	sess.Board.Dice = [2]int8{}
+	sess.Board.Remaining = nil
+	sess.LastBotDice = [2]int8{}
+	sess.TurnDice = [2]int8{}
 	s.resolveTurnsLocked(sess)
 	if sess.GameOver {
 		s.endGameLocked(sess)
@@ -634,6 +642,13 @@ func ratingHistoryResult(sess *Session) string {
 	return "loss"
 }
 
+func pendingDoubleLabel(c bg.Color) string {
+	if c == bg.White || c == bg.Black {
+		return c.String()
+	}
+	return ""
+}
+
 // beginWhiteTurn hands the turn to White with no dice, so they may double or roll.
 func beginWhiteTurn(sess *Session) {
 	sess.Board.Turn = bg.White
@@ -644,14 +659,30 @@ func beginWhiteTurn(sess *Session) {
 }
 
 // resolveTurnsLocked runs from the current side-to-move.
-// The bot rolls and plays. White's turn is returned with no dice unless dice
-// were already on the board (the opening roll). Call with mu held.
+// Black may double before rolling, then rolls and plays. White's turn is
+// returned with no dice unless dice were already on the board (the opening
+// roll). Call with mu held.
 func (s *Store) resolveTurnsLocked(sess *Session) {
 	// Cap passes so a pathological state cannot spin forever
 	for i := 0; i < 64 && !sess.GameOver; i++ {
 		turn := sess.Board.Turn
 
 		if turn == bg.Black {
+			if sess.Board.Dice[0] < 1 || sess.Board.Dice[1] < 1 {
+				if sess.PendingDouble != bg.None {
+					sess.HumanTurn = true
+					return
+				}
+				if s.botDoubles(sess) {
+					sess.PendingDouble = bg.Black
+					sess.HumanTurn = true
+					sess.Message += " Bot doubles."
+					return
+				}
+				d1, d2 := sess.rollDice()
+				sess.Board.SetDice(d1, d2)
+				sess.Message += fmt.Sprintf(" Bot rolls %d–%d.", d1, d2)
+			}
 			// Remember the dice currently on the board as the bot's roll
 			sess.LastBotDice = sess.Board.Dice
 			sess.TurnDice = sess.Board.Dice
@@ -688,12 +719,11 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 			sess.appendPass(bg.White, sess.TurnDice[0], sess.TurnDice[1])
 			passDice := sess.TurnDice
 			sess.pendingWhitePass = &passDice
-			d1, d2 := sess.rollDice()
-			sess.LastBotDice = [2]int8{d1, d2}
-			sess.TurnDice = [2]int8{d1, d2}
 			sess.Board.Turn = bg.Black
-			sess.Board.SetDice(d1, d2)
-			sess.Message += fmt.Sprintf(" Bot rolls %d–%d.", d1, d2)
+			sess.Board.Dice = [2]int8{}
+			sess.Board.Remaining = nil
+			sess.LastBotDice = [2]int8{}
+			sess.TurnDice = [2]int8{}
 			continue
 		}
 
@@ -774,40 +804,41 @@ func (s *Store) Public(sess *Session) State {
 	eq := pr.Equity()
 	winPct := pr.Win * 100
 	st := State{
-		ID:          sess.ID,
-		Seed:        sess.Seed,
-		Points:      b.Points,
-		BarWhite:    b.BarWhite,
-		BarBlack:    b.BarBlack,
-		OffWhite:    b.OffWhite,
-		OffBlack:    b.OffBlack,
-		Turn:        b.Turn.String(),
-		Dice:        b.Dice,
-		Remaining:   rem,
-		LegalMoves:  legal,
-		BotName:     sess.BotName,
-		BotLevel:    sess.Diff.String(),
-		Message:     sess.Message,
-		GameOver:    sess.GameOver,
-		Winner:      sess.Winner,
-		LastBot:     sess.LastBot,
-		LastBotDice: sess.LastBotDice,
-		BotTurns:    append([]BotTurn(nil), sess.BotTurns...),
-		PipWhite:    b.PipCount(bg.White),
-		PipBlack:    b.PipCount(bg.Black),
-		HumanColor:  "white",
-		CanMove:     can,
-		Equity:      eq,
-		WinPct:      winPct,
-		Win:         pr.Win,
-		Gammon:      pr.Gammon,
-		Bg:          pr.Bg,
-		LoseGammon:  pr.LoseGammon,
-		LoseBg:      pr.LoseBg,
-		CubeValue:   b.CubeValue,
-		CubeOwner:   b.CubeOwner.String(),
-		XGID:        sess.XGID(),
-		LastGrade:   sess.LastGrade,
+		ID:            sess.ID,
+		Seed:          sess.Seed,
+		Points:        b.Points,
+		BarWhite:      b.BarWhite,
+		BarBlack:      b.BarBlack,
+		OffWhite:      b.OffWhite,
+		OffBlack:      b.OffBlack,
+		Turn:          b.Turn.String(),
+		Dice:          b.Dice,
+		Remaining:     rem,
+		LegalMoves:    legal,
+		BotName:       sess.BotName,
+		BotLevel:      sess.Diff.String(),
+		Message:       sess.Message,
+		GameOver:      sess.GameOver,
+		Winner:        sess.Winner,
+		LastBot:       sess.LastBot,
+		LastBotDice:   sess.LastBotDice,
+		BotTurns:      append([]BotTurn(nil), sess.BotTurns...),
+		PipWhite:      b.PipCount(bg.White),
+		PipBlack:      b.PipCount(bg.Black),
+		HumanColor:    "white",
+		CanMove:       can,
+		Equity:        eq,
+		WinPct:        winPct,
+		Win:           pr.Win,
+		Gammon:        pr.Gammon,
+		Bg:            pr.Bg,
+		LoseGammon:    pr.LoseGammon,
+		LoseBg:        pr.LoseBg,
+		CubeValue:     b.CubeValue,
+		CubeOwner:     b.CubeOwner.String(),
+		PendingDouble: pendingDoubleLabel(sess.PendingDouble),
+		XGID:          sess.XGID(),
+		LastGrade:     sess.LastGrade,
 	}
 	if sess.MatchLength > 0 {
 		st.Match = &MatchState{

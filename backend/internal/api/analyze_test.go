@@ -379,6 +379,59 @@ func decodeAnalyze(t *testing.T, rec *httptest.ResponseRecorder) analyzeResponse
 	return resp
 }
 
+func TestAnalyzeCubeMode(t *testing.T) {
+	h := New(nil).Handler()
+	opening := "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:10"
+	tooGood := "XGID=bBBCCCB-----e----e-c------:1:1:1:00:0:0:0:0:10"
+	match := "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:1:2:0:3:10"
+
+	rec := postAnalyze(t, h, mustJSON(t, map[string]any{"xgid": opening, "mode": "cube"}), context.Background())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("opening %d %s", rec.Code, rec.Body.String())
+	}
+	var cube cubeDecisionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &cube); err != nil {
+		t.Fatal(err)
+	}
+	if cube.EquityType != equityTypeCubeMoney || cube.Action != bg.ActionNoDouble || cube.DoublePass != 1 {
+		t.Fatalf("opening market %+v", cube)
+	}
+	if _, err := json.Marshal(cube); err != nil {
+		t.Fatal(err)
+	}
+
+	rec = postAnalyze(t, h, mustJSON(t, map[string]any{"xgid": tooGood, "mode": "cube"}), context.Background())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("too good %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &cube); err != nil {
+		t.Fatal(err)
+	}
+	if cube.Action != bg.ActionTooGood || cube.EquityType != equityTypeCubeMoney || cube.DoublePass != 1 {
+		t.Fatalf("too good market %+v", cube)
+	}
+
+	rec = postAnalyze(t, h, mustJSON(t, map[string]any{"xgid": match, "mode": "cube"}), context.Background())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("match %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &cube); err != nil {
+		t.Fatal(err)
+	}
+	if cube.EquityType != equityTypeCubeMatch || cube.Action != bg.ActionDoubleTake || math.Abs(cube.DoublePass-0.5) > 1e-9 {
+		t.Fatalf("match market %+v", cube)
+	}
+
+	rec = postAnalyze(t, h, mustJSON(t, map[string]any{"xgid": opening, "dice": []int{3, 1}, "mode": "cube"}), context.Background())
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("dice status %d %s", rec.Code, rec.Body.String())
+	}
+	rec = postAnalyze(t, h, mustJSON(t, map[string]any{"xgid": opening, "mode": "rollout"}), context.Background())
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("mode status %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func notationAt(resp analyzeResponse, i int) string {
 	if i >= len(resp.Candidates) {
 		return ""

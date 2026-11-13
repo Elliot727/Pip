@@ -259,15 +259,83 @@ func mustSession(t *testing.T, store *game.Store, id string) *game.Session {
 	return sess
 }
 
+func TestBotLeavesAClearNoDouble(t *testing.T) {
+	_, h := newHandler(t)
+	b := bg.NewStartingBoard()
+	b.Turn = bg.Black
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/xgid", map[string]string{
+		"xgid":       bg.EncodeXGID(&b),
+		"difficulty": "random",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("load %d %s", rec.Code, rec.Body.String())
+	}
+	st := decodeState(t, rec)
+	if st.PendingDouble != "" || st.CubeValue != 1 || st.CubeOwner != "centre" || st.Turn != "white" {
+		t.Fatalf("bot doubled or sat on the opening: %+v", st)
+	}
+}
+
+func TestBotDoublesAndDropsFromTheMarket(t *testing.T) {
+	_, h := newHandler(t)
+	offered := loadCube(t, h, "XGID=-------------N----------a-:0:0:-1:00:0:0:0:0:10")
+	if offered.PendingDouble != "black" || offered.CubeValue != 1 || offered.GameOver {
+		t.Fatalf("bot should offer the cash: %+v", offered)
+	}
+	dropped := doJSON(t, h, http.MethodPost, "/api/v1/game/"+offered.ID+"/drop", nil)
+	if dropped.Code != http.StatusOK {
+		t.Fatalf("drop %d %s", dropped.Code, dropped.Body.String())
+	}
+	st := decodeState(t, dropped)
+	if !st.GameOver || st.Winner != "black" || st.Result == nil || st.Result.Points != 1 {
+		t.Fatalf("drop result %+v", st)
+	}
+
+	cash := loadCube(t, h, "XGID=-A----------------------n-:0:0:1:00:0:0:0:0:10")
+	if cash.PendingDouble != "" || cash.Turn != "white" || cash.Dice != [2]int8{} {
+		t.Fatalf("white should be to act on the cube: %+v", cash)
+	}
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+cash.ID+"/double", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("double %d %s", rec.Code, rec.Body.String())
+	}
+	st = decodeState(t, rec)
+	if !st.GameOver || st.Winner != "white" || st.Result == nil || st.Result.Points != 1 || st.Result.Winner != "white" {
+		t.Fatalf("bot should drop the cash: %+v", st)
+	}
+}
+
+func TestBotDoesNotDoubleInCrawford(t *testing.T) {
+	_, h := newHandler(t)
+	st := loadCube(t, h, "XGID=-------------N----------a-:0:0:-1:00:6:0:1:7:10")
+	if st.PendingDouble != "" || st.CubeValue != 1 || st.Turn == "black" && st.Dice == [2]int8{} {
+		t.Fatalf("bot doubled in the Crawford game: %+v", st)
+	}
+}
+
+func loadCube(t *testing.T, h http.Handler, xgid string) cubeState {
+	t.Helper()
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/xgid", map[string]string{
+		"xgid":       xgid,
+		"difficulty": "random",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("load %d %s", rec.Code, rec.Body.String())
+	}
+	return decodeState(t, rec)
+}
+
 type cubeState struct {
-	ID        string      `json:"id"`
-	GameOver  bool        `json:"gameOver"`
-	Winner    string      `json:"winner"`
-	CubeValue int8        `json:"cubeValue"`
-	CubeOwner string      `json:"cubeOwner"`
-	Dice      [2]int8     `json:"dice"`
-	XGID      string      `json:"xgid"`
-	Result    *cubeResult `json:"result"`
+	ID            string      `json:"id"`
+	GameOver      bool        `json:"gameOver"`
+	Winner        string      `json:"winner"`
+	Turn          string      `json:"turn"`
+	CubeValue     int8        `json:"cubeValue"`
+	CubeOwner     string      `json:"cubeOwner"`
+	PendingDouble string      `json:"pendingDouble"`
+	Dice          [2]int8     `json:"dice"`
+	XGID          string      `json:"xgid"`
+	Result        *cubeResult `json:"result"`
 }
 
 type cubeResult struct {
