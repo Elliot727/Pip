@@ -63,18 +63,16 @@ func TestQuizNext(t *testing.T) {
 			want:   botPos,
 		},
 		{
-			name:    "mine ignores a bot decision",
-			path:    "/api/v1/quiz/next?source=mine",
-			seed:    seedBot,
-			status:  http.StatusNotFound,
-			wantErr: "no matching",
+			name:   "mine ignores a bot decision",
+			path:   "/api/v1/quiz/next?source=mine",
+			seed:   seedBot,
+			status: http.StatusNoContent,
 		},
 		{
-			name:    "bot ignores a human decision",
-			path:    "/api/v1/quiz/next?source=bot",
-			seed:    seedQuizBlunder,
-			status:  http.StatusNotFound,
-			wantErr: "no matching",
+			name:   "bot ignores a human decision",
+			path:   "/api/v1/quiz/next?source=bot",
+			seed:   seedQuizBlunder,
+			status: http.StatusNoContent,
 		},
 		{
 			name:   "tag keeps the matching position",
@@ -91,44 +89,38 @@ func TestQuizNext(t *testing.T) {
 			want:   openingPos,
 		},
 		{
-			name:    "tag miss",
-			path:    "/api/v1/quiz/next?source=mine&tag=SPLIT",
-			seed:    seedQuizTagged,
-			status:  http.StatusNotFound,
-			wantErr: "no matching",
+			name:   "tag miss",
+			path:   "/api/v1/quiz/next?source=mine&tag=SPLIT",
+			seed:   seedQuizTagged,
+			status: http.StatusNoContent,
 		},
 		{
-			name:    "tag does not cross sources",
-			path:    "/api/v1/quiz/next?source=bot&tag=MAKE%20A%20POINT",
-			seed:    seedQuizTagged,
-			status:  http.StatusNotFound,
-			wantErr: "no matching",
+			name:   "tag does not cross sources",
+			path:   "/api/v1/quiz/next?source=bot&tag=MAKE%20A%20POINT",
+			seed:   seedQuizTagged,
+			status: http.StatusNoContent,
 		},
 		{
-			name:    "skips single-legal-play positions",
-			path:    "/api/v1/quiz/next?source=mine",
-			seed:    seedQuizSingleLegal,
-			status:  http.StatusNotFound,
-			wantErr: "no matching",
+			name:   "skips single-legal-play positions",
+			path:   "/api/v1/quiz/next?source=mine",
+			seed:   seedQuizSingleLegal,
+			status: http.StatusNoContent,
 		},
 		{
-			name:    "loaded xgid game is not served",
-			path:    "/api/v1/quiz/next?source=mine",
-			seed:    seedQuizLoadedXGID,
-			status:  http.StatusNotFound,
-			wantErr: "no matching",
+			name:   "loaded xgid game is not served",
+			path:   "/api/v1/quiz/next?source=mine",
+			seed:   seedQuizLoadedXGID,
+			status: http.StatusNoContent,
 		},
 		{
-			name:    "empty history",
-			path:    "/api/v1/quiz/next?source=mine",
-			status:  http.StatusNotFound,
-			wantErr: "no matching",
+			name:   "empty history",
+			path:   "/api/v1/quiz/next?source=mine",
+			status: http.StatusNoContent,
 		},
 		{
-			name:    "empty bot history",
-			path:    "/api/v1/quiz/next?source=bot",
-			status:  http.StatusNotFound,
-			wantErr: "no matching",
+			name:   "empty bot history",
+			path:   "/api/v1/quiz/next?source=bot",
+			status: http.StatusNoContent,
 		},
 		{
 			name:    "missing source",
@@ -160,6 +152,12 @@ func TestQuizNext(t *testing.T) {
 				}
 				if !strings.Contains(resp.Error, tc.wantErr) {
 					t.Fatalf("error %q, want substring %q", resp.Error, tc.wantErr)
+				}
+				return
+			}
+			if tc.status == http.StatusNoContent {
+				if rec.Body.Len() != 0 {
+					t.Fatalf("204 body %s", rec.Body.Bytes())
 				}
 				return
 			}

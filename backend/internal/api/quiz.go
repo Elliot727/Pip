@@ -92,7 +92,7 @@ type quizNextResponse struct {
 // source=mine is a human decision, source=bot is a bot decision, and
 // source=mixed draws from both. An optional tag keeps decisions whose coach
 // tag matches. The body is {xgid, dice} and never includes the answer.
-// No matching position is 404. Any other source is 400.
+// No matching position is 204 with an empty body. Any other source is 400.
 func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 	source := strings.TrimSpace(r.URL.Query().Get("source"))
 	switch source {
@@ -108,7 +108,7 @@ func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(cands) == 0 {
-		writeErr(w, http.StatusNotFound, "no matching quiz position")
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	writeJSON(w, http.StatusOK, cands[rand.IntN(len(cands))])
