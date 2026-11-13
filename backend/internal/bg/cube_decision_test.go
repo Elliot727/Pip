@@ -1,0 +1,312 @@
+package bg
+
+import (
+	"math"
+	"testing"
+)
+
+func TestJanowskiMoneyWindows(t *testing.T) {
+	tests := []struct {
+		name   string
+		p      Probs
+		owned  bool
+		jacoby bool
+		want   string
+	}{
+		{name: "even", p: Probs{Win: 0.50}, jacoby: true, want: ActionNoDouble},
+		{name: "below double point", p: Probs{Win: 0.64}, jacoby: true, want: ActionNoDouble},
+		{name: "inside take window", p: Probs{Win: 0.72}, jacoby: true, want: ActionDoubleTake},
+		{name: "past cash point", p: Probs{Win: 0.90}, jacoby: true, want: ActionDoublePass},
+		{
+			name: "gammon already counting is too good",
+			p:    Probs{Win: 0.90, Gammon: 0.80, Bg: 0.10},
+			want: ActionTooGood,
+		},
+		{
+			name:   "jacoby voids the gammon until the cube turns",
+			p:      Probs{Win: 0.90, Gammon: 0.80, Bg: 0.10},
+			jacoby: true,
+			want:   ActionDoublePass,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := moneyMarket(tc.p, tc.owned, tc.jacoby)
+			if got.Action != tc.want {
+				t.Fatalf("action %s, want %s (nd %.3f dt %.3f dp %.3f)", got.Action, tc.want, got.NoDouble, got.DoubleTake, got.DoublePass)
+			}
+			if got.DoublePass != 1 {
+				t.Fatalf("doublePass %v, want 1", got.DoublePass)
+			}
+		})
+	}
+}
+
+func TestMatchEquityTable(t *testing.T) {
+	if metPre(1, 1) != 0.5 || metPost(1, 1) != 0.5 {
+		t.Fatalf("1-away/1-away pre %v post %v", metPre(1, 1), metPost(1, 1))
+	}
+	// At 2-away, 1-away post-Crawford a single and a gammon both win the
+	// match, so the raw equity is 1/2. The leader's free drop comes off that.
+	if math.Abs(metPost(2, 1)-(0.5-metFreeDrop2)) > 1e-12 {
+		t.Fatalf("post-crawford 2-away %v", metPost(2, 1))
+	}
+	if metPost(2, 1) >= 0.5 {
+		t.Fatal("free drop should leave the 2-away trailer below a coin flip")
+	}
+	// Crawford is cube-dead, so the same trailer is worse off than post-Crawford.
+	if metPre(2, 1) >= metPost(2, 1) {
+		t.Fatalf("crawford trailer %v, post %v", metPre(2, 1), metPost(2, 1))
+	}
+	if metPre(1, 2) <= 0.5 {
+		t.Fatalf("crawford leader %v", metPre(1, 2))
+	}
+	if math.Abs(metPre(1, 2)+metPre(2, 1)-1) > 1e-12 {
+		t.Fatal("crawford row is not complementary")
+	}
+	if !(metPre(1, 4) > metPre(2, 4) && metPre(2, 4) > metPre(3, 4)) {
+		t.Fatalf("not monotone: %v %v %v", metPre(1, 4), metPre(2, 4), metPre(3, 4))
+	}
+	for a := 1; a <= metN; a++ {
+		for b := 1; b <= metN; b++ {
+			p := metPre(a, b)
+			if p < 0 || p > 1 {
+				t.Fatalf("pre %d-%d out of range %v", a, b, p)
+			}
+			if math.Abs(p+metPre(b, a)-1) > 1e-9 {
+				t.Fatalf("pre symmetry %d-%d: %v + %v", a, b, p, metPre(b, a))
+			}
+			q := metPost(a, b)
+			if q < 0 || q > 1 {
+				t.Fatalf("post %d-%d out of range %v", a, b, q)
+			}
+			if a == 1 || b == 1 {
+				if math.Abs(q+metPost(b, a)-1) > 1e-9 {
+					t.Fatalf("post symmetry %d-%d: %v + %v", a, b, q, metPost(b, a))
+				}
+			}
+		}
+	}
+}
+
+// TestReferenceCubeActions locks textbook cube actions on published ideas.
+// Each XGID is listed with its source in the case comment.
+func TestReferenceCubeActions(t *testing.T) {
+	tests := []struct {
+		name       string
+		xgid       string
+		action     string
+		doublePass float64
+	}{
+		{
+			// Paul Magriel, Backgammon (1976): the opening is not a double.
+			name:       "opening",
+			xgid:       "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:10",
+			action:     ActionNoDouble,
+			doublePass: 1,
+		},
+		{
+			// Even gammonless race, under the money double point (~68% at x=0.68).
+			// Bill Robertie, Modern Backgammon, the race cube.
+			name:       "even race",
+			xgid:       "XGID=-----EE------------ee-----:0:0:1:00:0:0:0:0:10",
+			action:     ActionNoDouble,
+			doublePass: 1,
+		},
+		{
+			// One checker on the ace, opponent already off a man and 14 back.
+			// Janowski cash point with no gammons is about 79% at x=0.68. A pass.
+			name:       "cash race",
+			xgid:       "XGID=-A----------------------n-:0:0:1:00:0:0:0:0:10",
+			action:     ActionDoublePass,
+			doublePass: 1,
+		},
+		{
+			// Closed board, cube still 1. Jacoby (Oswald Jacoby): gammons do not
+			// count until the cube is turned, so this is a double, not too good.
+			name:       "jacoby closeout",
+			xgid:       "XGID=bBBCCCB-----e----e-c------:0:0:1:00:0:0:0:0:10",
+			action:     ActionDoublePass,
+			doublePass: 1,
+		},
+		{
+			// Same board at 2. Magriel, "too good to double": the cube is already
+			// turned, so playing for the gammon beats cashing.
+			name:       "too good at 2",
+			xgid:       "XGID=bBBCCCB-----e----e-c------:1:1:1:00:0:0:0:0:10",
+			action:     ActionTooGood,
+			doublePass: 1,
+		},
+		{
+			// John Crawford: no double in the Crawford game.
+			name:       "crawford",
+			xgid:       "XGID=bBBCCCB-----e----e-c------:0:0:1:00:6:0:1:7:10",
+			action:     ActionNoDouble,
+			doublePass: 1,
+		},
+		{
+			// Kit Woolsey: at double match point the cube cannot change the winner.
+			name:       "double match point",
+			xgid:       "XGID=bBBCCCB-----e----e-c------:0:0:1:00:6:6:0:7:10",
+			action:     ActionNoDouble,
+			doublePass: 1,
+		},
+		{
+			// Woolsey: post-Crawford, the 2-away trailer doubles a normal game
+			// and the leader takes. Match to 3, score 1–2.
+			name:       "post-crawford 2-away 1-away",
+			xgid:       "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:1:2:0:3:10",
+			action:     ActionDoubleTake,
+			doublePass: 0.5,
+		},
+		{
+			// Woolsey / Robertie: at 2-away, 1-away a gammon wins the match and
+			// a drop only reaches double match point. A closeout is too good.
+			name:       "post-crawford too good",
+			xgid:       "XGID=bBBCCCB-----e----e-c------:0:0:1:00:1:2:0:3:10",
+			action:     ActionTooGood,
+			doublePass: 0.5,
+		},
+		{
+			// Black owns a finished race. The bot's double, same cash as above.
+			name:       "black cash race",
+			xgid:       "XGID=-------------N----------a-:0:0:-1:00:0:0:0:0:10",
+			action:     ActionDoublePass,
+			doublePass: 1,
+		},
+		{
+			// Same race in the Crawford game: the bot must not double.
+			// A pass scores 1 and leaves the trailer 6-away, 1-away
+			// post-Crawford, which is short of the match.
+			name:       "crawford black cash",
+			xgid:       "XGID=-------------N----------a-:0:0:-1:00:6:0:1:7:10",
+			action:     ActionNoDouble,
+			doublePass: -1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := ParseXGID(tc.xgid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if again := EncodeXGID(&b); again != tc.xgid {
+				t.Fatalf("round-trip\n got %s\nwant %s", again, tc.xgid)
+			}
+			if b.Dice[0] != 0 || b.Dice[1] != 0 {
+				t.Fatalf("reference is not pre-roll: %v", b.Dice)
+			}
+			got := EvaluateCube(&b)
+			if got.Action != tc.action {
+				t.Fatalf("action %s, want %s (nd %.3f dt %.3f dp %.3f)", got.Action, tc.action, got.NoDouble, got.DoubleTake, got.DoublePass)
+			}
+			switch {
+			case tc.doublePass < 0:
+				if got.DoublePass <= 0 || got.DoublePass >= 0.5 {
+					t.Fatalf("doublePass %v, want a trailer equity below 1/2", got.DoublePass)
+				}
+			default:
+				if math.Abs(got.DoublePass-tc.doublePass) > 1e-9 {
+					t.Fatalf("doublePass %v, want %v", got.DoublePass, tc.doublePass)
+				}
+			}
+		})
+	}
+}
+
+func TestDoublePassEqualsNormalisedCube(t *testing.T) {
+	bases := []Board{NewStartingBoard(), cashRace(), closeRace(), closeout()}
+	cubes := []int8{1, 2, 4, 8, 16, 32, 64}
+	for _, base := range bases {
+		for _, cube := range cubes {
+			for _, turn := range []Color{White, Black} {
+				b := base
+				b.Turn = turn
+				b.Dice = [2]int8{}
+				b.Remaining = nil
+				b.CubeValue = cube
+				b.MatchLength = 0
+				b.Crawford = false
+				if cube == 1 {
+					b.CubeOwner = CubeCentre
+				} else if turn == White {
+					b.CubeOwner = CubeWhite
+				} else {
+					b.CubeOwner = CubeBlack
+				}
+				d := EvaluateCube(&b)
+				if math.Abs(d.DoublePass-1) > 1e-12 {
+					t.Fatalf("cube %d turn %s doublePass %v, want 1\n%s", cube, turn, d.DoublePass, EncodeXGID(&b))
+				}
+			}
+		}
+	}
+	for p := 0.0; p <= 1.0001; p += 0.05 {
+		for _, g := range []float64{0, 0.15, 0.5} {
+			pr := Probs{Win: p, Gammon: math.Min(g, p)}
+			for _, owned := range []bool{false, true} {
+				for _, jacoby := range []bool{false, true} {
+					if moneyMarket(pr, owned, jacoby).DoublePass != 1 {
+						t.Fatalf("p=%v g=%v owned %v jacoby %v", p, g, owned, jacoby)
+					}
+				}
+			}
+		}
+	}
+
+	// Match: a pass wins the current stake. 5-away, 5-away, cube 2
+	// scores 2 and leaves 3-away, 5-away: a favorite, short of the match.
+	b := NewStartingBoard()
+	b.Turn = White
+	b.MatchLength = 7
+	b.ScoreWhite = 2
+	b.ScoreBlack = 2
+	b.CubeValue = 2
+	b.CubeOwner = CubeWhite
+	got := EvaluateCube(&b).DoublePass
+	want := eqAfter(5, 5, 2, 0, false, false)
+	if math.Abs(got-want) > 1e-9 || got <= 0.5 || got >= 1 {
+		t.Fatalf("match doublePass %v, want %v in (0.5, 1)", got, want)
+	}
+}
+
+func cashRace() Board {
+	var b Board
+	b.OffWhite = 14
+	b.Points[1] = 1
+	b.OffBlack = 1
+	b.Points[24] = -14
+	b.CubeValue = 1
+	b.CubeOwner = CubeCentre
+	return b
+}
+
+func closeRace() Board {
+	var b Board
+	b.OffWhite = 5
+	b.Points[6] = 5
+	b.Points[5] = 5
+	b.OffBlack = 5
+	b.Points[19] = -5
+	b.Points[20] = -5
+	b.CubeValue = 1
+	b.CubeOwner = CubeCentre
+	return b
+}
+
+func closeout() Board {
+	var b Board
+	b.Points[1] = 2
+	b.Points[2] = 2
+	b.Points[3] = 3
+	b.Points[4] = 3
+	b.Points[5] = 3
+	b.Points[6] = 2
+	b.BarBlack = 2
+	b.Points[12] = -5
+	b.Points[17] = -5
+	b.Points[19] = -3
+	b.CubeValue = 1
+	b.CubeOwner = CubeCentre
+	return b
+}
