@@ -25,6 +25,7 @@
 		type QuizGrade,
 		type QuizPosition
 	} from '$lib/quiz';
+	import { quizRatingText } from '$lib/analyze';
 	import { getTheme, loadThemeId, themeStyle } from '$lib/themes';
 
 	const themeCss = themeStyle(getTheme(loadThemeId()));
@@ -61,8 +62,9 @@
 		if (empty) return empty;
 		if (grade) {
 			const best = grade.best ? `Best: ${grade.best}` : 'Best play';
-			if (grade.grade === 'top') return `Correct · top · rank ${grade.rank} · ${best}`;
-			return `${grade.grade} · loss ${grade.loss.toFixed(3)} · rank ${grade.rank} · ${best}`;
+			const rating = quizRatingText(grade.rating, grade.ratingChange);
+			if (grade.grade === 'top') return `Correct · top · rank ${grade.rank} · ${best}${rating}`;
+			return `${grade.grade} · loss ${grade.loss.toFixed(3)} · rank ${grade.rank} · ${best}${rating}`;
 		}
 		if (position) return `Play the position you missed · ${position.dice[0]}–${position.dice[1]}`;
 		return 'Loading a position you missed…';

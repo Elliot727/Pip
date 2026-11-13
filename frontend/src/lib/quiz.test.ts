@@ -59,6 +59,9 @@ describe('quiz API', () => {
 			grade: 'error',
 			best: '8/5 6/5'
 		});
+		expect(
+			parseQuizGrade({ rank: 1, loss: 0, grade: 'top', best: '8/5 6/5', rating: 1516, ratingChange: 16 })
+		).toMatchObject({ rating: 1516, ratingChange: 16 });
 		expect(() => parseQuizGrade({ rank: 0, loss: 0, grade: 'top', best: '' })).toThrow(/grade/);
 	});
 

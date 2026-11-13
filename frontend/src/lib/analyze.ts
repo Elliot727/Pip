@@ -19,7 +19,16 @@ export type AnalysisView = {
 	candidates: RankedCandidate[];
 	bestIndex: number;
 	playedIndex?: number;
+	rating?: number;
+	ratingChange?: number;
 };
+
+/** Plain text for a graded answer. Empty when this response did not rate it. */
+export function quizRatingText(rating?: number, change?: number): string {
+	if (typeof rating !== 'number' || typeof change !== 'number') return '';
+	const sign = change >= 0 ? '+' : '';
+	return ` · rating ${rating.toFixed(1)} (${sign}${change.toFixed(1)})`;
+}
 
 type RawCandidate = Omit<RankedCandidate, 'plays'> & { plays: Play[] | null };
 
@@ -48,15 +57,17 @@ export function diceFromXgid(xgid: string): [number, number] | null {
 export function analyzePayload(
 	xgid: string,
 	dice: [number, number],
-	played: Play[] | null | undefined
-): { xgid: string; dice: [number, number]; played?: { plays: Play[] } } {
-	const body: { xgid: string; dice: [number, number]; played?: { plays: Play[] } } = {
+	played: Play[] | null | undefined,
+	ranked = false
+): { xgid: string; dice: [number, number]; played?: { plays: Play[] }; ranked?: boolean } {
+	const body: { xgid: string; dice: [number, number]; played?: { plays: Play[] }; ranked?: boolean } = {
 		xgid: xgid.trim(),
 		dice: [dice[0], dice[1]]
 	};
 	if (played && played.length > 0) {
 		body.played = { plays: played.map((p) => ({ from: p.from, to: p.to })) };
 	}
+	if (ranked) body.ranked = true;
 	return body;
 }
 
@@ -77,11 +88,15 @@ export function normalizeAnalysis(result: {
 	candidates: RawCandidate[] | null;
 	bestIndex: number;
 	playedIndex?: number;
+	rating?: number;
+	ratingChange?: number;
 }): AnalysisView {
 	return {
 		equityType: result.equityType,
 		bestIndex: result.bestIndex,
 		playedIndex: result.playedIndex,
+		rating: result.rating,
+		ratingChange: result.ratingChange,
 		candidates: (result.candidates ?? []).map((c) => ({ ...c, plays: c.plays ?? [] }))
 	};
 }

@@ -34,6 +34,7 @@
 		normalizeAnalysis,
 		normalizeLegalMoves,
 		playedPlays,
+		quizRatingText,
 		type AnalysisView
 	} from '$lib/analyze';
 	import {
@@ -910,7 +911,7 @@
 		const send = playedPlays(isTurnComplete(analyzeMoves, played));
 		analyzeBusy = true;
 		try {
-			const result = normalizeAnalysis(await rankPosition(analyzePayload(raw, dice, send)));
+			const result = normalizeAnalysis(await rankPosition(analyzePayload(raw, dice, send, true)));
 			analyzeResult = result;
 			analyzeChosen = result.candidates.length ? Math.max(0, result.bestIndex) : 0;
 			if (analyzeBase) analyzeBoard = cloneBoard(analyzeBase);
@@ -1065,7 +1066,7 @@
 			if (analyzeResult && analyzeResult.candidates.length === 0) return 'No legal move';
 			if (analyzeResult && analyzePlayedRank != null) {
 				const played = analyzeResult.candidates[analyzePlayedRank];
-				return `Your move ranked ${analyzePlayedRank + 1} · ${played.notation} · ${gradeWord(moveGrade(played.loss))} · loss ${played.loss.toFixed(3)}`;
+				return `Your move ranked ${analyzePlayedRank + 1} · ${played.notation} · ${gradeWord(moveGrade(played.loss))} · loss ${played.loss.toFixed(3)}${quizRatingText(analyzeResult.rating, analyzeResult.ratingChange)}`;
 			}
 			if (analyzeResult && analyzeResult.candidates.length) {
 				return `${analyzeResult.candidates.length} moves · top ${analyzeResult.candidates[0].notation}`;

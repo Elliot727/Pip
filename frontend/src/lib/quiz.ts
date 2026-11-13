@@ -16,6 +16,8 @@ export type QuizGrade = {
 	loss: number;
 	grade: string;
 	best: string;
+	rating?: number;
+	ratingChange?: number;
 };
 
 export type QuizNextResult = { kind: 'position'; position: QuizPosition } | { kind: 'empty' };
@@ -65,7 +67,12 @@ export function parseQuizGrade(body: unknown): QuizGrade {
 	}
 	if (typeof rec.grade !== 'string' || !rec.grade) throw new Error('invalid quiz grade');
 	if (typeof rec.best !== 'string') throw new Error('invalid quiz grade');
-	return { rank: rec.rank, loss: rec.loss, grade: rec.grade, best: rec.best };
+	const grade: QuizGrade = { rank: rec.rank, loss: rec.loss, grade: rec.grade, best: rec.best };
+	if (typeof rec.rating === 'number' && Number.isFinite(rec.rating)) grade.rating = rec.rating;
+	if (typeof rec.ratingChange === 'number' && Number.isFinite(rec.ratingChange)) {
+		grade.ratingChange = rec.ratingChange;
+	}
+	return grade;
 }
 
 /** Same rating the drill stores. Rank 1 is the best play; anything else uses ratingFromLoss. */

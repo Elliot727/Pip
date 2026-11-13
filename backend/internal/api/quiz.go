@@ -62,9 +62,9 @@ func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	played := ranked.Candidates[*ranked.PlayedIndex]
-	next, change, err := s.applyQuizRating(board, played.Notation, played.Loss, ranked.equityGap)
+	next, change, err := s.gradeQuiz(board, played.Notation, played.Loss, ranked.equityGap, ranked.choices)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, quizStatus(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, quizAnswerResponse{
