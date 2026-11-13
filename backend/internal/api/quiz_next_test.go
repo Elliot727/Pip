@@ -17,6 +17,14 @@ func TestQuizNext(t *testing.T) {
 		t.Fatalf("opening legal moves %d, want more than one", n)
 	}
 	openingXGID := bg.EncodeXGID(&opening)
+	openingPos := &quizNextResponse{XGID: openingXGID, Dice: [2]int{3, 1}}
+
+	botBoard, botEvents := quizBotPosition(t)
+	botPos := &quizNextResponse{XGID: bg.EncodeXGID(&botBoard), Dice: [2]int{int(botBoard.Dice[0]), int(botBoard.Dice[1])}}
+	seedBot := func(t *testing.T, database *db.DB) {
+		t.Helper()
+		insertQuizLog(t, database, "bot", botEvents)
+	}
 
 	cases := []struct {
 		name    string
@@ -27,11 +35,70 @@ func TestQuizNext(t *testing.T) {
 		want    *quizNextResponse
 	}{
 		{
-			name:   "returns a blunder position",
+			name:   "mine returns a blunder position",
 			path:   "/api/v1/quiz/next?source=mine",
 			seed:   seedQuizBlunder,
 			status: http.StatusOK,
-			want:   &quizNextResponse{XGID: openingXGID, Dice: [2]int{3, 1}},
+			want:   openingPos,
+		},
+		{
+			name:   "bot returns a bot decision",
+			path:   "/api/v1/quiz/next?source=bot",
+			seed:   seedBot,
+			status: http.StatusOK,
+			want:   botPos,
+		},
+		{
+			name:   "mixed returns the human position",
+			path:   "/api/v1/quiz/next?source=mixed",
+			seed:   seedQuizBlunder,
+			status: http.StatusOK,
+			want:   openingPos,
+		},
+		{
+			name:   "mixed returns the bot position",
+			path:   "/api/v1/quiz/next?source=mixed",
+			seed:   seedBot,
+			status: http.StatusOK,
+			want:   botPos,
+		},
+		{
+			name:   "mine ignores a bot decision",
+			path:   "/api/v1/quiz/next?source=mine",
+			seed:   seedBot,
+			status: http.StatusNoContent,
+		},
+		{
+			name:   "bot ignores a human decision",
+			path:   "/api/v1/quiz/next?source=bot",
+			seed:   seedQuizBlunder,
+			status: http.StatusNoContent,
+		},
+		{
+			name:   "tag keeps the matching position",
+			path:   "/api/v1/quiz/next?source=mine&tag=MAKE%20A%20POINT",
+			seed:   seedQuizTagged,
+			status: http.StatusOK,
+			want:   openingPos,
+		},
+		{
+			name:   "tag match is case insensitive",
+			path:   "/api/v1/quiz/next?source=mixed&tag=make%20a%20point",
+			seed:   seedQuizTagged,
+			status: http.StatusOK,
+			want:   openingPos,
+		},
+		{
+			name:   "tag miss",
+			path:   "/api/v1/quiz/next?source=mine&tag=SPLIT",
+			seed:   seedQuizTagged,
+			status: http.StatusNoContent,
+		},
+		{
+			name:   "tag does not cross sources",
+			path:   "/api/v1/quiz/next?source=bot&tag=MAKE%20A%20POINT",
+			seed:   seedQuizTagged,
+			status: http.StatusNoContent,
 		},
 		{
 			name:   "skips single-legal-play positions",
@@ -51,6 +118,11 @@ func TestQuizNext(t *testing.T) {
 			status: http.StatusNoContent,
 		},
 		{
+			name:   "empty bot history",
+			path:   "/api/v1/quiz/next?source=bot",
+			status: http.StatusNoContent,
+		},
+		{
 			name:    "missing source",
 			path:    "/api/v1/quiz/next",
 			status:  http.StatusBadRequest,
@@ -58,9 +130,9 @@ func TestQuizNext(t *testing.T) {
 		},
 		{
 			name:    "unknown source",
-			path:    "/api/v1/quiz/next?source=bot",
+			path:    "/api/v1/quiz/next?source=nope",
 			status:  http.StatusBadRequest,
-			wantErr: "want mine",
+			wantErr: "want mine, bot, or mixed",
 		},
 	}
 
@@ -89,6 +161,13 @@ func TestQuizNext(t *testing.T) {
 				}
 				return
 			}
+			var raw map[string]json.RawMessage
+			if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+				t.Fatalf("body %s: %v", rec.Body.Bytes(), err)
+			}
+			if len(raw) != 2 || raw["xgid"] == nil || raw["dice"] == nil {
+				t.Fatalf("response %s, want only xgid and dice", rec.Body.Bytes())
+			}
 			var got quizNextResponse
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatalf("body %s: %v", rec.Body.Bytes(), err)
@@ -100,11 +179,146 @@ func TestQuizNext(t *testing.T) {
 	}
 }
 
+func TestMoveTags(t *testing.T) {
+	board := func(points map[int]int8, turn bg.Color) bg.Board {
+		var b bg.Board
+		for p, n := range points {
+			b.Points[p] = n
+		}
+		b.Turn = turn
+		return b
+	}
+	cases := []struct {
+		name  string
+		board bg.Board
+		plays []bg.Play
+		dice  [2]int
+		want  string
+	}{
+		{
+			name:  "hit",
+			board: board(map[int]int8{8: 1, 5: -1}, bg.White),
+			plays: []bg.Play{{From: 8, To: 5}},
+			dice:  [2]int{3, 1},
+			want:  "HIT",
+		},
+		{
+			name:  "make a point",
+			board: board(map[int]int8{8: 1, 6: 1, 1: -1}, bg.White),
+			plays: []bg.Play{{From: 8, To: 6}},
+			dice:  [2]int{2, 1},
+			want:  "MAKE A POINT",
+		},
+		{
+			name: "enter from bar",
+			board: func() bg.Board {
+				b := board(nil, bg.White)
+				b.BarWhite = 1
+				return b
+			}(),
+			plays: []bg.Play{{From: 0, To: 20}},
+			dice:  [2]int{5, 2},
+			want:  "ENTER FROM BAR",
+		},
+		{
+			name: "bear off",
+			board: func() bg.Board {
+				b := board(map[int]int8{4: 1, 1: -2}, bg.White)
+				b.OffWhite = 14
+				return b
+			}(),
+			plays: []bg.Play{{From: 4, To: 0}},
+			dice:  [2]int{4, 2},
+			want:  "BEAR OFF",
+		},
+		{
+			name:  "black hit",
+			board: board(map[int]int8{8: -1, 13: 1}, bg.Black),
+			plays: []bg.Play{{From: 8, To: 13}},
+			dice:  [2]int{5, 2},
+			want:  "HIT",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := moveTags(tc.board, tc.dice, tc.plays)
+			for _, tag := range got {
+				if tag == tc.want {
+					return
+				}
+			}
+			t.Fatalf("tags %v, want %s", got, tc.want)
+		})
+	}
+}
+
 func quizOpeningBoard() bg.Board {
 	b := bg.NewStartingBoard()
 	b.Turn = bg.White
 	b.SetDice(3, 1)
 	return b
+}
+
+// quizBotPosition is Black's first decision after White's opening 3-1.
+// White's play is not a decision, so source=mine does not serve this game.
+func quizBotPosition(t *testing.T) (bg.Board, []gamelog.Event) {
+	t.Helper()
+	opening := quizOpeningBoard()
+	white := []bg.Play{{From: 8, To: 5}, {From: 6, To: 5}}
+	next, err := positionAfterPlays(opening, white)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bg.Board
+	var black []bg.Play
+	for d1 := int8(1); d1 <= 6 && black == nil; d1++ {
+		for d2 := int8(1); d2 <= 6; d2++ {
+			try := next
+			try.Turn = bg.Black
+			try.SetDice(d1, d2)
+			moves := try.LegalMoves()
+			if len(moves) > 1 && len(moves[0].Plays) > 0 {
+				found = try
+				black = moves[0].Plays
+				break
+			}
+		}
+	}
+	if black == nil {
+		t.Fatal("no black choice after the opening 3-1")
+	}
+	logged := make([]gamelog.Play, len(black))
+	for i, p := range black {
+		logged[i] = gamelog.Play{From: uint8(p.From), To: uint8(p.To)}
+	}
+	events := []gamelog.Event{
+		{Kind: gamelog.KindTurn, Side: gamelog.SideWhite, D1: 3, D2: 1, Plays: []gamelog.Play{{From: 8, To: 5}, {From: 6, To: 5}}},
+		{Kind: gamelog.KindTurn, Side: gamelog.SideBlack, D1: uint8(found.Dice[0]), D2: uint8(found.Dice[1]), Decision: true, LossMilli: 80, Plays: logged},
+	}
+	return found, events
+}
+
+// seedQuizTagged plays a split. The stored best play makes the 5-point, so
+// the tag filter follows that play and not the move that was logged.
+func seedQuizTagged(t *testing.T, database *db.DB) {
+	t.Helper()
+	opening := quizOpeningBoard()
+	played := []bg.Play{{From: 24, To: 21}, {From: 24, To: 23}}
+	if _, err := positionAfterPlays(opening, played); err != nil {
+		t.Fatal(err)
+	}
+	insertQuizLog(t, database, "tagged", []gamelog.Event{{
+		Kind:      gamelog.KindTurn,
+		Side:      gamelog.SideWhite,
+		D1:        3,
+		D2:        1,
+		Decision:  true,
+		LossMilli: 40,
+		Plays:     []gamelog.Play{{From: 24, To: 21}, {From: 24, To: 23}},
+		Candidates: []gamelog.Candidate{{
+			Plays: []gamelog.Play{{From: 8, To: 5}, {From: 6, To: 5}},
+		}},
+	}})
 }
 
 // seedQuizBlunder is the opening 3-1, a choice, stored at the blunder-bank cutoff.
