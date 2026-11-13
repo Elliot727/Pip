@@ -88,36 +88,45 @@ type quizNextResponse struct {
 	Dice [2]int `json:"dice"`
 }
 
-// quizNext returns a random past position from the caller's history.
-// Only source=mine is accepted. The position is a human decision whose stored
-// loss is at or above the blunder-bank cutoff (doubtful or worse).
-// A position with one legal play is never served. No eligible position is 204.
+// quizNext returns a random saved decision.
+// source=mine is a human decision, source=bot is a bot decision, and
+// source=mixed draws from both. An optional tag keeps decisions whose coach
+// tag matches. The body is {xgid, dice} and never includes the answer.
+// No matching position is 404. Any other source is 400.
 func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 	source := strings.TrimSpace(r.URL.Query().Get("source"))
-	if source != "mine" {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid source %q: want mine", source))
+	switch source {
+	case "mine", "bot", "mixed":
+	default:
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid source %q: want mine, bot, or mixed", source))
 		return
 	}
-	cands, err := s.mineQuizPositions()
+	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
+	cands, err := s.quizCandidates(source, tag)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if len(cands) == 0 {
-		w.WriteHeader(http.StatusNoContent)
+		writeErr(w, http.StatusNotFound, "no matching quiz position")
 		return
 	}
 	writeJSON(w, http.StatusOK, cands[rand.IntN(len(cands))])
 }
 
-func (s *Server) mineQuizPositions() ([]quizNextResponse, error) {
+func (s *Server) quizCandidates(source, tag string) ([]quizNextResponse, error) {
 	if s.Store == nil {
 		return nil, nil
 	}
 	var out []quizNextResponse
 	var cursor string
 	for {
-		q := db.HistoryQuery{MinGrade: "doubtful", Limit: db.HistoryMaxLimit}
+		// History's minimum grade counts human decisions only. Bot and mixed
+		// read every saved game so a bot decision is not dropped.
+		q := db.HistoryQuery{Limit: db.HistoryMaxLimit}
+		if source == "mine" {
+			q.MinGrade = "doubtful"
+		}
 		if cursor != "" {
 			created, id, err := db.ParseHistoryCursor(cursor)
 			if err != nil {
@@ -139,7 +148,7 @@ func (s *Server) mineQuizPositions() ([]quizNextResponse, error) {
 			if detail == nil || detail.Log == nil {
 				continue
 			}
-			out = append(out, quizPositions(detail.Log)...)
+			out = append(out, quizPositions(detail.Log, source, tag)...)
 		}
 		if next == "" || next == cursor {
 			break
@@ -159,13 +168,15 @@ func atBlunderBank(m uint16) bool {
 	}
 }
 
-// quizPositions replays a gamelog from the opening and keeps human decisions
-// at or above the blunder-bank cutoff when the side to move has more than one
-// legal play. Each logged turn must match a legal result from the replayed
-// board, the same way /apply matches. The first mismatch drops the whole game:
-// an XGID load is saved without its starting position, and forced plays from
-// the opening would otherwise invent a position the player never saw.
-func quizPositions(log *gamelog.Log) []quizNextResponse {
+// quizPositions replays a gamelog from the opening and keeps decisions for
+// source at or above the blunder-bank cutoff when the side to move has more
+// than one legal play. mine is White, bot is Black, mixed is both. tag, when
+// set, keeps a decision whose coach tag matches. Each logged turn must match
+// a legal result from the replayed board, the same way /apply matches. The
+// first mismatch drops the whole game: an XGID load is saved without its
+// starting position, and forced plays from the opening would otherwise invent
+// a position the player never saw.
+func quizPositions(log *gamelog.Log, source, tag string) []quizNextResponse {
 	if log == nil {
 		return nil
 	}
@@ -183,7 +194,7 @@ func quizPositions(log *gamelog.Log) []quizNextResponse {
 		if err != nil {
 			return nil
 		}
-		if e.Kind == gamelog.KindTurn && e.Side == gamelog.SideWhite && e.Decision && atBlunderBank(e.LossMilli) && len(b.LegalMoves()) > 1 {
+		if e.Kind == gamelog.KindTurn && quizSide(source, e.Side) && e.Decision && atBlunderBank(e.LossMilli) && len(b.LegalMoves()) > 1 && quizTagOK(b, e, tag) {
 			snap := b.Clone()
 			out = append(out, quizNextResponse{
 				XGID: bg.EncodeXGID(&snap),
@@ -193,6 +204,227 @@ func quizPositions(log *gamelog.Log) []quizNextResponse {
 		b = next
 	}
 	return out
+}
+
+func quizSide(source string, side uint8) bool {
+	switch source {
+	case "bot":
+		return side == gamelog.SideBlack
+	case "mixed":
+		return side == gamelog.SideWhite || side == gamelog.SideBlack
+	default:
+		return side == gamelog.SideWhite
+	}
+}
+
+// quizTagOK reports whether tag matches this decision. An empty tag matches.
+// The tag is taken from the best play when the log stored candidates, and
+// from the played move otherwise. It is not part of the response.
+func quizTagOK(b bg.Board, e gamelog.Event, tag string) bool {
+	if tag == "" {
+		return true
+	}
+	plays := playsFromLog(e)
+	if len(e.Candidates) > 0 && len(e.Candidates[0].Plays) > 0 {
+		plays = make([]bg.Play, len(e.Candidates[0].Plays))
+		for i, p := range e.Candidates[0].Plays {
+			plays[i] = bg.Play{From: int8(p.From), To: int8(p.To)}
+		}
+	}
+	for _, got := range moveTags(b, [2]int{int(e.D1), int(e.D2)}, plays) {
+		if strings.EqualFold(got, tag) {
+			return true
+		}
+	}
+	return false
+}
+
+// moveTags are the coach labels for this play: hit, prime, race, bear off,
+// anchor, and the rest. They match the labels the history coach uses.
+func moveTags(before bg.Board, dice [2]int, plays []bg.Play) []string {
+	side := before.Turn
+	opp := side.Opp()
+	tags := map[string]struct{}{}
+	add := func(tag string) { tags[tag] = struct{}{} }
+	if dice[0] == dice[1] {
+		add("DOUBLES")
+	}
+	if racePosition(before) {
+		add("RACE")
+	}
+	if readyToBear(before, side) {
+		add("BEAR OFF")
+	}
+	primeBefore := longestPrime(before, side)
+	deep := deepestPoint(before, side)
+	after := before.Clone()
+	for _, p := range plays {
+		if p.From == 0 {
+			add("ENTER FROM BAR")
+		}
+		if p.To == 0 {
+			add("BEAR OFF")
+		}
+		if p.To != 0 && after.CheckersOn(int(p.To), opp) == 1 {
+			add("HIT")
+		}
+		if int(p.From) == deep && before.CheckersOn(deep, side) >= 2 && p.To != 0 {
+			add("SPLIT")
+		}
+		if (side == bg.White && p.From >= 19 && p.To <= 18) || (side == bg.Black && p.From <= 6 && p.To >= 7) {
+			add("ESCAPE")
+		}
+		after.ApplyMoveForced(bg.Move{Plays: []bg.Play{p}})
+	}
+	for p := 1; p <= 24; p++ {
+		madeBefore := before.CheckersOn(p, side) >= 2
+		madeAfter := after.CheckersOn(p, side) >= 2
+		if !madeBefore && madeAfter {
+			add("MAKE A POINT")
+			if oppHome(p, side) {
+				add("ANCHOR")
+			}
+		}
+		if madeBefore && !madeAfter {
+			add("BREAK A POINT")
+		}
+	}
+	beforeBlots := blotCount(before, side)
+	afterBlots := blotCount(after, side)
+	if _, hit := tags["HIT"]; afterBlots < beforeBlots && !hit {
+		add("SAFETY")
+	}
+	for _, p := range plays {
+		if p.To != 0 && after.CheckersOn(int(p.To), side) == 1 && !homePoint(int(p.To), side) {
+			add("BUILD")
+			break
+		}
+	}
+	if primeAfter := longestPrime(after, side); primeAfter >= 3 && primeAfter > primeBefore {
+		add("PRIME")
+	}
+	if leavesShot(after, side) && (!leavesShot(before, side) || afterBlots > beforeBlots) {
+		add("LEAVE A SHOT")
+	}
+	out := make([]string, 0, len(tags))
+	for tag := range tags {
+		out = append(out, tag)
+	}
+	return out
+}
+
+func homePoint(p int, side bg.Color) bool {
+	if side == bg.White {
+		return p >= 1 && p <= 6
+	}
+	return p >= 19 && p <= 24
+}
+
+func oppHome(p int, side bg.Color) bool {
+	return homePoint(p, side.Opp())
+}
+
+func blotCount(b bg.Board, side bg.Color) int {
+	n := 0
+	for p := 1; p <= 24; p++ {
+		if b.CheckersOn(p, side) == 1 {
+			n++
+		}
+	}
+	return n
+}
+
+func longestPrime(b bg.Board, side bg.Color) int {
+	best, run := 0, 0
+	for p := 1; p <= 24; p++ {
+		if b.CheckersOn(p, side) >= 2 {
+			run++
+			if run > best {
+				best = run
+			}
+			continue
+		}
+		run = 0
+	}
+	return best
+}
+
+func deepestPoint(b bg.Board, side bg.Color) int {
+	if side == bg.White {
+		best := 0
+		for p := 1; p <= 24; p++ {
+			if b.CheckersOn(p, side) > 0 && p > best {
+				best = p
+			}
+		}
+		return best
+	}
+	best := 25
+	for p := 1; p <= 24; p++ {
+		if b.CheckersOn(p, side) > 0 && p < best {
+			best = p
+		}
+	}
+	return best
+}
+
+func racePosition(b bg.Board) bool {
+	if b.BarWhite != 0 || b.BarBlack != 0 {
+		return false
+	}
+	highestWhite, lowestBlack := 0, 25
+	for p := 1; p <= 24; p++ {
+		if b.Points[p] > 0 && p > highestWhite {
+			highestWhite = p
+		}
+		if b.Points[p] < 0 && p < lowestBlack {
+			lowestBlack = p
+		}
+	}
+	return highestWhite < lowestBlack
+}
+
+func readyToBear(b bg.Board, side bg.Color) bool {
+	if b.Bar(side) > 0 || b.Off(side) >= 15 {
+		return false
+	}
+	for p := 1; p <= 24; p++ {
+		if b.CheckersOn(p, side) > 0 && !homePoint(p, side) {
+			return false
+		}
+	}
+	return true
+}
+
+func leavesShot(b bg.Board, side bg.Color) bool {
+	opp := side.Opp()
+	for blot := 1; blot <= 24; blot++ {
+		if b.CheckersOn(blot, side) != 1 {
+			continue
+		}
+		if b.Bar(opp) > 0 {
+			entry := blot
+			if opp == bg.White {
+				entry = 25 - blot
+			}
+			if entry >= 1 && entry <= 6 {
+				return true
+			}
+		}
+		for from := 1; from <= 24; from++ {
+			if b.CheckersOn(from, opp) == 0 {
+				continue
+			}
+			distance := blot - from
+			if opp == bg.White {
+				distance = from - blot
+			}
+			if distance >= 1 && distance <= 6 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func playsFromLog(e gamelog.Event) []bg.Play {

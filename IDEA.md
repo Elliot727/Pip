@@ -49,7 +49,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 - **Position analysis** — ranked checker plays with cubeless money equity, loss vs best, and win/gammon/backgammon probs. Live games and `POST /api/v1/analyze` both use this static cubeless ranking (`RankedStaticMoves`), not the ply search. A `depth` on `/analyze` must be empty or a real ladder id; every accepted id returns that same ranking
 - **Live move grade** — after a human checker decision with a real choice, the session carries a grade (`lastGrade`)
-- **Quiz** — `POST /api/v1/quiz/answer` grades one full turn (rank, loss, grade, best notation) and does not write history. `GET /api/v1/quiz/next?source=mine` returns a random past human decision at the blunder-bank cutoff (doubtful or worse, and more than one legal play). Any other `source` is rejected. No eligible position returns 204. The on-board drill uses the local blunder bank, not these two routes
+- **Quiz** — `POST /api/v1/quiz/answer` grades one full turn (rank, loss, grade, best notation) and does not write history. `GET /api/v1/quiz/next` returns `{xgid, dice}` for a random saved decision at the blunder-bank cutoff (doubtful or worse, and more than one legal play). `source=mine` is a human decision, `source=bot` is a bot decision, and `source=mixed` draws from both. An optional `tag` keeps decisions whose best-play coach tag matches (hit, prime, race, bear off, anchor, and the rest); the played move is used when the log has no candidates. The response never includes the answer. Any other `source` is 400. No match is 404. The on-board drill uses the local blunder bank, not these two routes
 - **Blunder classification** — top / good / doubtful / error / blunder (thresholds in §5, served by `GET /api/v1/config/grades`)
 - **Cube decision trainer** — double / take / drop / beaver (planned)
 
@@ -130,7 +130,7 @@ Elliot’s call for a later session. Not in the code yet. Until then, play and a
 
 ### B. Quiz mode
 
-1. Load a position you missed (blunder bank, or `GET /api/v1/quiz/next?source=mine`)  
+1. Load a position you missed (blunder bank, or `GET /api/v1/quiz/next` with `source=mine`, `bot`, or `mixed`)  
 2. Hide rankings  
 3. User plays a full legal move  
 4. Reveal rank of their move, equity loss, and top alternatives  
@@ -230,7 +230,7 @@ Routes as registered in `backend/internal/api/server.go`.
 | POST   | `/api/v1/moves` | Legal moves for a position |
 | POST   | `/api/v1/analyze` | Ranked cubeless-money moves, losses, and grades |
 | POST   | `/api/v1/quiz/answer` | Grade one played turn |
-| GET    | `/api/v1/quiz/next` | A past mistake (`source=mine` only) |
+| GET    | `/api/v1/quiz/next` | A past mistake (`source=mine`, `bot`, or `mixed`; optional `tag`) |
 | POST   | `/api/v1/spectate` | Bot-vs-bot game, as playback frames |
 
 ### Tech notes
