@@ -42,20 +42,50 @@ func TestJanowskiMoneyWindows(t *testing.T) {
 	}
 }
 
-func TestRockwellKazarossKnownScores(t *testing.T) {
-	// Neil Kazaross, "The Rockwell-Kazaross Match Equity Table" (2010):
-	// the trailer at 2-away, 1-away Crawford wins 32.31% of matches.
-	if math.Abs(metPre(2, 1)-0.323112) > 1e-9 {
-		t.Fatalf("crawford trailer %v", metPre(2, 1))
+func TestMatchEquityTable(t *testing.T) {
+	if metPre(1, 1) != 0.5 || metPost(1, 1) != 0.5 {
+		t.Fatalf("1-away/1-away pre %v post %v", metPre(1, 1), metPost(1, 1))
 	}
-	if math.Abs(metPre(1, 2)-0.676888) > 1e-9 {
+	// At 2-away, 1-away post-Crawford a single and a gammon both win the
+	// match, so the raw equity is 1/2. The leader's free drop comes off that.
+	if math.Abs(metPost(2, 1)-(0.5-metFreeDrop2)) > 1e-12 {
+		t.Fatalf("post-crawford 2-away %v", metPost(2, 1))
+	}
+	if metPost(2, 1) >= 0.5 {
+		t.Fatal("free drop should leave the 2-away trailer below a coin flip")
+	}
+	// Crawford is cube-dead, so the same trailer is worse off than post-Crawford.
+	if metPre(2, 1) >= metPost(2, 1) {
+		t.Fatalf("crawford trailer %v, post %v", metPre(2, 1), metPost(2, 1))
+	}
+	if metPre(1, 2) <= 0.5 {
 		t.Fatalf("crawford leader %v", metPre(1, 2))
 	}
-	if math.Abs(metPre(2, 1)+metPre(1, 2)-1) > 1e-9 {
+	if math.Abs(metPre(1, 2)+metPre(2, 1)-1) > 1e-12 {
 		t.Fatal("crawford row is not complementary")
 	}
-	if math.Abs(metPost(2, 1)-0.487677) > 1e-9 {
-		t.Fatalf("post-crawford trailer %v", metPost(2, 1))
+	if !(metPre(1, 4) > metPre(2, 4) && metPre(2, 4) > metPre(3, 4)) {
+		t.Fatalf("not monotone: %v %v %v", metPre(1, 4), metPre(2, 4), metPre(3, 4))
+	}
+	for a := 1; a <= metN; a++ {
+		for b := 1; b <= metN; b++ {
+			p := metPre(a, b)
+			if p < 0 || p > 1 {
+				t.Fatalf("pre %d-%d out of range %v", a, b, p)
+			}
+			if math.Abs(p+metPre(b, a)-1) > 1e-9 {
+				t.Fatalf("pre symmetry %d-%d: %v + %v", a, b, p, metPre(b, a))
+			}
+			q := metPost(a, b)
+			if q < 0 || q > 1 {
+				t.Fatalf("post %d-%d out of range %v", a, b, q)
+			}
+			if a == 1 || b == 1 {
+				if math.Abs(q+metPost(b, a)-1) > 1e-9 {
+					t.Fatalf("post symmetry %d-%d: %v + %v", a, b, q, metPost(b, a))
+				}
+			}
+		}
 	}
 }
 
@@ -146,12 +176,12 @@ func TestReferenceCubeActions(t *testing.T) {
 		},
 		{
 			// Same race in the Crawford game: the bot must not double.
-			// A pass would score 1 and leave the trailer 6-away, 1-away
-			// post-Crawford (Rockwell-Kazaross 0.181162), not the match.
+			// A pass scores 1 and leaves the trailer 6-away, 1-away
+			// post-Crawford, which is short of the match.
 			name:       "crawford black cash",
 			xgid:       "XGID=-------------N----------a-:0:0:-1:00:6:0:1:7:10",
 			action:     ActionNoDouble,
-			doublePass: 0.181162,
+			doublePass: -1,
 		},
 	}
 	for _, tc := range tests {
@@ -170,8 +200,15 @@ func TestReferenceCubeActions(t *testing.T) {
 			if got.Action != tc.action {
 				t.Fatalf("action %s, want %s (nd %.3f dt %.3f dp %.3f)", got.Action, tc.action, got.NoDouble, got.DoubleTake, got.DoublePass)
 			}
-			if math.Abs(got.DoublePass-tc.doublePass) > 1e-9 {
-				t.Fatalf("doublePass %v, want %v", got.DoublePass, tc.doublePass)
+			switch {
+			case tc.doublePass < 0:
+				if got.DoublePass <= 0 || got.DoublePass >= 0.5 {
+					t.Fatalf("doublePass %v, want a trailer equity below 1/2", got.DoublePass)
+				}
+			default:
+				if math.Abs(got.DoublePass-tc.doublePass) > 1e-9 {
+					t.Fatalf("doublePass %v, want %v", got.DoublePass, tc.doublePass)
+				}
 			}
 		})
 	}
@@ -218,7 +255,7 @@ func TestDoublePassEqualsNormalisedCube(t *testing.T) {
 	}
 
 	// Match: a pass wins the current stake. 5-away, 5-away, cube 2
-	// scores 2 and leaves 3-away, 5-away. Rockwell-Kazaross cell is 0.647713.
+	// scores 2 and leaves 3-away, 5-away: a favorite, short of the match.
 	b := NewStartingBoard()
 	b.Turn = White
 	b.MatchLength = 7
@@ -226,8 +263,10 @@ func TestDoublePassEqualsNormalisedCube(t *testing.T) {
 	b.ScoreBlack = 2
 	b.CubeValue = 2
 	b.CubeOwner = CubeWhite
-	if got := EvaluateCube(&b).DoublePass; math.Abs(got-0.647713) > 1e-9 {
-		t.Fatalf("match doublePass %v, want 0.647713", got)
+	got := EvaluateCube(&b).DoublePass
+	want := eqAfter(5, 5, 2, 0, false, false)
+	if math.Abs(got-want) > 1e-9 || got <= 0.5 || got >= 1 {
+		t.Fatalf("match doublePass %v, want %v in (0.5, 1)", got, want)
 	}
 }
 

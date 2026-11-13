@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 )
@@ -73,8 +74,18 @@ func (s *Store) Double(id string) (*Session, error) {
 	return sess, nil
 }
 
+// botOffersDouble is off unless PIP_BOT_OFFERS_DOUBLE=1, same style as
+// PIP_LONG_TESTS. The client cannot take or drop yet, so an offer would
+// leave the game waiting on pendingDouble.
+func botOffersDouble() bool {
+	return os.Getenv("PIP_BOT_OFFERS_DOUBLE") == "1"
+}
+
 // botDoubles reports whether Black, on roll with no dice, should offer.
 func (s *Store) botDoubles(sess *Session) bool {
+	if !botOffersDouble() {
+		return false
+	}
 	b := sess.cubeView()
 	if err := b.OfferDouble(bg.Black, sess.PendingDouble); err != nil {
 		return false

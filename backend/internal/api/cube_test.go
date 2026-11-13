@@ -277,6 +277,7 @@ func TestBotLeavesAClearNoDouble(t *testing.T) {
 }
 
 func TestBotDoublesAndDropsFromTheMarket(t *testing.T) {
+	t.Setenv("PIP_BOT_OFFERS_DOUBLE", "1")
 	_, h := newHandler(t)
 	offered := loadCube(t, h, "XGID=-------------N----------a-:0:0:-1:00:0:0:0:0:10")
 	if offered.PendingDouble != "black" || offered.CubeValue != 1 || offered.GameOver {
@@ -303,6 +304,81 @@ func TestBotDoublesAndDropsFromTheMarket(t *testing.T) {
 	if !st.GameOver || st.Winner != "white" || st.Result == nil || st.Result.Points != 1 || st.Result.Winner != "white" {
 		t.Fatalf("bot should drop the cash: %+v", st)
 	}
+}
+
+func TestBotOfferFlagOffNeverSticks(t *testing.T) {
+	t.Setenv("PIP_BOT_OFFERS_DOUBLE", "")
+	_, h := newHandler(t)
+
+	// This race is a double. With the flag off the bot rolls instead of
+	// leaving pendingDouble set, which is what used to block /roll.
+	st := loadCube(t, h, "XGID=-------------N----------a-:0:0:-1:00:0:0:0:0:10")
+	if st.PendingDouble != "" {
+		t.Fatalf("pending double with the flag off: %+v", st)
+	}
+	if !st.GameOver && st.Turn == "black" && st.Dice == [2]int8{} {
+		t.Fatalf("stuck before the bot rolled: %+v", st)
+	}
+
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/start", map[string]any{"difficulty": "random"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("start %d %s", rec.Code, rec.Body.String())
+	}
+	started := decodeState(t, rec)
+	for step := 0; step < 4; step++ {
+		cur := getCube(t, h, started.ID)
+		if cur.PendingDouble != "" {
+			t.Fatalf("step %d pending %q", step, cur.PendingDouble)
+		}
+		if cur.GameOver {
+			return
+		}
+		if cur.Turn != "white" {
+			t.Fatalf("step %d turn %s, want white", step, cur.Turn)
+		}
+		acted := rec
+		if cur.Dice[0] < 1 || cur.Dice[1] < 1 {
+			acted = doJSON(t, h, http.MethodPost, "/api/v1/game/"+started.ID+"/roll", nil)
+			if acted.Code != http.StatusOK {
+				t.Fatalf("roll %d %s", acted.Code, acted.Body.String())
+			}
+			cur = decodeState(t, acted)
+			if cur.PendingDouble != "" || (!cur.GameOver && (cur.Dice[0] < 1 || cur.Dice[1] < 1)) {
+				t.Fatalf("roll did not clear the cube wait: %+v", cur)
+			}
+			if cur.GameOver {
+				return
+			}
+		}
+		var ready struct {
+			LegalMoves []bg.Move `json:"legalMoves"`
+		}
+		decodeJSON(t, acted, &ready)
+		if len(ready.LegalMoves) == 0 {
+			got := getCube(t, h, started.ID)
+			if got.GameOver {
+				return
+			}
+			t.Fatalf("no move after the roll: %+v", got)
+		}
+		postPlays(t, h, started.ID, ready.LegalMoves[0].Plays)
+		after := getCube(t, h, started.ID)
+		if after.PendingDouble != "" {
+			t.Fatalf("move left a pending double: %+v", after)
+		}
+		if !after.GameOver && after.Turn == "black" && after.Dice == [2]int8{} {
+			t.Fatalf("stuck on the bot after a move: %+v", after)
+		}
+	}
+}
+
+func getCube(t *testing.T, h http.Handler, id string) cubeState {
+	t.Helper()
+	rec := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get %d %s", rec.Code, rec.Body.String())
+	}
+	return decodeState(t, rec)
 }
 
 func TestBotDoesNotDoubleInCrawford(t *testing.T) {

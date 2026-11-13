@@ -29,8 +29,8 @@ type CubeDecision struct {
 
 // EvaluateCube prices no-double, double-take, and double-pass from the
 // cubeless probs (the PIP-21 model), then Janowski. Match play swaps point
-// values for the Rockwell-Kazaross table. Crawford cannot double. Money
-// games use Jacoby: gammons count only once the cube has been turned.
+// values for our match equity table. Crawford cannot double. Money games
+// use Jacoby: gammons count only once the cube has been turned.
 func EvaluateCube(b *Board) CubeDecision {
 	p := sideProbs(b)
 	var d CubeDecision
