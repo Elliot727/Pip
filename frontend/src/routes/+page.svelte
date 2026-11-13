@@ -213,13 +213,13 @@
 			? pointsInPlays(analyzeResult.candidates[analyzeResult.playedIndex].plays)
 			: []
 	);
+	const spectatorFrame = $derived(spectator?.frames[spectatorIndex] ?? null);
 	const boardTurn = $derived(
 		spectatorOpen ? (spectatorFrame?.side ?? 'white') : analyzeOpen ? analyzeTurn : trainerOpen ? 'white' : diceOwner === 'bot' || (animating && !statusLine.startsWith('You')) ? 'black' : (game?.turn ?? 'white')
 	);
 	const boardDice = $derived(
 		spectatorOpen ? [...(spectatorFrame?.dice ?? [1, 1])] : analyzeOpen ? [analyzeD1, analyzeD2] : game || trainerOpen ? [...displayDice] : []
 	);
-	const spectatorFrame = $derived(spectator?.frames[spectatorIndex] ?? null);
 	const spectatorBoard = $derived(spectatorFrame ? { points: [...spectatorFrame.points], barWhite: spectatorFrame.barWhite, barBlack: spectatorFrame.barBlack, offWhite: spectatorFrame.offWhite, offBlack: spectatorFrame.offBlack } : null);
 	const shownBoard = $derived(
 		spectatorOpen ? spectatorBoard : analyzeOpen ? analyzeBoard : trainerOpen ? trainerBoard : local
