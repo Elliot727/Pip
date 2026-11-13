@@ -23,14 +23,16 @@ type quizAnswerRequest struct {
 
 // quizAnswerResponse is where the played turn sits in the /analyze ranking.
 type quizAnswerResponse struct {
-	Rank  int     `json:"rank"`
-	Loss  float64 `json:"loss"`
-	Grade string  `json:"grade"`
-	Best  string  `json:"best"`
+	Rank         int     `json:"rank"`
+	Loss         float64 `json:"loss"`
+	Grade        string  `json:"grade"`
+	Best         string  `json:"best"`
+	Rating       float64 `json:"rating"`
+	RatingChange float64 `json:"ratingChange"`
 }
 
 // quizAnswer grades one full turn with the cubeless static ranking.
-// It does not read or write a session.
+// It does not read or write a session. The grade updates the quiz rating.
 func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 	var req quizAnswerRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -60,11 +62,18 @@ func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	played := ranked.Candidates[*ranked.PlayedIndex]
+	next, change, err := s.applyQuizRating(board, played.Notation, played.Loss, ranked.equityGap)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, quizAnswerResponse{
-		Rank:  *ranked.PlayedIndex + 1,
-		Loss:  played.Loss,
-		Grade: played.Grade,
-		Best:  ranked.Candidates[ranked.BestIndex].Notation,
+		Rank:         *ranked.PlayedIndex + 1,
+		Loss:         played.Loss,
+		Grade:        played.Grade,
+		Best:         ranked.Candidates[ranked.BestIndex].Notation,
+		Rating:       next,
+		RatingChange: change,
 	})
 }
 

@@ -115,7 +115,10 @@ CREATE INDEX IF NOT EXISTS idx_game_created ON game(created_at DESC);
 	if err := d.ensureGameResultColumn(); err != nil {
 		return err
 	}
-	return d.migrateRatings()
+	if err := d.migrateRatings(); err != nil {
+		return err
+	}
+	return d.migrateQuiz()
 }
 
 // ensureGameResultColumn adds game.result on databases created before resign.

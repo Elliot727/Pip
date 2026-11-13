@@ -7,11 +7,15 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/game"
+	"github.com/Elliot727/pip-backend/internal/rating"
 )
 
 func TestCandidateLossesAreOrdered(t *testing.T) {
@@ -429,6 +433,93 @@ func TestAnalyzeCubeMode(t *testing.T) {
 	rec = postAnalyze(t, h, mustJSON(t, map[string]any{"xgid": opening, "mode": "rollout"}), context.Background())
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("mode status %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAnalyzeQuizRating(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := database.QuizRating(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before != rating.DefaultQuizRating {
+		t.Fatalf("new player rating %v, want %v", before, rating.DefaultQuizRating)
+	}
+	h := New(game.NewStore(database)).Handler()
+
+	plain := postAnalyze(t, h, mustJSON(t, nestedOpening()), context.Background())
+	if plain.Code != http.StatusOK {
+		t.Fatalf("status %d %s", plain.Code, plain.Body.Bytes())
+	}
+	if strings.Contains(plain.Body.String(), `"rating"`) {
+		t.Fatalf("ungraded analyze returned a rating: %s", plain.Body.String())
+	}
+
+	body := nestedOpening()
+	body["played"] = map[string]any{
+		"plays": []bg.Play{{From: 8, To: 5}, {From: 6, To: 5}},
+	}
+	rec := postAnalyze(t, h, mustJSON(t, body), context.Background())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d %s", rec.Code, rec.Body.Bytes())
+	}
+	resp := decodeAnalyze(t, rec)
+	if resp.EquityType != equityTypeCubeless || resp.BestIndex != 0 || resp.PlayedIndex == nil || *resp.PlayedIndex != 0 {
+		t.Fatalf("ranking %+v", resp)
+	}
+	played := resp.Candidates[*resp.PlayedIndex]
+	if played.Notation != "8/5 6/5" || played.Loss != 0 || played.Grade != "top" {
+		t.Fatalf("played %+v", played)
+	}
+	if resp.Rating == nil || resp.RatingChange == nil {
+		t.Fatal("missing rating or ratingChange")
+	}
+	if *resp.RatingChange < 0 || *resp.Rating < before {
+		t.Fatalf("top move lowered rating to %v (%v)", *resp.Rating, *resp.RatingChange)
+	}
+
+	board := bg.NewStartingBoard()
+	board.Turn = bg.White
+	board.SetDice(3, 1)
+	ranked := bg.RankedStaticMoves(board)
+	gap := 0.0
+	if len(ranked) > 1 {
+		gap = ranked[1].Loss
+	}
+	want, wantChange := rating.UpdateQuizRating(before, rating.PositionDifficulty(gap), played.Loss)
+	if math.Abs(*resp.Rating-want) > 1e-9 || math.Abs(*resp.RatingChange-wantChange) > 1e-9 {
+		t.Fatalf("rating %v change %v, want %v %v", *resp.Rating, *resp.RatingChange, want, wantChange)
+	}
+
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	saved, err := reopened.QuizRating(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(saved-*resp.Rating) > 1e-9 {
+		t.Fatalf("saved %v, response %v", saved, *resp.Rating)
+	}
+	attempts, err := reopened.ListQuizAttempts(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(attempts) != 1 {
+		t.Fatalf("attempts %+v", attempts)
+	}
+	got := attempts[0]
+	if got.Dice != "3,1" || got.Move != played.Notation || got.EquityLoss != played.Loss || got.RatingBefore != before || math.Abs(got.RatingAfter-*resp.Rating) > 1e-9 || got.PlayedAt == 0 || !strings.HasPrefix(got.XGID, "XGID=") {
+		t.Fatalf("attempt %+v", got)
 	}
 }
 

@@ -35,10 +35,14 @@ type analyzeCandidate struct {
 }
 
 type analyzeResponse struct {
-	EquityType  string             `json:"equityType"`
-	Candidates  []analyzeCandidate `json:"candidates"`
-	BestIndex   int                `json:"bestIndex"`
-	PlayedIndex *int               `json:"playedIndex,omitempty"`
+	EquityType   string             `json:"equityType"`
+	Candidates   []analyzeCandidate `json:"candidates"`
+	BestIndex    int                `json:"bestIndex"`
+	PlayedIndex  *int               `json:"playedIndex,omitempty"`
+	Rating       *float64           `json:"rating,omitempty"`
+	RatingChange *float64           `json:"ratingChange,omitempty"`
+	// equityGap is the best-to-second-best equity gap before any limit cut.
+	equityGap float64 `json:"-"`
 }
 
 // cubeDecisionResponse is the cube-mode body. Equities are for the side to move.
@@ -120,6 +124,16 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 			}
 			writeErr(w, http.StatusBadRequest, res.err.Error())
 			return
+		}
+		if played != nil && res.resp.PlayedIndex != nil {
+			playedLine := res.resp.Candidates[*res.resp.PlayedIndex]
+			next, change, err := s.applyQuizRating(board, playedLine.Notation, playedLine.Loss, res.resp.equityGap)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			res.resp.Rating = &next
+			res.resp.RatingChange = &change
 		}
 		writeJSON(w, http.StatusOK, res.resp)
 	}
@@ -278,6 +292,9 @@ func assembleAnalysis(ctx context.Context, b bg.Board, played *bg.Move, limit in
 		EquityType: equityTypeCubeless,
 		Candidates: make([]analyzeCandidate, 0, end),
 		BestIndex:  -1,
+	}
+	if len(ranked) > 1 {
+		resp.equityGap = ranked[1].Loss
 	}
 	if end == 0 {
 		return resp, nil
