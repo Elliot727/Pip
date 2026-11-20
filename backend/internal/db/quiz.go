@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"time"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
 )
 
 // QuizAttempt is one graded answer and the rating it produced.
@@ -61,6 +63,7 @@ CREATE TABLE IF NOT EXISTS quiz_position (
   die_one    INTEGER NOT NULL CHECK (die_one BETWEEN 1 AND 6),
   die_two    INTEGER NOT NULL CHECK (die_two BETWEEN 1 AND 6),
   tier       TEXT NOT NULL DEFAULT 'core' CHECK (tier IN ('core', 'advanced')),
+  turn       INTEGER NOT NULL CHECK (turn IN (1, -1)),
   active     INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   UNIQUE (xgid, die_one, die_two)
@@ -70,7 +73,10 @@ CREATE INDEX IF NOT EXISTS idx_quiz_position_active ON quiz_position(active);
 	if err != nil {
 		return err
 	}
-	return d.ensureQuizPositionTierColumn()
+	if err := d.ensureQuizPositionTierColumn(); err != nil {
+		return err
+	}
+	return d.ensureQuizPositionTurnColumn()
 }
 
 func (d *DB) ensureQuizPositionTierColumn() error {
@@ -83,6 +89,74 @@ func (d *DB) ensureQuizPositionTierColumn() error {
 	}
 	_, err = d.sql.Exec(`ALTER TABLE quiz_position ADD COLUMN tier TEXT NOT NULL DEFAULT 'core'`)
 	return err
+}
+
+// ensureQuizPositionTurnColumn adds quiz_position.turn on databases that
+// predate it, then fills the column from XGID field 4. turn is 1 when White
+// is to move and -1 when Black is. It is not the cube owner. Safe to rerun.
+func (d *DB) ensureQuizPositionTurnColumn() error {
+	found, err := d.columnExists("quiz_position", "turn")
+	if err != nil {
+		return err
+	}
+	if !found {
+		if _, err := d.sql.Exec(`ALTER TABLE quiz_position ADD COLUMN turn INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	return d.backfillQuizPositionTurn()
+}
+
+func (d *DB) backfillQuizPositionTurn() error {
+	rows, err := d.sql.Query(`SELECT id, xgid FROM quiz_position WHERE turn IS NULL OR turn NOT IN (1, -1)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type pendingTurn struct {
+		id   int64
+		xgid string
+	}
+	var pending []pendingTurn
+	for rows.Next() {
+		var item pendingTurn
+		if err := rows.Scan(&item.id, &item.xgid); err != nil {
+			return err
+		}
+		pending = append(pending, item)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, item := range pending {
+		turn, err := quizTurnFromXGID(item.xgid)
+		if err != nil {
+			return fmt.Errorf("quiz position %d: %w", item.id, err)
+		}
+		if _, err := d.sql.Exec(`UPDATE quiz_position SET turn=? WHERE id=?`, turn, item.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// quizTurnFromXGID reads XGID field 4. 1 is White to move, -1 is Black.
+func quizTurnFromXGID(xgid string) (int, error) {
+	board, err := bg.DecodeXGID(xgid)
+	if err != nil {
+		return 0, err
+	}
+	switch board.Turn {
+	case bg.White:
+		return 1, nil
+	case bg.Black:
+		return -1, nil
+	default:
+		return 0, fmt.Errorf("invalid quiz turn")
+	}
 }
 
 // AddQuizPosition inserts one curated ranked-quiz position. Duplicate positions
@@ -100,21 +174,48 @@ func (d *DB) AddCuratedQuizPosition(xgid string, dice [2]int, tier string) error
 	if tier != "core" && tier != "advanced" {
 		return fmt.Errorf("invalid quiz tier %q", tier)
 	}
-	_, err := d.sql.Exec(`
-INSERT INTO quiz_position (xgid, die_one, die_two, tier) VALUES (?, ?, ?, ?)
-ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier)
+	turn, err := quizTurnFromXGID(xgid)
+	if err != nil {
+		return fmt.Errorf("invalid quiz position")
+	}
+	_, err = d.sql.Exec(`
+INSERT INTO quiz_position (xgid, die_one, die_two, tier, turn) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier, turn)
 	return err
 }
 
 // RandomQuizPosition returns one active curated position, or nil when the
 // ranked quiz bank has not been populated yet.
 func (d *DB) RandomQuizPosition() (*QuizPosition, error) {
+	return d.scanQuizPosition(d.sql.QueryRow(`
+SELECT id, xgid, die_one, die_two, tier, active
+FROM quiz_position WHERE active=1 AND turn=1 ORDER BY RANDOM() LIMIT 1`))
+}
+
+// QuizPositionByID returns one curated position, including an inactive row.
+// A missing id returns nil.
+func (d *DB) QuizPositionByID(id int64) (*QuizPosition, error) {
+	if id <= 0 {
+		return nil, nil
+	}
+	return d.scanQuizPosition(d.sql.QueryRow(`
+SELECT id, xgid, die_one, die_two, tier, active
+FROM quiz_position WHERE id=?`, id))
+}
+
+// ActiveQuizPosition returns the active bank row for this xgid and dice, or
+// nil when the answer is not from the ranked bank.
+func (d *DB) ActiveQuizPosition(xgid string, dice [2]int) (*QuizPosition, error) {
+	return d.scanQuizPosition(d.sql.QueryRow(`
+SELECT id, xgid, die_one, die_two, tier, active
+FROM quiz_position
+WHERE active=1 AND xgid=? AND die_one=? AND die_two=?`, xgid, dice[0], dice[1]))
+}
+
+func (d *DB) scanQuizPosition(row *sql.Row) (*QuizPosition, error) {
 	var p QuizPosition
 	var active int
-	err := d.sql.QueryRow(`
-SELECT id, xgid, die_one, die_two, tier, active
- FROM quiz_position WHERE active=1 AND instr(xgid, ':-1:') = 0 ORDER BY RANDOM() LIMIT 1`).Scan(
-		&p.ID, &p.XGID, &p.Dice[0], &p.Dice[1], &p.Tier, &active)
+	err := row.Scan(&p.ID, &p.XGID, &p.Dice[0], &p.Dice[1], &p.Tier, &active)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -125,10 +226,11 @@ SELECT id, xgid, die_one, die_two, tier, active
 	return &p, nil
 }
 
-// DeleteNonWhiteQuizPositions removes legacy/generated positions where Black
-// was to move. Ranked quiz always presents the human as White.
+// DeleteNonWhiteQuizPositions removes positions where Black is to move.
+// Ranked quiz always presents the human as White. A White-to-move position
+// whose cube owner is Black is kept.
 func (d *DB) DeleteNonWhiteQuizPositions() error {
-	_, err := d.sql.Exec(`DELETE FROM quiz_position WHERE instr(xgid, ':-1:') > 0`)
+	_, err := d.sql.Exec(`DELETE FROM quiz_position WHERE turn <> 1`)
 	return err
 }
 

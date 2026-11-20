@@ -23,13 +23,18 @@
 		loading = true;
 		err = null;
 		try {
-			const [r, q] = await Promise.all([fetchRatings(), fetchQuizRating()]);
-			players = r.players ?? [];
-			pairs = r.pairs ?? [];
-			quizRating = q.rating;
-			quizAttempts = q.attempts ?? [];
-		} catch (e) {
-			err = e instanceof Error ? e.message : String(e);
+			const [ratingsResult, quizResult] = await Promise.allSettled([fetchRatings(), fetchQuizRating()]);
+			if (ratingsResult.status === 'fulfilled') {
+				players = ratingsResult.value.players ?? [];
+				pairs = ratingsResult.value.pairs ?? [];
+			} else {
+				const reason = ratingsResult.reason;
+				err = reason instanceof Error ? reason.message : String(reason);
+			}
+			if (quizResult.status === 'fulfilled') {
+				quizRating = quizResult.value.rating;
+				quizAttempts = quizResult.value.attempts ?? [];
+			}
 		} finally {
 			loading = false;
 		}

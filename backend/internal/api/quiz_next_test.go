@@ -132,7 +132,12 @@ func TestQuizNext(t *testing.T) {
 			name:    "unknown source",
 			path:    "/api/v1/quiz/next?source=nope",
 			status:  http.StatusBadRequest,
-			wantErr: "want mine, bot, or mixed",
+			wantErr: "want mine, bot, mixed, or ranked",
+		},
+		{
+			name:   "ranked empty bank",
+			path:   "/api/v1/quiz/next?source=ranked",
+			status: http.StatusNoContent,
 		},
 	}
 
@@ -194,8 +199,8 @@ func TestQuizNextRankedReadsCuratedBank(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.XGID != quizOpeningXGID() || got.Dice != [2]int{3, 1} {
-		t.Fatalf("got %+v, want curated opening position", got)
+	if got.ID == 0 || got.XGID != quizOpeningXGID() || got.Dice != [2]int{3, 1} {
+		t.Fatalf("got %+v, want curated opening position with its bank id", got)
 	}
 }
 

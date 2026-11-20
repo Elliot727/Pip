@@ -6,7 +6,10 @@ import { ratingFromLoss, type Rating } from './fsrs';
 /** Ranked quiz positions come from the curated server-side bank. */
 export const QUIZ_SOURCE = 'ranked';
 
+const QUIZ_SOURCES = ['mine', 'bot', 'mixed', 'ranked'] as const;
+
 export type QuizPosition = {
+	id?: number;
 	xgid: string;
 	dice: [number, number];
 };
@@ -36,10 +39,10 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 const BASE = import.meta.env.VITE_API_URL ?? '';
 
 export function quizNextPath(source: string = QUIZ_SOURCE): string {
-	if (source !== QUIZ_SOURCE) {
-		throw new Error(`invalid source ${JSON.stringify(source)}: want ranked`);
+	if (!(QUIZ_SOURCES as readonly string[]).includes(source)) {
+		throw new Error(`invalid source ${JSON.stringify(source)}: want mine, bot, mixed, or ranked`);
 	}
-	return `/api/v1/quiz/next?source=${QUIZ_SOURCE}`;
+	return `/api/v1/quiz/next?source=${source}`;
 }
 
 export function parseQuizNext(status: number, body: unknown): QuizNextResult {
@@ -49,11 +52,18 @@ export function parseQuizNext(status: number, body: unknown): QuizNextResult {
 }
 
 export function quizAnswerBody(position: QuizPosition, plays: Play[]) {
-	return {
+	const body: {
+		id?: number;
+		xgid: string;
+		dice: [number, number];
+		plays: { from: number; to: number }[];
+	} = {
 		xgid: position.xgid,
 		dice: position.dice,
 		plays: plays.map((play) => ({ from: play.from, to: play.to }))
 	};
+	if (position.id != null) body.id = position.id;
+	return body;
 }
 
 export function parseQuizGrade(body: unknown): QuizGrade {
@@ -218,7 +228,14 @@ function readPosition(body: unknown): QuizPosition {
 	if (!Array.isArray(rec.dice) || rec.dice.length !== 2 || !isDie(rec.dice[0]) || !isDie(rec.dice[1])) {
 		throw new Error('invalid quiz position');
 	}
-	return { xgid: rec.xgid, dice: [rec.dice[0], rec.dice[1]] };
+	const position: QuizPosition = { xgid: rec.xgid, dice: [rec.dice[0], rec.dice[1]] };
+	if (rec.id != null) {
+		if (typeof rec.id !== 'number' || !Number.isInteger(rec.id) || rec.id < 1) {
+			throw new Error('invalid quiz position');
+		}
+		position.id = rec.id;
+	}
+	return position;
 }
 
 function isDie(value: unknown): value is number {

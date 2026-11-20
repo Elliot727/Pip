@@ -49,9 +49,10 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 - **Position analysis** — ranked checker plays with cubeless money equity, loss vs best, and win/gammon/backgammon probs. Live games and `POST /api/v1/analyze` both use this static cubeless ranking (`RankedStaticMoves`), not the ply search. A `depth` on `/analyze` must be empty or a real ladder id; every accepted id returns that same ranking
 - **Live move grade** — after a human checker decision with a real choice, the session carries a grade (`lastGrade`)
-- **Ranked quiz** — `GET /api/v1/quiz/next?source=ranked` returns a random curated `{xgid, dice}` from the server-side `quiz_position` bank. `POST /api/v1/quiz/answer` grades one full turn (rank, loss, grade, best notation) and updates the persistent quiz rating and attempt log. The response never includes the answer; an empty bank is 204. The bank will be populated separately from researched positions
+- **Ranked quiz** — `GET /api/v1/quiz/next?source=ranked` returns a random curated `{id, xgid, dice}` from the server-side `quiz_position` bank. `POST /api/v1/quiz/answer` grades one full turn (rank, loss, grade, best notation). The persistent quiz rating and attempt log change only when that answer is an active bank row (the position id, or the same xgid and dice). Any other position is graded and left unrated. The response never includes the answer; an empty bank is 204. The bank will be populated separately from researched positions
+- **Saved-game quiz** — `source=mine`, `source=bot`, and `source=mixed` on the same route still return a saved decision from history. They do not use the ranked bank
 - **Drill mistakes** — the on-board trainer uses only the browser-local blunder bank and FSRS schedule. It is personal practice and never changes the ranked quiz rating
-- **Quiz bank seeding** — `go run ./cmd/seedquiz` adds a reproducible initial bank (500 core and 500 advanced by default) from legal self-play positions scored by the same static evaluator used for grading. Re-running is safe; researched/imported positions can be added later
+- **Quiz bank seeding** — `go run ./cmd/seedquiz` adds a reproducible initial bank (500 core and 500 advanced by default) from legal self-play positions scored by the same static evaluator used for grading. Only White-to-move positions are stored. Re-running is safe; researched/imported positions can be added later
 - **Blunder classification** — top / good / doubtful / error / blunder (thresholds in §5, served by `GET /api/v1/config/grades`)
 - **Cube decision trainer** — double / take / drop / beaver (planned)
 
@@ -231,7 +232,10 @@ Routes as registered in `backend/internal/api/server.go`.
 | GET    | `/api/v1/trainer/opening` | Legal moves for a non-double opening roll (`d1`, `d2`) |
 | POST   | `/api/v1/moves` | Legal moves for a position |
 | POST   | `/api/v1/analyze` | Ranked cubeless-money moves, losses, and grades |
-| POST   | `/api/v1/quiz/answer` | Grade one played turn |
+| POST   | `/api/v1/quiz/answer` | Grade one played turn. The persistent rating changes only for an active bank position |
+| GET    | `/api/v1/quiz/next?source=mine` | A saved human decision from history |
+| GET    | `/api/v1/quiz/next?source=bot` | A saved bot decision from history |
+| GET    | `/api/v1/quiz/next?source=mixed` | A saved human or bot decision from history |
 | GET    | `/api/v1/quiz/next?source=ranked` | A curated ranked-quiz position from the database |
 | GET    | `/api/v1/quiz/rating` | Current quiz rating and chronological attempt history |
 | POST   | `/api/v1/spectate` | Bot-vs-bot game, as playback frames |

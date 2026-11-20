@@ -25,10 +25,12 @@ function jsonResponse(status: number, body: unknown) {
 }
 
 describe('quiz API', () => {
-	it('asks for curated ranked positions', () => {
+	it('asks for a known quiz source', () => {
 		expect(quizNextPath()).toBe('/api/v1/quiz/next?source=ranked');
-		expect(() => quizNextPath('bot')).toThrow(/want ranked/);
-		expect(() => quizNextPath('tag')).toThrow(/want mine/);
+		expect(quizNextPath('mine')).toBe('/api/v1/quiz/next?source=mine');
+		expect(quizNextPath('bot')).toBe('/api/v1/quiz/next?source=bot');
+		expect(quizNextPath('mixed')).toBe('/api/v1/quiz/next?source=mixed');
+		expect(() => quizNextPath('tag')).toThrow(/want mine, bot, mixed, or ranked/);
 	});
 
 	it('reads a position and treats 204 as an empty ranked bank', () => {
@@ -37,9 +39,9 @@ describe('quiz API', () => {
 			position
 		});
 		expect(parseQuizNext(204, null)).toEqual({ kind: 'empty' });
-		expect(() => parseQuizNext(400, { error: 'invalid source "bot": want ranked' })).toThrow(
-			/want ranked/
-		);
+		expect(() =>
+			parseQuizNext(400, { error: 'invalid source "tag": want mine, bot, mixed, or ranked' })
+		).toThrow(/want mine, bot, mixed, or ranked/);
 		expect(() => parseQuizNext(200, { xgid: 'XGID=abc', dice: [0, 1] })).toThrow(/position/);
 	});
 
@@ -66,6 +68,7 @@ describe('quiz API', () => {
 	});
 
 	it('fetches the next ranked position and submits the answer on the quiz routes', async () => {
+		const ranked = { ...position, id: 7 };
 		const calls: { url: string; method: string; body?: unknown }[] = [];
 		const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
 			calls.push({
@@ -74,13 +77,13 @@ describe('quiz API', () => {
 				body: init?.body ? JSON.parse(String(init.body)) : undefined
 			});
 			if (url.endsWith('/api/v1/quiz/next?source=ranked')) {
-				return jsonResponse(200, position);
+				return jsonResponse(200, ranked);
 			}
 			return jsonResponse(200, { rank: 1, loss: 0, grade: 'top', best: '8/5 6/5' });
 		});
 
-		await expect(fetchQuizNext(fetchFn)).resolves.toEqual({ kind: 'position', position });
-		await expect(submitQuizAnswer(position, [{ from: 8, to: 5 }], fetchFn)).resolves.toMatchObject({
+		await expect(fetchQuizNext(fetchFn)).resolves.toEqual({ kind: 'position', position: ranked });
+		await expect(submitQuizAnswer(ranked, [{ from: 8, to: 5 }], fetchFn)).resolves.toMatchObject({
 			rank: 1,
 			grade: 'top'
 		});
@@ -88,7 +91,12 @@ describe('quiz API', () => {
 			'GET /api/v1/quiz/next?source=ranked',
 			'POST /api/v1/quiz/answer'
 		]);
-		expect(calls[1].body).toEqual({ xgid: 'XGID=abc', dice: [3, 1], plays: [{ from: 8, to: 5 }] });
+		expect(calls[1].body).toEqual({
+			id: 7,
+			xgid: 'XGID=abc',
+			dice: [3, 1],
+			plays: [{ from: 8, to: 5 }]
+		});
 	});
 
 	it('treats 204 as no miss and surfaces the server error', async () => {
@@ -96,8 +104,10 @@ describe('quiz API', () => {
 			kind: 'empty'
 		});
 		await expect(
-			fetchQuizNext(async () => jsonResponse(400, { error: 'invalid source "bot": want ranked' }))
-		).rejects.toThrow(/want ranked/);
+			fetchQuizNext(async () =>
+				jsonResponse(400, { error: 'invalid source "tag": want mine, bot, mixed, or ranked' })
+			)
+		).rejects.toThrow(/want mine, bot, mixed, or ranked/);
 	});
 
 	it('loads legal moves with the quiz dice, not the dice baked into the XGID', async () => {

@@ -36,3 +36,19 @@ func (s *Store) RandomQuizPosition() (*db.QuizPosition, error) {
 	}
 	return s.db.RandomQuizPosition()
 }
+
+// QuizPositionByID returns one curated position, including an inactive row.
+func (s *Store) QuizPositionByID(id int64) (*db.QuizPosition, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("no database")
+	}
+	return s.db.QuizPositionByID(id)
+}
+
+// ActiveQuizPosition returns the active bank row for this xgid and dice.
+func (s *Store) ActiveQuizPosition(xgid string, dice [2]int) (*db.QuizPosition, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("no database")
+	}
+	return s.db.ActiveQuizPosition(xgid, dice)
+}

@@ -1,0 +1,280 @@
+package db_test
+
+import (
+	"database/sql"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
+	_ "modernc.org/sqlite"
+)
+
+func TestAddCuratedQuizPosition(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database := openQuizDB(t, path)
+	defer database.Close()
+	xgid := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
+	cases := []struct {
+		name    string
+		xgid    string
+		dice    [2]int
+		tier    string
+		wantErr string
+	}{
+		{name: "insert", xgid: xgid, dice: [2]int{3, 1}, tier: "core"},
+		{name: "duplicate ignored", xgid: xgid, dice: [2]int{3, 1}, tier: "advanced"},
+		{name: "bad tier", xgid: xgid, dice: [2]int{4, 2}, tier: "expert", wantErr: "invalid quiz tier"},
+		{name: "die zero", xgid: xgid, dice: [2]int{0, 1}, tier: "core", wantErr: "invalid quiz position"},
+		{name: "die high", xgid: xgid, dice: [2]int{1, 7}, tier: "core", wantErr: "invalid quiz position"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := database.AddCuratedQuizPosition(tc.xgid, tc.dice, tc.tier)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err %v, want substring %q", err, tc.wantErr)
+			}
+		})
+	}
+	if n := quizCount(t, path); n != 1 {
+		t.Fatalf("rows %d, want 1", n)
+	}
+	if got := quizTier(t, path, xgid); got != "core" {
+		t.Fatalf("tier %q, want core after a duplicate advanced insert", got)
+	}
+	if got := quizTurns(t, path)[xgid]; got != 1 {
+		t.Fatalf("turn %d, want 1", got)
+	}
+}
+
+func TestRandomQuizPosition(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database := openQuizDB(t, path)
+	defer database.Close()
+
+	got, err := database.RandomQuizPosition()
+	if err != nil || got != nil {
+		t.Fatalf("empty bank %+v err %v, want nil", got, err)
+	}
+
+	whiteCube := quizXGID(bg.White, bg.CubeBlack, [2]int{3, 1})
+	black := quizXGID(bg.Black, bg.CubeCentre, [2]int{4, 2})
+	inactive := quizXGID(bg.White, bg.CubeCentre, [2]int{6, 5})
+	if !strings.Contains(whiteCube, ":-1:") || !strings.Contains(black, ":-1:") {
+		t.Fatalf("fixtures must contain :-1: so the old cube-owner match would hide them\nwhite %s\nblack %s", whiteCube, black)
+	}
+	decoded, err := bg.DecodeXGID(whiteCube)
+	if err != nil || decoded.Turn != bg.White || decoded.CubeOwner != bg.CubeBlack {
+		t.Fatalf("white cube fixture turn %s owner %s err %v", decoded.Turn, decoded.CubeOwner, err)
+	}
+	rows := []struct {
+		xgid string
+		dice [2]int
+		tier string
+	}{
+		{xgid: inactive, dice: [2]int{6, 5}, tier: "core"},
+		{xgid: black, dice: [2]int{4, 2}, tier: "core"},
+		{xgid: whiteCube, dice: [2]int{3, 1}, tier: "advanced"},
+	}
+	for _, row := range rows {
+		if err := database.AddCuratedQuizPosition(row.xgid, row.dice, row.tier); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setQuizActive(t, path, inactive, 0)
+
+	for i := 0; i < 8; i++ {
+		got, err = database.RandomQuizPosition()
+		if err != nil || got == nil || got.XGID != whiteCube || !got.Active || got.Dice != [2]int{3, 1} {
+			t.Fatalf("draw %d %+v err %v, want the active white cube-owner -1 row", i, got, err)
+		}
+	}
+}
+
+func TestDeleteNonWhiteQuizPositions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database := openQuizDB(t, path)
+	defer database.Close()
+
+	white := quizXGID(bg.White, bg.CubeCentre, [2]int{5, 2})
+	whiteCube := quizXGID(bg.White, bg.CubeBlack, [2]int{3, 1})
+	black := quizXGID(bg.Black, bg.CubeCentre, [2]int{4, 2})
+	if !strings.Contains(whiteCube, ":-1:") || !strings.Contains(black, ":-1:") {
+		t.Fatal("fixtures must contain :-1:")
+	}
+	for _, row := range []struct {
+		xgid string
+		dice [2]int
+	}{
+		{white, [2]int{5, 2}},
+		{whiteCube, [2]int{3, 1}},
+		{black, [2]int{4, 2}},
+	} {
+		if err := database.AddCuratedQuizPosition(row.xgid, row.dice, "core"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := database.DeleteNonWhiteQuizPositions(); err != nil {
+		t.Fatal(err)
+	}
+	got := quizTurns(t, path)
+	if _, ok := got[black]; ok {
+		t.Fatal("black-to-move row was kept")
+	}
+	if got[white] != 1 || got[whiteCube] != 1 {
+		t.Fatalf("turns %+v, want both white rows kept", got)
+	}
+	if n := quizCount(t, path); n != 2 {
+		t.Fatalf("rows %d, want 2", n)
+	}
+}
+
+func TestQuizTurnColumnMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	whiteCube := quizXGID(bg.White, bg.CubeBlack, [2]int{3, 1})
+	black := quizXGID(bg.Black, bg.CubeCentre, [2]int{4, 2})
+	if !strings.Contains(whiteCube, ":-1:") || !strings.Contains(black, ":-1:") {
+		t.Fatal("fixtures must contain :-1:")
+	}
+	seedLegacyQuizPositions(t, path, whiteCube, black)
+
+	database := openQuizDB(t, path)
+	turns := quizTurns(t, path)
+	if turns[whiteCube] != 1 || turns[black] != -1 {
+		t.Fatalf("backfill %+v, want white 1 and black -1", turns)
+	}
+	got, err := database.RandomQuizPosition()
+	if err != nil || got == nil || got.XGID != whiteCube {
+		t.Fatalf("random %+v err %v, want the white cube-owner -1 row", got, err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	database = openQuizDB(t, path)
+	defer database.Close()
+	if again := quizTurns(t, path); again[whiteCube] != 1 || again[black] != -1 {
+		t.Fatalf("second open %+v", again)
+	}
+	if err := database.DeleteNonWhiteQuizPositions(); err != nil {
+		t.Fatal(err)
+	}
+	left := quizTurns(t, path)
+	if _, ok := left[black]; ok || left[whiteCube] != 1 {
+		t.Fatalf("after delete %+v", left)
+	}
+}
+
+func quizXGID(turn bg.Color, owner bg.CubeOwner, dice [2]int) string {
+	b := bg.NewStartingBoard()
+	b.Turn = turn
+	if owner != bg.CubeCentre {
+		b.CubeValue = 2
+		b.CubeOwner = owner
+	}
+	b.SetDice(int8(dice[0]), int8(dice[1]))
+	return bg.EncodeXGID(&b)
+}
+
+func seedLegacyQuizPositions(t *testing.T, path string, xgids ...string) {
+	t.Helper()
+	sqlDB := openRawQuiz(t, path)
+	defer sqlDB.Close()
+	_, err := sqlDB.Exec(`
+CREATE TABLE quiz_position (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  xgid TEXT NOT NULL,
+  die_one INTEGER NOT NULL,
+  die_two INTEGER NOT NULL,
+  tier TEXT NOT NULL DEFAULT 'core',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  UNIQUE (xgid, die_one, die_two)
+)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, xgid := range xgids {
+		if _, err := sqlDB.Exec(`INSERT INTO quiz_position (xgid, die_one, die_two, tier) VALUES (?, 3, 1, 'core')`, xgid); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func setQuizActive(t *testing.T, path, xgid string, active int) {
+	t.Helper()
+	sqlDB := openRawQuiz(t, path)
+	defer sqlDB.Close()
+	res, err := sqlDB.Exec(`UPDATE quiz_position SET active=? WHERE xgid=?`, active, xgid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("updated %d rows for %s", n, xgid)
+	}
+}
+
+func quizCount(t *testing.T, path string) int {
+	t.Helper()
+	sqlDB := openRawQuiz(t, path)
+	defer sqlDB.Close()
+	var n int
+	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM quiz_position`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func quizTier(t *testing.T, path, xgid string) string {
+	t.Helper()
+	sqlDB := openRawQuiz(t, path)
+	defer sqlDB.Close()
+	var tier string
+	if err := sqlDB.QueryRow(`SELECT tier FROM quiz_position WHERE xgid=?`, xgid).Scan(&tier); err != nil {
+		t.Fatal(err)
+	}
+	return tier
+}
+
+func quizTurns(t *testing.T, path string) map[string]int {
+	t.Helper()
+	sqlDB := openRawQuiz(t, path)
+	defer sqlDB.Close()
+	rows, err := sqlDB.Query(`SELECT xgid, turn FROM quiz_position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var xgid string
+		var turn int
+		if err := rows.Scan(&xgid, &turn); err != nil {
+			t.Fatal(err)
+		}
+		out[xgid] = turn
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func openRawQuiz(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	sqlDB, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sqlDB
+}
