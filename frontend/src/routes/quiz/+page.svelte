@@ -20,7 +20,6 @@
 	import {
 		fetchQuizBoard,
 		fetchQuizNext,
-		rememberMineAnswer,
 		submitQuizAnswer,
 		type QuizGrade,
 		type QuizPosition
@@ -115,7 +114,7 @@
 				moves = [];
 				startBoard = null;
 				board = startingBoard();
-				empty = 'No misses stored yet. Play a game — errors and blunders become your only quiz source.';
+				empty = 'The ranked quiz bank is empty. Curated positions will appear here once the bank is populated.';
 				return;
 			}
 			const loaded = await fetchQuizBoard(next.position);
@@ -143,7 +142,6 @@
 		try {
 			const result = await submitQuizAnswer(position, plays);
 			grade = result;
-			rememberMineAnswer(position, result);
 		} catch (e) {
 			errMsg = e instanceof Error ? e.message : String(e);
 			partial = [];
@@ -209,12 +207,12 @@
 	<header class="chrome">
 		<div class="brand">
 			<span class="logo">PIP</span>
-			<span class="mode">Quiz · my misses</span>
+			<span class="mode">Ranked quiz</span>
 		</div>
 		<div class="hud">
 			<div class="hud-card quiet">
-				<strong>My misses</strong>
-				<span>From your games</span>
+				<strong>Quiz rating</strong>
+				<span>Curated positions</span>
 			</div>
 		</div>
 		<div class="actions">
@@ -259,7 +257,7 @@
 				gameOver={false}
 				disabled={!yourTurn}
 				{fly}
-				statusLine={empty ? 'No misses stored' : statusLine}
+				statusLine={empty ? 'No ranked positions stored' : statusLine}
 				{onFlyEnd}
 				onPoint={onPoint}
 			/>

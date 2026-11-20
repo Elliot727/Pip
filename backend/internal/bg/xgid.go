@@ -71,6 +71,12 @@ func EncodeXGID(b *Board) string {
 
 // ParseXGID loads a position into a Board. Off checkers are inferred (15 − on board − bar).
 func ParseXGID(s string) (Board, error) {
+	return DecodeXGID(s)
+}
+
+// DecodeXGID parses an XGID. Field 4 is the side to move (1 White, -1 Black),
+// separate from field 3, the cube owner.
+func DecodeXGID(s string) (Board, error) {
 	s = strings.TrimSpace(s)
 	s = strings.TrimPrefix(s, "XGID=")
 	s = strings.TrimPrefix(s, "xgid=")

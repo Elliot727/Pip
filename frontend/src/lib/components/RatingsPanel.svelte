@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { fetchRatings, type PlayerRating, type PairStat } from '$lib/api';
+	import { fetchQuizRating, fetchRatings, type PlayerRating, type PairStat, type QuizAttempt } from '$lib/api';
 
 	type Props = {
 		open: boolean;
@@ -11,7 +11,9 @@
 	let pairs = $state([] as PairStat[]);
 	let loading = $state(false);
 	let err = $state(null as string | null);
-	let tab = $state('ladder' as 'ladder' | 'pairs');
+	let tab = $state('ladder' as 'ladder' | 'pairs' | 'quiz');
+	let quizRating = $state(1500);
+	let quizAttempts = $state([] as QuizAttempt[]);
 
 	$effect(() => {
 		if (open) void load();
@@ -21,11 +23,18 @@
 		loading = true;
 		err = null;
 		try {
-			const r = await fetchRatings();
-			players = r.players ?? [];
-			pairs = r.pairs ?? [];
-		} catch (e) {
-			err = e instanceof Error ? e.message : String(e);
+			const [ratingsResult, quizResult] = await Promise.allSettled([fetchRatings(), fetchQuizRating()]);
+			if (ratingsResult.status === 'fulfilled') {
+				players = ratingsResult.value.players ?? [];
+				pairs = ratingsResult.value.pairs ?? [];
+			} else {
+				const reason = ratingsResult.reason;
+				err = reason instanceof Error ? reason.message : String(reason);
+			}
+			if (quizResult.status === 'fulfilled') {
+				quizRating = quizResult.value.rating;
+				quizAttempts = quizResult.value.attempts ?? [];
+			}
 		} finally {
 			loading = false;
 		}
@@ -33,6 +42,20 @@
 
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'Escape') onClose();
+	}
+
+	function quizChange(attempt: QuizAttempt) {
+		const delta = attempt.ratingAfter - attempt.ratingBefore;
+		return `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}`;
+	}
+	function quizDate(at: number) {
+		return new Date(at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+	}
+	function quizChartPoints() {
+		const values = quizAttempts.map((a) => a.ratingAfter);
+		const min = Math.min(...values, 1400);
+		const max = Math.max(...values, 1600);
+		return values.map((value, i) => `${quizAttempts.length === 1 ? 50 : (i / (quizAttempts.length - 1)) * 100},${100 - ((value - min) / Math.max(1, max - min)) * 100}`).join(' ');
 	}
 </script>
 
@@ -52,6 +75,7 @@
 		<div class="tabs">
 			<button type="button" class:on={tab === 'ladder'} onclick={() => (tab = 'ladder')}>Ladder</button>
 			<button type="button" class:on={tab === 'pairs'} onclick={() => (tab = 'pairs')}>H2H</button>
+			<button type="button" class:on={tab === 'quiz'} onclick={() => (tab = 'quiz')}>Quiz</button>
 			<button type="button" class="ghost refresh" onclick={() => load()} disabled={loading}>
 				{loading ? '…' : 'Refresh'}
 			</button>
@@ -88,7 +112,7 @@
 				RD is uncertainty (Glicko). Lower RD = more games. Calibrate bots:
 				<code>make calibrate</code>
 			</p>
-		{:else}
+		{:else if tab === 'pairs'}
 			{#if !pairs.length}
 				<p class="muted">No head-to-head games yet. Run <code>make calibrate</code>.</p>
 			{:else}
@@ -104,6 +128,20 @@
 					{/each}
 				</ul>
 			{/if}
+		{:else}
+			<div class="quiz-summary">
+				<div><span>Current rating</span><strong>{quizRating.toFixed(1)}</strong></div>
+				<div><span>Attempts</span><strong>{quizAttempts.length}</strong></div>
+				{#if quizAttempts.length}<div><span>Last change</span><strong>{quizChange(quizAttempts.at(-1)!)}</strong></div>{/if}
+			</div>
+			{#if quizAttempts.length}
+				<div class="quiz-chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Quiz rating over time"><polyline points={quizChartPoints()} fill="none" vector-effect="non-scaling-stroke" /></svg></div>
+				<table><thead><tr><th>Date</th><th>Rating</th><th>Change</th><th>Loss</th></tr></thead><tbody>
+					{#each [...quizAttempts].reverse().slice(0, 50) as attempt}
+						<tr><td>{quizDate(attempt.playedAt)}</td><td>{attempt.ratingAfter.toFixed(1)}</td><td>{quizChange(attempt)}</td><td>{attempt.equityLoss.toFixed(3)}</td></tr>
+					{/each}
+				</tbody></table>
+			{:else}<p class="muted">No ranked quiz attempts yet.</p>{/if}
 		{/if}
 	</div>
 {/if}
@@ -262,4 +300,11 @@
 	.pct {
 		opacity: 0.85;
 	}
+	.quiz-summary { display: flex; gap: .5rem; margin-bottom: 1rem; }
+	.quiz-summary div { flex: 1; padding: .65rem; border: 1px solid var(--chrome-border, #3d2e22); border-radius: .6rem; }
+	.quiz-summary span { display: block; color: var(--muted, #a89888); font-size: .68rem; }
+	.quiz-summary strong { display: block; margin-top: .2rem; color: var(--accent, #e8c57a); font-variant-numeric: tabular-nums; }
+	.quiz-chart { height: 8rem; margin: .5rem 0 1rem; }
+	.quiz-chart svg { width: 100%; height: 100%; overflow: visible; }
+	.quiz-chart polyline { stroke: var(--accent, #e8c57a); stroke-width: 2.5; }
 </style>

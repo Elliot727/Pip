@@ -15,33 +15,39 @@ import (
 )
 
 // quizAnswerRequest is POST /api/v1/quiz/answer. Plays use the same shape as /apply.
+// ID, when set, is the quiz_position id from GET /quiz/next?source=ranked.
 type quizAnswerRequest struct {
+	ID    int64     `json:"id"`
 	XGID  string    `json:"xgid"`
 	Dice  *[2]int   `json:"dice"`
 	Plays []bg.Play `json:"plays"`
 }
 
 // quizAnswerResponse is where the played turn sits in the /analyze ranking.
+// Rating is omitted when the answer is not an active bank position.
 type quizAnswerResponse struct {
-	Rank         int     `json:"rank"`
-	Loss         float64 `json:"loss"`
-	Grade        string  `json:"grade"`
-	Best         string  `json:"best"`
-	Rating       float64 `json:"rating"`
-	RatingChange float64 `json:"ratingChange"`
+	Rank         int      `json:"rank"`
+	Loss         float64  `json:"loss"`
+	Grade        string   `json:"grade"`
+	Best         string   `json:"best"`
+	Rating       *float64 `json:"rating,omitempty"`
+	RatingChange *float64 `json:"ratingChange,omitempty"`
 }
 
 // quizAnswer grades one full turn with the cubeless static ranking.
-// It does not read or write a session. The grade updates the quiz rating.
+// It does not read or write a session. The persistent rating and attempt log
+// change only when the answer is an active quiz_position row: either the
+// posted id, or the same (xgid, dice). Any other position is graded and left
+// unrated.
 func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 	var req quizAnswerRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	board, err := quizBoard(req.XGID, req.Dice)
+	board, rated, status, err := s.quizAnswerBoard(req)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeErr(w, status, err.Error())
 		return
 	}
 	if _, err := positionAfterPlays(board, req.Plays); err != nil {
@@ -62,19 +68,56 @@ func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	played := ranked.Candidates[*ranked.PlayedIndex]
+	resp := quizAnswerResponse{
+		Rank:  *ranked.PlayedIndex + 1,
+		Loss:  played.Loss,
+		Grade: played.Grade,
+		Best:  ranked.Candidates[ranked.BestIndex].Notation,
+	}
+	if !rated {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
 	next, change, err := s.gradeQuiz(board, played.Notation, played.Loss, ranked.equityGap, ranked.choices)
 	if err != nil {
 		writeErr(w, quizStatus(err), err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, quizAnswerResponse{
-		Rank:         *ranked.PlayedIndex + 1,
-		Loss:         played.Loss,
-		Grade:        played.Grade,
-		Best:         ranked.Candidates[ranked.BestIndex].Notation,
-		Rating:       next,
-		RatingChange: change,
-	})
+	resp.Rating = &next
+	resp.RatingChange = &change
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// quizAnswerBoard loads the position to grade. An active bank id is graded
+// from the stored row. Otherwise the posted xgid and dice are graded, and
+// rated is true only when that pair is an active bank row. status is the
+// HTTP status for err.
+func (s *Server) quizAnswerBoard(req quizAnswerRequest) (board bg.Board, rated bool, status int, err error) {
+	if req.ID > 0 && s.Store != nil {
+		row, lookupErr := s.Store.QuizPositionByID(req.ID)
+		if lookupErr != nil {
+			return bg.Board{}, false, http.StatusInternalServerError, lookupErr
+		}
+		if row != nil && row.Active {
+			board, err = quizBoard(row.XGID, &row.Dice)
+			if err != nil {
+				return bg.Board{}, false, http.StatusBadRequest, err
+			}
+			return board, true, 0, nil
+		}
+	}
+	board, err = quizBoard(req.XGID, req.Dice)
+	if err != nil {
+		return bg.Board{}, false, http.StatusBadRequest, err
+	}
+	if s.Store == nil || req.Dice == nil {
+		return board, false, 0, nil
+	}
+	row, lookupErr := s.Store.ActiveQuizPosition(req.XGID, *req.Dice)
+	if lookupErr != nil {
+		return bg.Board{}, false, http.StatusInternalServerError, lookupErr
+	}
+	return board, row != nil, 0, nil
 }
 
 // quizBoard loads an XGID and applies the request dice through parsePosition,
@@ -92,22 +135,42 @@ func quizBoard(xgid string, dice *[2]int) (bg.Board, error) {
 }
 
 // quizNextResponse is one saved position to drill.
+// ID is set for a ranked bank row and omitted for a history decision.
 type quizNextResponse struct {
+	ID   int64  `json:"id,omitempty"`
 	XGID string `json:"xgid"`
 	Dice [2]int `json:"dice"`
 }
 
-// quizNext returns a random saved decision.
+// quizNext returns a random curated ranked-bank position, or a legacy saved
+// decision when source=mine, bot, or mixed is requested.
 // source=mine is a human decision, source=bot is a bot decision, and
 // source=mixed draws from both. An optional tag keeps decisions whose coach
 // tag matches. The body is {xgid, dice} and never includes the answer.
 // No matching position is 204 with an empty body. Any other source is 400.
+// Valid sources are mine, bot, mixed, and ranked.
 func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 	source := strings.TrimSpace(r.URL.Query().Get("source"))
 	switch source {
+	case "ranked":
+		if s.Store == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		position, err := s.Store.RandomQuizPosition()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if position == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, http.StatusOK, quizNextResponse{ID: position.ID, XGID: position.XGID, Dice: position.Dice})
+		return
 	case "mine", "bot", "mixed":
 	default:
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid source %q: want mine, bot, or mixed", source))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid source %q: want mine, bot, mixed, or ranked", source))
 		return
 	}
 	tag := strings.TrimSpace(r.URL.Query().Get("tag"))

@@ -132,7 +132,12 @@ func TestQuizNext(t *testing.T) {
 			name:    "unknown source",
 			path:    "/api/v1/quiz/next?source=nope",
 			status:  http.StatusBadRequest,
-			wantErr: "want mine, bot, or mixed",
+			wantErr: "want mine, bot, mixed, or ranked",
+		},
+		{
+			name:   "ranked empty bank",
+			path:   "/api/v1/quiz/next?source=ranked",
+			status: http.StatusNoContent,
 		},
 	}
 
@@ -176,6 +181,26 @@ func TestQuizNext(t *testing.T) {
 				t.Fatalf("got %+v, want %+v", got, *tc.want)
 			}
 		})
+	}
+}
+
+func TestQuizNextRankedReadsCuratedBank(t *testing.T) {
+	h := newHistoryHandler(t, func(t *testing.T, database *db.DB) {
+		t.Helper()
+		if err := database.AddQuizPosition(quizOpeningXGID(), [2]int{3, 1}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	rec := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200, body %s", rec.Code, rec.Body.Bytes())
+	}
+	var got quizNextResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ID == 0 || got.XGID != quizOpeningXGID() || got.Dice != [2]int{3, 1} {
+		t.Fatalf("got %+v, want curated opening position with its bank id", got)
 	}
 }
 

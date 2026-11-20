@@ -561,23 +561,26 @@ func TestAnalyzeQuizRating(t *testing.T) {
 	if quizRec.Code != http.StatusOK {
 		t.Fatalf("quiz status %d %s", quizRec.Code, quizRec.Body.Bytes())
 	}
-	if !strings.Contains(quizRec.Body.String(), `"rating"`) || !strings.Contains(quizRec.Body.String(), `"ratingChange"`) {
-		t.Fatalf("quiz response %s", quizRec.Body.Bytes())
+	if strings.Contains(quizRec.Body.String(), `"rating"`) {
+		t.Fatalf("non-bank quiz answer returned a rating: %s", quizRec.Body.String())
 	}
 	var quizResp quizAnswerResponse
 	if err := json.Unmarshal(quizRec.Body.Bytes(), &quizResp); err != nil {
 		t.Fatal(err)
 	}
-	if quizResp.Rank < 1 || quizResp.Grade == "" || quizResp.Rating < rating.QuizRatingFloor {
+	if quizResp.Rank < 1 || quizResp.Grade == "" || quizResp.Rating != nil || quizResp.RatingChange != nil {
 		t.Fatalf("quiz response %+v", quizResp)
 	}
-	if n := countAttempts(t, database); n != 4 {
-		t.Fatalf("attempts %d, want one quiz row", n)
+	if n := countAttempts(t, database); n != 3 {
+		t.Fatalf("attempts %d, want no row for a position outside the bank", n)
 	}
 
 	final, err := database.QuizRating(rating.HumanID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if math.Abs(final-stored) > 1e-9 {
+		t.Fatalf("quiz rating %v, want unchanged %v", final, stored)
 	}
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
@@ -594,7 +597,7 @@ func TestAnalyzeQuizRating(t *testing.T) {
 	if math.Abs(saved-final) > 1e-9 {
 		t.Fatalf("saved %v, want %v", saved, final)
 	}
-	if n := countAttempts(t, reopened); n != 4 {
+	if n := countAttempts(t, reopened); n != 3 {
 		t.Fatalf("reopened attempts %d", n)
 	}
 }

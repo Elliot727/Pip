@@ -3,10 +3,13 @@ import { encodeXGID, type LocalBoard } from './boardLogic';
 import { applyReview, loadBank, saveBank, updateCard, type BlunderBank } from './blunderBank';
 import { ratingFromLoss, type Rating } from './fsrs';
 
-/** Quiz positions are the player's own misses. Other sources are rejected. */
-export const QUIZ_SOURCE = 'mine';
+/** Ranked quiz positions come from the curated server-side bank. */
+export const QUIZ_SOURCE = 'ranked';
+
+const QUIZ_SOURCES = ['mine', 'bot', 'mixed', 'ranked'] as const;
 
 export type QuizPosition = {
+	id?: number;
 	xgid: string;
 	dice: [number, number];
 };
@@ -36,10 +39,10 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 const BASE = import.meta.env.VITE_API_URL ?? '';
 
 export function quizNextPath(source: string = QUIZ_SOURCE): string {
-	if (source !== QUIZ_SOURCE) {
-		throw new Error(`invalid source ${JSON.stringify(source)}: want mine`);
+	if (!(QUIZ_SOURCES as readonly string[]).includes(source)) {
+		throw new Error(`invalid source ${JSON.stringify(source)}: want mine, bot, mixed, or ranked`);
 	}
-	return `/api/v1/quiz/next?source=${QUIZ_SOURCE}`;
+	return `/api/v1/quiz/next?source=${source}`;
 }
 
 export function parseQuizNext(status: number, body: unknown): QuizNextResult {
@@ -49,11 +52,18 @@ export function parseQuizNext(status: number, body: unknown): QuizNextResult {
 }
 
 export function quizAnswerBody(position: QuizPosition, plays: Play[]) {
-	return {
+	const body: {
+		id?: number;
+		xgid: string;
+		dice: [number, number];
+		plays: { from: number; to: number }[];
+	} = {
 		xgid: position.xgid,
 		dice: position.dice,
 		plays: plays.map((play) => ({ from: play.from, to: play.to }))
 	};
+	if (position.id != null) body.id = position.id;
+	return body;
 }
 
 export function parseQuizGrade(body: unknown): QuizGrade {
@@ -75,7 +85,7 @@ export function parseQuizGrade(body: unknown): QuizGrade {
 	return grade;
 }
 
-/** Same rating the drill stores. Rank 1 is the best play; anything else uses ratingFromLoss. */
+/** Same rating formula used by ranked quiz answers. */
 export function ratingForQuizGrade(grade: QuizGrade, reps: number, originalLossMilli: number): Rating {
 	if (grade.rank === 1) return reps >= 2 ? 4 : 3;
 	return ratingFromLoss(Math.round(grade.loss * 1000), originalLossMilli);
@@ -218,7 +228,14 @@ function readPosition(body: unknown): QuizPosition {
 	if (!Array.isArray(rec.dice) || rec.dice.length !== 2 || !isDie(rec.dice[0]) || !isDie(rec.dice[1])) {
 		throw new Error('invalid quiz position');
 	}
-	return { xgid: rec.xgid, dice: [rec.dice[0], rec.dice[1]] };
+	const position: QuizPosition = { xgid: rec.xgid, dice: [rec.dice[0], rec.dice[1]] };
+	if (rec.id != null) {
+		if (typeof rec.id !== 'number' || !Number.isInteger(rec.id) || rec.id < 1) {
+			throw new Error('invalid quiz position');
+		}
+		position.id = rec.id;
+	}
+	return position;
 }
 
 function isDie(value: unknown): value is number {
