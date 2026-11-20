@@ -8,15 +8,15 @@ import (
 
 // QuizAttempt is one graded answer and the rating it produced.
 type QuizAttempt struct {
-	ID           int64
-	PlayerID     string
-	PlayedAt     int64
-	XGID         string
-	Dice         string
-	Move         string
-	EquityLoss   float64
-	RatingBefore float64
-	RatingAfter  float64
+	ID           int64   `json:"id"`
+	PlayerID     string  `json:"playerId"`
+	PlayedAt     int64   `json:"playedAt"`
+	XGID         string  `json:"xgid"`
+	Dice         string  `json:"dice"`
+	Move         string  `json:"move"`
+	EquityLoss   float64 `json:"equityLoss"`
+	RatingBefore float64 `json:"ratingBefore"`
+	RatingAfter  float64 `json:"ratingAfter"`
 }
 
 // QuizAnswer is one graded answer to record.
@@ -28,6 +28,15 @@ type QuizAnswer struct {
 	Loss       float64
 	Difficulty float64
 	Choices    int
+}
+
+// QuizPosition is a curated position used by ranked quiz mode.
+type QuizPosition struct {
+	ID     int64
+	XGID   string
+	Dice   [2]int
+	Tier   string
+	Active bool
 }
 
 func (d *DB) migrateQuiz() error {
@@ -46,7 +55,80 @@ CREATE TABLE IF NOT EXISTS quiz_attempt (
   rating_before REAL NOT NULL,
   rating_after  REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS quiz_position (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  xgid       TEXT NOT NULL,
+  die_one    INTEGER NOT NULL CHECK (die_one BETWEEN 1 AND 6),
+  die_two    INTEGER NOT NULL CHECK (die_two BETWEEN 1 AND 6),
+  tier       TEXT NOT NULL DEFAULT 'core' CHECK (tier IN ('core', 'advanced')),
+  active     INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  UNIQUE (xgid, die_one, die_two)
+);
+CREATE INDEX IF NOT EXISTS idx_quiz_position_active ON quiz_position(active);
 `)
+	if err != nil {
+		return err
+	}
+	return d.ensureQuizPositionTierColumn()
+}
+
+func (d *DB) ensureQuizPositionTierColumn() error {
+	found, err := d.columnExists("quiz_position", "tier")
+	if err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = d.sql.Exec(`ALTER TABLE quiz_position ADD COLUMN tier TEXT NOT NULL DEFAULT 'core'`)
+	return err
+}
+
+// AddQuizPosition inserts one curated ranked-quiz position. Duplicate positions
+// are ignored so a later population job can safely be rerun.
+func (d *DB) AddQuizPosition(xgid string, dice [2]int) error {
+	return d.AddCuratedQuizPosition(xgid, dice, "core")
+}
+
+// AddCuratedQuizPosition inserts one curated ranked-quiz position with a
+// difficulty tier. Duplicate positions are ignored.
+func (d *DB) AddCuratedQuizPosition(xgid string, dice [2]int, tier string) error {
+	if xgid == "" || dice[0] < 1 || dice[0] > 6 || dice[1] < 1 || dice[1] > 6 {
+		return fmt.Errorf("invalid quiz position")
+	}
+	if tier != "core" && tier != "advanced" {
+		return fmt.Errorf("invalid quiz tier %q", tier)
+	}
+	_, err := d.sql.Exec(`
+INSERT INTO quiz_position (xgid, die_one, die_two, tier) VALUES (?, ?, ?, ?)
+ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier)
+	return err
+}
+
+// RandomQuizPosition returns one active curated position, or nil when the
+// ranked quiz bank has not been populated yet.
+func (d *DB) RandomQuizPosition() (*QuizPosition, error) {
+	var p QuizPosition
+	var active int
+	err := d.sql.QueryRow(`
+SELECT id, xgid, die_one, die_two, tier, active
+ FROM quiz_position WHERE active=1 AND instr(xgid, ':-1:') = 0 ORDER BY RANDOM() LIMIT 1`).Scan(
+		&p.ID, &p.XGID, &p.Dice[0], &p.Dice[1], &p.Tier, &active)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.Active = active != 0
+	return &p, nil
+}
+
+// DeleteNonWhiteQuizPositions removes legacy/generated positions where Black
+// was to move. Ranked quiz always presents the human as White.
+func (d *DB) DeleteNonWhiteQuizPositions() error {
+	_, err := d.sql.Exec(`DELETE FROM quiz_position WHERE instr(xgid, ':-1:') > 0`)
 	return err
 }
 

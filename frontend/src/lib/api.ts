@@ -95,6 +95,27 @@ export type RatingsResponse = {
 	pairs: PairStat[];
 };
 
+export type QuizAttempt = {
+	id: number;
+	playerId: string;
+	playedAt: number;
+	xgid: string;
+	dice: string;
+	move: string;
+	equityLoss: number;
+	ratingBefore: number;
+	ratingAfter: number;
+};
+
+export type QuizRatingResponse = {
+	rating: number;
+	attempts: QuizAttempt[];
+};
+
+export function fetchQuizRating() {
+	return req<QuizRatingResponse>('/api/v1/quiz/rating');
+}
+
 /** Bot ladder ids (+ legacy aliases accepted by server). */
 export type Difficulty =
 	| 'random'

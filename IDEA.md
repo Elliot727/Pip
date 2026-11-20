@@ -49,7 +49,9 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 - **Position analysis** — ranked checker plays with cubeless money equity, loss vs best, and win/gammon/backgammon probs. Live games and `POST /api/v1/analyze` both use this static cubeless ranking (`RankedStaticMoves`), not the ply search. A `depth` on `/analyze` must be empty or a real ladder id; every accepted id returns that same ranking
 - **Live move grade** — after a human checker decision with a real choice, the session carries a grade (`lastGrade`)
-- **Quiz** — `POST /api/v1/quiz/answer` grades one full turn (rank, loss, grade, best notation) and does not write history. `GET /api/v1/quiz/next` returns `{xgid, dice}` for a random saved decision at the blunder-bank cutoff (doubtful or worse, and more than one legal play). `source=mine` is a human decision, `source=bot` is a bot decision, and `source=mixed` draws from both. An optional `tag` keeps decisions whose best-play coach tag matches (hit, prime, race, bear off, anchor, and the rest); the played move is used when the log has no candidates. The response never includes the answer. Any other `source` is 400. No match is 204. The on-board drill uses the local blunder bank, not these two routes
+- **Ranked quiz** — `GET /api/v1/quiz/next?source=ranked` returns a random curated `{xgid, dice}` from the server-side `quiz_position` bank. `POST /api/v1/quiz/answer` grades one full turn (rank, loss, grade, best notation) and updates the persistent quiz rating and attempt log. The response never includes the answer; an empty bank is 204. The bank will be populated separately from researched positions
+- **Drill mistakes** — the on-board trainer uses only the browser-local blunder bank and FSRS schedule. It is personal practice and never changes the ranked quiz rating
+- **Quiz bank seeding** — `go run ./cmd/seedquiz` adds a reproducible initial bank (500 core and 500 advanced by default) from legal self-play positions scored by the same static evaluator used for grading. Re-running is safe; researched/imported positions can be added later
 - **Blunder classification** — top / good / doubtful / error / blunder (thresholds in §5, served by `GET /api/v1/config/grades`)
 - **Cube decision trainer** — double / take / drop / beaver (planned)
 
@@ -130,7 +132,7 @@ Elliot’s call for a later session. Not in the code yet. Until then, play and a
 
 ### B. Quiz mode
 
-1. Load a position you missed (blunder bank, or `GET /api/v1/quiz/next` with `source=mine`, `bot`, or `mixed`)  
+1. Load a curated position from `GET /api/v1/quiz/next?source=ranked`
 2. Hide rankings  
 3. User plays a full legal move  
 4. Reveal rank of their move, equity loss, and top alternatives  
@@ -230,7 +232,8 @@ Routes as registered in `backend/internal/api/server.go`.
 | POST   | `/api/v1/moves` | Legal moves for a position |
 | POST   | `/api/v1/analyze` | Ranked cubeless-money moves, losses, and grades |
 | POST   | `/api/v1/quiz/answer` | Grade one played turn |
-| GET    | `/api/v1/quiz/next` | A past mistake (`source=mine`, `bot`, or `mixed`; optional `tag`) |
+| GET    | `/api/v1/quiz/next?source=ranked` | A curated ranked-quiz position from the database |
+| GET    | `/api/v1/quiz/rating` | Current quiz rating and chronological attempt history |
 | POST   | `/api/v1/spectate` | Bot-vs-bot game, as playback frames |
 
 ### Tech notes

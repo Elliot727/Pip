@@ -3,8 +3,8 @@ import { encodeXGID, type LocalBoard } from './boardLogic';
 import { applyReview, loadBank, saveBank, updateCard, type BlunderBank } from './blunderBank';
 import { ratingFromLoss, type Rating } from './fsrs';
 
-/** Quiz positions are the player's own misses. Other sources are rejected. */
-export const QUIZ_SOURCE = 'mine';
+/** Ranked quiz positions come from the curated server-side bank. */
+export const QUIZ_SOURCE = 'ranked';
 
 export type QuizPosition = {
 	xgid: string;
@@ -37,7 +37,7 @@ const BASE = import.meta.env.VITE_API_URL ?? '';
 
 export function quizNextPath(source: string = QUIZ_SOURCE): string {
 	if (source !== QUIZ_SOURCE) {
-		throw new Error(`invalid source ${JSON.stringify(source)}: want mine`);
+		throw new Error(`invalid source ${JSON.stringify(source)}: want ranked`);
 	}
 	return `/api/v1/quiz/next?source=${QUIZ_SOURCE}`;
 }
@@ -75,7 +75,7 @@ export function parseQuizGrade(body: unknown): QuizGrade {
 	return grade;
 }
 
-/** Same rating the drill stores. Rank 1 is the best play; anything else uses ratingFromLoss. */
+/** Same rating formula used by ranked quiz answers. */
 export function ratingForQuizGrade(grade: QuizGrade, reps: number, originalLossMilli: number): Rating {
 	if (grade.rank === 1) return reps >= 2 ? 4 : 3;
 	return ratingFromLoss(Math.round(grade.loss * 1000), originalLossMilli);

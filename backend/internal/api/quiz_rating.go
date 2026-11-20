@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -11,6 +12,29 @@ import (
 	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/rating"
 )
+
+type quizRatingResponse struct {
+	Rating   float64          `json:"rating"`
+	Attempts []db.QuizAttempt `json:"attempts"`
+}
+
+func (s *Server) quizRating(w http.ResponseWriter, r *http.Request) {
+	if s.Store == nil {
+		writeJSON(w, http.StatusOK, quizRatingResponse{Rating: rating.DefaultQuizRating, Attempts: []db.QuizAttempt{}})
+		return
+	}
+	current, err := s.Store.QuizRating(rating.HumanID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	attempts, err := s.Store.ListQuizAttempts(rating.HumanID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, quizRatingResponse{Rating: current, Attempts: attempts})
+}
 
 // gradeQuiz validates one graded answer, then updates the rating and writes
 // one attempt row. A nil store is the in-memory test server: it returns the

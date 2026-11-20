@@ -97,7 +97,8 @@ type quizNextResponse struct {
 	Dice [2]int `json:"dice"`
 }
 
-// quizNext returns a random saved decision.
+// quizNext returns a random curated ranked-bank position, or a legacy saved
+// decision when source=mine, bot, or mixed is requested.
 // source=mine is a human decision, source=bot is a bot decision, and
 // source=mixed draws from both. An optional tag keeps decisions whose coach
 // tag matches. The body is {xgid, dice} and never includes the answer.
@@ -105,6 +106,22 @@ type quizNextResponse struct {
 func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 	source := strings.TrimSpace(r.URL.Query().Get("source"))
 	switch source {
+	case "ranked":
+		if s.Store == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		position, err := s.Store.RandomQuizPosition()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if position == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, http.StatusOK, quizNextResponse{XGID: position.XGID, Dice: position.Dice})
+		return
 	case "mine", "bot", "mixed":
 	default:
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid source %q: want mine, bot, or mixed", source))

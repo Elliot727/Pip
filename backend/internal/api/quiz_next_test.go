@@ -179,6 +179,26 @@ func TestQuizNext(t *testing.T) {
 	}
 }
 
+func TestQuizNextRankedReadsCuratedBank(t *testing.T) {
+	h := newHistoryHandler(t, func(t *testing.T, database *db.DB) {
+		t.Helper()
+		if err := database.AddQuizPosition(quizOpeningXGID(), [2]int{3, 1}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	rec := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200, body %s", rec.Code, rec.Body.Bytes())
+	}
+	var got quizNextResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.XGID != quizOpeningXGID() || got.Dice != [2]int{3, 1} {
+		t.Fatalf("got %+v, want curated opening position", got)
+	}
+}
+
 func TestMoveTags(t *testing.T) {
 	board := func(points map[int]int8, turn bg.Color) bg.Board {
 		var b bg.Board
