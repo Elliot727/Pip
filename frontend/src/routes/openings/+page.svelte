@@ -2,8 +2,6 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import Board from '$lib/components/Board.svelte';
-	import { getOpeningMoves, type Move, type Play } from '$lib/api';
-	import { normalizeLegalMoves } from '$lib/analyze';
 	import {
 		applyPlay,
 		applyPlays,
@@ -15,13 +13,13 @@
 		matchingMoves,
 		playsToDestination,
 		startingBoard,
-		usedDiceForPlays,
 		type FlySpec,
 		type LocalBoard
 	} from '$lib/boardLogic';
+	import { getOpeningMoves, type Move, type Play } from '$lib/api';
+	import { normalizeLegalMoves } from '$lib/analyze';
 	import {
 		OPENINGS,
-		formatOpeningPlays,
 		gradeOpening,
 		nextOpeningIndex,
 		openingPoints,
@@ -35,13 +33,12 @@
 	const themeCss = themeStyle(getTheme(loadThemeId()));
 
 	let lessonIndex = $state(0);
-	let lesson = $state(OPENINGS[0] as OpeningLesson);
+	let lesson = $state(OPENINGS[0] as OpeningLesson | null);
 	let board = $state(null as LocalBoard | null);
-	let startBoard = $state(startingBoard() as LocalBoard);
+	let startBoard = $state(null as LocalBoard | null);
 	let moves = $state([] as Move[]);
 	let grade = $state(null as OpeningGrade | null);
 	let played = $state([] as Play[]);
-	let revealed = $state(false);
 	let errMsg = $state(null as string | null);
 	let loading = $state(true);
 	let animating = $state(false);
@@ -51,11 +48,11 @@
 	let flyWait = $state(null as (() => void) | null);
 	let flyId = 0;
 	let statusLine = $state('');
-	let displayDice = $state([...OPENINGS[0].dice] as [number, number]);
+	let displayDice = $state([1, 1] as [number, number]);
 	let diceRollId = $state(0);
 
 	const yourTurn = $derived(
-		!!lesson && !grade && !revealed && !loading && !animating && !!board
+		!!lesson && !grade && !loading && !animating && !!board
 	);
 	const selectableFrom = $derived(
 		yourTurn && selectedFrom === null ? legalFroms(moves, partial) : selectedFrom !== null ? [selectedFrom] : []
@@ -63,14 +60,11 @@
 	const selectableTo = $derived(
 		yourTurn && selectedFrom !== null ? legalTos(moves, partial, selectedFrom) : []
 	);
-	const preferredPoints = $derived(lesson && (grade || revealed) ? openingPoints(lesson.preferred) : []);
+	const preferredPoints = $derived(grade && lesson ? openingPoints(lesson.preferred) : []);
 	const playedPoints = $derived(grade ? openingPoints(played) : []);
 	const bannerMsg = $derived.by(() => {
 		if (errMsg) return errMsg;
 		if (grade && lesson) return openingResultBanner(grade, lesson.explanation);
-		if (revealed && lesson) {
-			return `Preferred · ${formatOpeningPlays(lesson.preferred)} · ${lesson.explanation}`;
-		}
 		if (lesson) return `Play the ${openingRollLabel(lesson.dice)} opening`;
 		return 'Loading the opening book…';
 	});
@@ -104,34 +98,30 @@
 		});
 	}
 
-	function resetTurn(next: OpeningLesson) {
+	async function loadOpening(index: number) {
+		const next = OPENINGS[index];
+		if (!next) return;
 		partial = [];
 		selectedFrom = null;
 		grade = null;
 		played = [];
-		revealed = false;
 		errMsg = null;
 		statusLine = '';
 		fly = null;
-		lesson = next;
-		startBoard = startingBoard();
-		board = cloneBoard(startBoard);
-		displayDice = [...next.dice];
-		diceRollId += 1;
-	}
-
-	async function loadOpening(index: number) {
-		const next = OPENINGS[index];
-		if (!next) return;
 		lessonIndex = index;
-		resetTurn(next);
+		lesson = next;
 		loading = true;
 		try {
 			const legal = await getOpeningMoves(next.dice[0], next.dice[1]);
 			moves = normalizeLegalMoves(legal.legalMoves);
+			startBoard = startingBoard();
+			board = cloneBoard(startBoard);
+			displayDice = [...next.dice];
+			diceRollId += 1;
 		} catch (e) {
 			moves = [];
-			board = startingBoard();
+			startBoard = null;
+			board = null;
 			errMsg = e instanceof Error ? e.message : String(e);
 		} finally {
 			loading = false;
@@ -142,41 +132,10 @@
 		void loadOpening(nextOpeningIndex(lessonIndex));
 	}
 
-	function pickRoll(raw: string) {
-		const index = OPENINGS.findIndex((item) => openingRollLabel(item.dice) === raw);
-		if (index >= 0) void loadOpening(index);
-	}
-
 	function score(plays: Play[]) {
 		if (!lesson) return;
 		played = plays;
 		grade = gradeOpening(lesson, plays);
-	}
-
-	async function showPreferred() {
-		if (loading || animating || !lesson || !startBoard) return;
-		partial = [];
-		selectedFrom = null;
-		grade = null;
-		played = [];
-		revealed = true;
-		errMsg = null;
-		board = cloneBoard(startBoard);
-		animating = true;
-		try {
-			for (const play of lesson.preferred) {
-				statusLine = `Preferred: ${formatPlay(play)}`;
-				await animateFly(play);
-				if (!board) break;
-				board = applyPlay(board, play, 'white');
-				fly = null;
-				partial = [...partial, play];
-			}
-		} finally {
-			animating = false;
-			fly = null;
-			statusLine = '';
-		}
 	}
 
 	async function onPoint(id: number) {
@@ -227,7 +186,6 @@
 		partial = partial.slice(0, -1);
 		board = applyPlays(cloneBoard(startBoard), partial);
 		selectedFrom = null;
-		revealed = false;
 	}
 </script>
 
@@ -235,46 +193,22 @@
 	<header class="chrome">
 		<div class="brand">
 			<span class="logo">PIP</span>
-			<span class="mode">Openings · {lessonIndex + 1}/{OPENINGS.length}</span>
+			<span class="mode">Openings</span>
 		</div>
 		<div class="hud">
-			<div class="hud-card quiet" title={lesson.explanation}>
-				<strong>{openingRollLabel(lesson.dice)}</strong>
-				<span>{lesson.explanation}</span>
+			<div class="hud-card quiet">
+				<strong>Opening book</strong>
+				<span>{lesson ? `${openingRollLabel(lesson.dice)} · ${lessonIndex + 1} of ${OPENINGS.length}` : '15 money-play rolls'}</span>
 			</div>
 		</div>
 		<div class="actions">
-			<select
-				class="speed"
-				aria-label="Opening roll"
-				value={openingRollLabel(lesson.dice)}
-				onchange={(e) => pickRoll((e.currentTarget as HTMLSelectElement).value)}
-				disabled={loading || animating}
-			>
-				{#each OPENINGS as item}
-					<option value={openingRollLabel(item.dice)}>{openingRollLabel(item.dice)}</option>
-				{/each}
-			</select>
 			{#if partial.length && !grade}
 				<button type="button" class="ghost" onclick={undoPartial} disabled={animating}>Undo</button>
 			{/if}
-			<button
-				type="button"
-				class="ghost"
-				onclick={() => void showPreferred()}
-				disabled={loading || animating}
-			>
-				Show play
-			</button>
-			{#if grade || revealed}
+			{#if grade}
 				<button type="button" class="new" onclick={loadNext} disabled={loading || animating}>Next</button>
 			{:else}
-				<button
-					type="button"
-					class="ghost"
-					onclick={loadNext}
-					disabled={loading || animating || !!partial.length}
-				>
+				<button type="button" class="ghost" onclick={loadNext} disabled={loading || animating || !!partial.length}>
 					Skip
 				</button>
 			{/if}
@@ -299,9 +233,8 @@
 		{#if board}
 			<Board
 				{board}
-				dice={[...displayDice]}
+				dice={lesson ? [...displayDice] : []}
 				diceKey={diceRollId}
-				diceUsed={usedDiceForPlays(partial, displayDice, 'white')}
 				movesLeft={movesLeft()}
 				{selectableFrom}
 				{selectableTo}
@@ -348,10 +281,7 @@
 		--control-radius: 0.5625rem;
 		height: 100%;
 		max-height: 100%;
-		width: 100%;
-		max-width: 100%;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: auto auto minmax(0, 1fr);
 		min-height: 0;
 		background: var(--app-bg, #0e0c0a);
@@ -396,7 +326,6 @@
 	.hud {
 		justify-self: center;
 		min-width: 0;
-		max-width: 100%;
 	}
 	.hud-card {
 		display: flex;
@@ -408,25 +337,15 @@
 		background: color-mix(in srgb, var(--chrome-1) 55%, #000);
 		box-shadow: inset 0 1px 0 #fff1;
 		white-space: nowrap;
-		max-width: 100%;
-		min-width: 0;
 	}
 	.hud-card.quiet {
 		gap: 0.85rem;
 		color: var(--muted);
 		font-size: 0.82rem;
-		max-width: 100%;
-		min-width: 0;
 	}
 	.hud-card.quiet strong {
 		color: var(--ink);
 		font-weight: 750;
-		flex-shrink: 0;
-	}
-	.hud-card.quiet span {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		min-width: 0;
 	}
 	.actions {
 		display: flex;
@@ -435,7 +354,6 @@
 		justify-self: end;
 		justify-content: flex-end;
 		min-width: 0;
-		flex-wrap: wrap;
 	}
 	.new,
 	.ghost {
@@ -458,9 +376,7 @@
 	.new:hover:not(:disabled) {
 		filter: brightness(1.08);
 	}
-	.new:disabled,
-	.ghost:disabled,
-	.speed:disabled {
+	.new:disabled {
 		opacity: 0.5;
 		cursor: wait;
 	}
@@ -474,21 +390,9 @@
 		border-color: color-mix(in srgb, var(--accent) 70%, transparent);
 	}
 	.new:focus-visible,
-	.ghost:focus-visible,
-	.speed:focus-visible {
+	.ghost:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
-	}
-	.speed {
-		min-height: var(--control-h);
-		border: 1px solid var(--chrome-border);
-		border-radius: var(--control-radius);
-		background: var(--chrome-1);
-		color: var(--ink);
-		padding: 0 var(--ui-2);
-		font-family: inherit;
-		font-size: 0.8125rem;
-		font-weight: 650;
 	}
 
 	.banner {
@@ -579,7 +483,6 @@
 	@media (max-width: 720px) {
 		.app {
 			padding-top: env(safe-area-inset-top, 0);
-			overflow-x: hidden;
 		}
 		.chrome {
 			display: flex;
@@ -590,7 +493,6 @@
 			padding-left: max(0.6rem, env(safe-area-inset-left));
 			padding-right: max(0.6rem, env(safe-area-inset-right));
 			min-height: 0;
-			max-width: 100%;
 		}
 		.brand {
 			flex: 1 1 auto;
@@ -604,24 +506,18 @@
 			order: 3;
 			flex: 1 1 100%;
 			width: 100%;
-			min-width: 0;
-			max-width: 100%;
 		}
 		.hud-card {
 			width: 100%;
-			max-width: 100%;
 			justify-content: space-between;
 			border-radius: 10px;
 			padding: 0.35rem 0.65rem;
 			gap: 0.5rem;
 		}
 		.actions {
-			flex: 1 1 100%;
-			width: 100%;
-			max-width: 100%;
+			flex: 0 0 auto;
 			gap: 0.35rem;
-			margin-left: 0;
-			justify-content: flex-end;
+			margin-left: auto;
 		}
 		.new,
 		.ghost {
