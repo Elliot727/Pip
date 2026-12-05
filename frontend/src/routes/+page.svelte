@@ -138,6 +138,7 @@
 	let seedInput = $state('');
 	let seedCopied = $state(false);
 	let seedCopyTimer: ReturnType<typeof setTimeout> | null = null;
+	let resignArmed = $state(false);
 	let analyzeOpen = $state(false);
 	let analyzeXgid = $state('');
 	let analyzeXgidLoaded = $state('');
@@ -478,6 +479,7 @@
 		raceSeen = false; raceAlert = false; equityTrail = []; resultOpen = false;
 		if (seedCopyTimer) { clearTimeout(seedCopyTimer); seedCopyTimer = null; }
 		seedCopied = false;
+		resignArmed = false;
 		revealGrade(undefined);
 		statusLine = 'Starting…';
 		try {
@@ -752,7 +754,7 @@
 
 	async function resign() {
 		if (!game || game.gameOver || loading || animating) return;
-		if (!confirm('Resign this game? It counts as a rated loss.')) return;
+		resignArmed = false;
 		loading = true;
 		errMsg = null;
 		try {
@@ -1528,7 +1530,12 @@
 				<button type="button" class="ghost" onclick={rollNow} disabled={loading || animating}>Roll</button>
 			{/if}
 			{#if game && !game.gameOver}
-				<button type="button" class="ghost" onclick={resign} disabled={loading || animating}>Resign</button>
+				{#if resignArmed}
+					<button type="button" class="ghost" onclick={() => (resignArmed = false)} disabled={loading || animating}>Cancel</button>
+					<button type="button" class="ghost" onclick={resign} disabled={loading || animating}>Confirm resign</button>
+				{:else}
+					<button type="button" class="ghost" onclick={() => (resignArmed = true)} disabled={loading || animating}>Resign</button>
+				{/if}
 			{/if}
 			<button type="button" class="new" aria-label={errMsg && !game ? 'Retry' : 'New game'} onclick={() => newGame()} disabled={loading || animating}>
 				{errMsg && !game ? 'Retry' : 'New game'}
@@ -1660,7 +1667,7 @@
 			>
 			<button type="button" class="ghost" onclick={copyXGID} disabled={!game?.xgid}>Copy</button>
 			<input
-				class="xgid-in seed-in"
+				class="xgid-in"
 				type="text"
 				inputmode="numeric"
 				placeholder="Seed"
@@ -2100,11 +2107,6 @@
 		color: var(--ui-to, #7dcea0);
 		font-weight: 600;
 	}
-	.seed-in {
-		flex: 0 0 auto;
-		width: 8.5rem;
-		min-width: 6rem;
-	}
 
 	@media (max-width: 1280px) {
 		.chrome {
@@ -2357,14 +2359,6 @@
 	.result-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: var(--ui-2); margin-bottom: var(--ui-4); }
 	.result-stats span { padding: var(--ui-3); border-radius: var(--control-radius); background: #0003; color: var(--muted); font-size: 0.75rem; }
 	.result-stats b { display: block; color: var(--ink); font-size: 1rem; }
-	.result-seed {
-		margin: calc(var(--ui-4) * -1) 0 var(--ui-4);
-		color: var(--muted);
-		font-size: 0.75rem;
-		font-family: ui-monospace, monospace;
-		font-variant-numeric: tabular-nums;
-	}
-	.result-seed b { color: var(--ink); font-weight: 650; }
 	.result-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--ui-2); }
 	@keyframes alert-in { from { opacity: 0; transform: translate(-50%, -8px); } }
 
