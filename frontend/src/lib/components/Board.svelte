@@ -47,11 +47,12 @@
 		onFlyEnd,
 		onPoint,
 		statusLine = '',
-		cubeValue = 1,
+		cubeValue,
 		cubeOwner = 'centre',
 		pendingDouble = ''
 	}: Props = $props();
 
+	const showCube = $derived(cubeValue != null);
 	const cubeFace = $derived(normalizedCubeValue(cubeValue));
 	const cubeSide = $derived(cubeOwnerOf(cubeOwner));
 	const cubeLabel = $derived(cubeFaceLabel(cubeFace, cubeSide, pendingDouble));
@@ -407,7 +408,7 @@
 		</div>
 
 		<div class="mid">
-			{#if cubeSide === 'centre'}
+			{#if showCube && cubeSide === 'centre'}
 				<div
 					class="cube"
 					class:pending={!!pendingDouble}
@@ -536,17 +537,19 @@
 					<span class="chk b" style:--j={j}></span>
 				{/each}
 			</div>
-			<span class="tray-n bot">{offB}/15</span>
-			{#if cubeSide === 'black'}
-				<div
-					class="cube docked owned-b"
-					class:pending={!!pendingDouble}
-					aria-label={cubeLabel}
-					title={cubeLabel}
-				>
-					<span>{cubeFace}</span>
-				</div>
-			{/if}
+			<div class="tray-foot">
+				{#if showCube && cubeSide === 'black'}
+					<div
+						class="cube docked owned-b"
+						class:pending={!!pendingDouble}
+						aria-label={cubeLabel}
+						title={cubeLabel}
+					>
+						<span>{cubeFace}</span>
+					</div>
+				{/if}
+				<span class="tray-n bot">{offB}/15</span>
+			</div>
 		</button>
 		<button
 			type="button"
@@ -575,17 +578,19 @@
 					<span class="chk w" style:--j={j}></span>
 				{/each}
 			</div>
-			<span class="tray-n you">{offW}/15</span>
-			{#if cubeSide === 'white'}
-				<div
-					class="cube docked"
-					class:pending={!!pendingDouble}
-					aria-label={cubeLabel}
-					title={cubeLabel}
-				>
-					<span>{cubeFace}</span>
-				</div>
-			{/if}
+			<div class="tray-foot">
+				{#if showCube && cubeSide === 'white'}
+					<div
+						class="cube docked"
+						class:pending={!!pendingDouble}
+						aria-label={cubeLabel}
+						title={cubeLabel}
+					>
+						<span>{cubeFace}</span>
+					</div>
+				{/if}
+				<span class="tray-n you">{offW}/15</span>
+			</div>
 		</button>
 	</div>
 </div>
@@ -976,21 +981,30 @@
 			0 6px 14px #00000055,
 			inset 0 1px 0 #fff8;
 	}
+	.tray-foot {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.3rem;
+		flex-shrink: 0;
+		width: 100%;
+	}
 	.cube.docked {
-		position: absolute;
-		right: 5px;
-		width: min(32px, 72%);
-		height: auto;
-		aspect-ratio: 1;
-		font-size: 0.75rem;
-		z-index: 6;
-		pointer-events: none;
+		position: static;
+		width: 1.35rem;
+		height: 1.35rem;
+		font-size: 0.65rem;
+		border-radius: 5px;
+		box-shadow:
+			0 2px 0 #c4b59a,
+			0 3px 6px #0006,
+			inset 0 1px 0 #fff;
 	}
-	.bot-tray .cube.docked {
-		bottom: 6px;
-	}
-	.you-tray .cube.docked {
-		top: 6px;
+	.cube.docked.owned-b {
+		box-shadow:
+			0 2px 0 #a89880,
+			0 3px 6px #0006,
+			inset 0 1px 0 #fff8;
 	}
 	.cube.pending {
 		animation: pulse 1.1s ease-in-out infinite;
@@ -1268,9 +1282,9 @@
 			font-size: 0.78rem;
 		}
 		.cube.docked {
-			width: min(22px, 70%);
-			font-size: 0.62rem;
-			right: 3px;
+			width: 1.1rem;
+			height: 1.1rem;
+			font-size: 0.55rem;
 		}
 		.die {
 			width: 30px;

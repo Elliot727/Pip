@@ -204,10 +204,10 @@
 				: !!game && !game.gameOver && game.turn === 'white' && !loading && !animating
 	);
 	const liveCanDouble = $derived(
-		!!game && canOfferDouble(game) && !analyzeOpen && !trainerOpen && !spectatorOpen
+		yourTurn && !!game && canOfferDouble(game) && !analyzeOpen && !trainerOpen && !spectatorOpen
 	);
 	const liveAwaitingRoll = $derived(
-		!!game && awaitingRoll(game) && !analyzeOpen && !trainerOpen && !spectatorOpen
+		yourTurn && !!game && awaitingRoll(game) && !analyzeOpen && !trainerOpen && !spectatorOpen
 	);
 	const activeMoves = $derived(analyzeOpen ? analyzeMoves : trainerOpen ? trainerMoves : game?.legalMoves);
 	const movePartial = $derived(analyzeOpen ? analyzePartial : partial);
@@ -1223,6 +1223,7 @@
 		if (errMsg) return errMsg;
 		if (!game && !spectatorOpen) return 'Choose a bot to start — or New game for the same one';
 		if (animating && statusLine) return statusLine;
+		if (game?.message && /double|takes|drops|Crawford/i.test(game.message)) return game.message;
 		if (game?.lastBotPlays?.length) {
 			return `Last bot: ${game.lastBotPlays.map((p: Play) => formatPlay(p)).join(' · ')}`;
 		}
@@ -1645,7 +1646,7 @@
 				statusLine={boardStatusLine}
 				{onFlyEnd}
 				onPoint={onPoint}
-				cubeValue={analyzeOpen || trainerOpen || spectatorOpen ? 1 : (game?.cubeValue ?? 1)}
+				cubeValue={analyzeOpen || trainerOpen || spectatorOpen ? 1 : game?.cubeValue}
 				cubeOwner={analyzeOpen || trainerOpen || spectatorOpen ? 'centre' : (game?.cubeOwner ?? 'centre')}
 				pendingDouble={analyzeOpen || trainerOpen || spectatorOpen ? '' : (game?.pendingDouble ?? '')}
 			/>
@@ -1950,12 +1951,25 @@
 
 	@media (max-width: 1280px) {
 		.chrome {
-			grid-template-columns: auto 1fr auto;
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
 			gap: 0.75rem 1rem;
 			padding: 0.5rem 1rem;
 			min-height: 3.4rem;
 		}
+		.hud {
+			order: 3;
+			flex: 1 1 100%;
+			width: 100%;
+		}
+		.actions {
+			margin-left: auto;
+		}
 		.race-mid {
+			display: none;
+		}
+		.eq-wgb {
 			display: none;
 		}
 		.race-bar {
@@ -2380,6 +2394,7 @@
 		}
 		.actions {
 			flex: 0 0 auto;
+			flex-wrap: wrap;
 			gap: 0.35rem;
 			margin-left: auto;
 		}
