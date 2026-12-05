@@ -133,6 +133,15 @@ describe('quiz API', () => {
 		).rejects.toMatchObject({ kind: 'network', message: NETWORK_ERROR_MESSAGE });
 	});
 
+	it('treats an empty proxy 502 as unreachable', async () => {
+		await expect(fetchQuizNext(async () => new Response('', { status: 502, statusText: 'Bad Gateway' }))).rejects.toMatchObject(
+			{
+				kind: 'network',
+				message: NETWORK_ERROR_MESSAGE
+			}
+		);
+	});
+
 	it('loads legal moves with the quiz dice, not the dice baked into the XGID', async () => {
 		const points = Array<number>(25).fill(0);
 		points[6] = 1;
