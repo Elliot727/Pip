@@ -1,0 +1,8 @@
+.git
+.github
+bin
+frontend/node_modules
+frontend/build
+frontend/.svelte-kit
+frontend/.vscode
+**/*.md

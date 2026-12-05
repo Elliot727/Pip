@@ -1,0 +1,16 @@
+# Same-origin recipe: UI and /api on http://localhost:8080
+# SQLite lives in the pip-db volume (PIP_DB=/data/pip.db).
+# Do not set VITE_API_URL; the browser talks to this origin only.
+services:
+  pip:
+    build: .
+    ports:
+      - "8080:80"
+    volumes:
+      - pip-db:/data
+    environment:
+      PIP_DB: /data/pip.db
+    restart: unless-stopped
+
+volumes:
+  pip-db:
