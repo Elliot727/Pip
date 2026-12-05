@@ -17,6 +17,7 @@
 		type LocalBoard
 	} from '$lib/boardLogic';
 	import { describeApiError, fetchQuizRating, type Move, type Play } from '$lib/api';
+	import { playShortcut } from '$lib/keyboard';
 	import {
 		applyGradeToQuizHud,
 		fetchQuizBoard,
@@ -227,7 +228,15 @@
 		board = applyPlays(cloneBoard(startBoard), partial);
 		selectedFrom = null;
 	}
+
+	function onPlayKey(e: KeyboardEvent) {
+		const action = playShortcut(e);
+		if (action === 'escape') selectedFrom = null;
+		else if (action === 'undo') undoPartial();
+	}
 </script>
+
+<svelte:window onkeydown={onPlayKey} />
 
 <div class="app" style={themeCss}>
 	<header class="chrome">
