@@ -13,6 +13,7 @@
 		getHistory,
 		listHistory,
 		parseXgid,
+		doubleGame,
 		rollDice,
 		startGame,
 		startSpectatorMatch,
@@ -23,6 +24,13 @@
 		type Position,
 		type SpectatorMatch
 	} from '$lib/api';
+	import {
+		awaitingRoll,
+		canOfferDouble,
+		diceRolled,
+		matchHudLine,
+		shouldAutoRoll
+	} from '$lib/cube';
 	import {
 		analyzePayload,
 		boardFromPosition,
@@ -118,6 +126,7 @@
 	let drillCard = $state(null as BlunderCard | null);
 	let drillEmpty = $state('');
 	let difficulty = $state('ply2-full' as Difficulty);
+	let matchLength = $state(0);
 	let xgidInput = $state('');
 	let xgidOpen = $state(false);
 	let xgidMsg = $state(null as string | null);
@@ -193,6 +202,12 @@
 			: trainerOpen
 				? !loading && !animating && !trainerResult && !!drillCard
 				: !!game && !game.gameOver && game.turn === 'white' && !loading && !animating
+	);
+	const liveCanDouble = $derived(
+		!!game && canOfferDouble(game) && !analyzeOpen && !trainerOpen && !spectatorOpen
+	);
+	const liveAwaitingRoll = $derived(
+		!!game && awaitingRoll(game) && !analyzeOpen && !trainerOpen && !spectatorOpen
 	);
 	const activeMoves = $derived(analyzeOpen ? analyzeMoves : trainerOpen ? trainerMoves : game?.legalMoves);
 	const movePartial = $derived(analyzeOpen ? analyzePartial : partial);
@@ -270,6 +285,7 @@
 		try {
 			const saved = localStorage.getItem('pip-bot-v1');
 			if (saved && BOTS.some((b) => b.id === saved)) difficulty = saved as Difficulty;
+			if (localStorage.getItem('pip-match-v1') === '7') matchLength = 7;
 		} catch { /* ignore */ }
 		drillBank = loadBank();
 		local = startingBoard();
@@ -456,7 +472,9 @@
 		statusLine = 'Starting…';
 		try {
 			try { localStorage.setItem('pip-bot-v1', difficulty); } catch { /* ignore */ }
-			const g = await withRoll(await startGame(difficulty));
+			const g = await withRoll(
+				await startGame(difficulty, matchLength > 0 ? { matchLength } : undefined)
+			);
 			game = g;
 			equityTrail = [g.equity ?? 0];
 			// If bot moved first, animate from opening with bot's dice
@@ -464,25 +482,57 @@
 				local = startingBoard();
 				await animateBotResponse(g, local);
 				local = fromGame(g);
-				showYourDice(g);
+				showTurnDice(g);
 			} else {
 				local = fromGame(g);
-				showYourDice(g);
+				showTurnDice(g);
 			}
-			statusLine = '';
 			await autoPassIfNeeded();
 		} catch (e) {
 			errMsg = e instanceof Error ? e.message : String(e);
 		} finally {
 			loading = false;
 			animating = false;
+			restoreTurnStatus();
+		}
+	}
+
+	function restoreTurnStatus() {
+		if (game && awaitingRoll(game)) {
+			statusLine = canOfferDouble(game) ? 'Double or roll' : 'Roll';
+		} else {
 			statusLine = '';
 		}
 	}
 
+	function setMatchLength(n: 0 | 7) {
+		if (n === matchLength) {
+			if (!game || game.gameOver) void newGame();
+			return;
+		}
+		matchLength = n;
+		try {
+			localStorage.setItem('pip-match-v1', n === 7 ? '7' : 'money');
+		} catch {
+			/* ignore */
+		}
+		void newGame();
+	}
+
 	async function withRoll(g: GameState): Promise<GameState> {
-		if (g.gameOver || g.turn !== 'white' || (g.dice[0] && g.dice[1])) return g;
+		if (!shouldAutoRoll(g)) return g;
 		return rollDice(g.id);
+	}
+
+	function showTurnDice(g: GameState) {
+		if (diceRolled(g.dice)) {
+			showYourDice(g);
+			statusLine = `You roll ${g.dice[0]}–${g.dice[1]}`;
+			return;
+		}
+		displayDice = [0, 0];
+		diceOwner = 'you';
+		statusLine = canOfferDouble(g) ? 'Double or roll' : awaitingRoll(g) ? 'Roll' : '';
 	}
 
 	function whiteCannotMove(g: GameState): boolean {
@@ -551,8 +601,7 @@
 				await animateBotResponse(g, after);
 			}
 			local = fromGame(g);
-			showYourDice(g);
-			statusLine = `You roll ${g.dice[0]}–${g.dice[1]}`;
+			showTurnDice(g);
 		}
 	}
 
@@ -581,11 +630,8 @@
 				await animateBotResponse(g, afterHuman);
 			}
 			local = fromGame(g);
-			// Now switch to YOUR independent roll
-			showYourDice(g);
-			statusLine = `You roll ${g.dice[0]}–${g.dice[1]}`;
+			showTurnDice(g);
 			await sleep(200);
-			statusLine = '';
 			await autoPassIfNeeded();
 		} catch (e) {
 			errMsg = e instanceof Error ? e.message : String(e);
@@ -593,12 +639,79 @@
 			selectedFrom = null;
 			if (game) {
 				local = fromGame(game);
-				showYourDice(game);
+				if (diceRolled(game.dice)) showYourDice(game);
+				else {
+					displayDice = [0, 0];
+					diceOwner = 'you';
+				}
 			}
 		} finally {
 			loading = false;
 			animating = false;
-			statusLine = '';
+			restoreTurnStatus();
+		}
+	}
+
+	async function offerDouble() {
+		if (!game || loading || animating || !canOfferDouble(game)) return;
+		loading = true;
+		animating = true;
+		errMsg = null;
+		const prevGameNo = game.match?.game;
+		try {
+			statusLine = 'Doubling…';
+			let g = await doubleGame(game.id);
+			g = await withRoll(g);
+			const nextMatchGame = !!(prevGameNo != null && g.match && g.match.game !== prevGameNo);
+			game = g;
+			equityTrail = [...equityTrail, g.equity ?? 0];
+			if (g.gameOver) {
+				resultOpen = true;
+				void harvestBlunders();
+			}
+			revealGrade(g.lastGrade);
+			if (nextMatchGame && (g.botTurns?.length || g.lastBotPlays?.length)) {
+				local = startingBoard();
+				await animateBotResponse(g, local);
+			}
+			local = fromGame(g);
+			showTurnDice(g);
+			await autoPassIfNeeded();
+		} catch (e) {
+			errMsg = e instanceof Error ? e.message : String(e);
+			if (game) {
+				local = fromGame(game);
+				if (diceRolled(game.dice)) showYourDice(game);
+			}
+		} finally {
+			loading = false;
+			animating = false;
+			restoreTurnStatus();
+		}
+	}
+
+	async function rollNow() {
+		if (!game || loading || animating || !awaitingRoll(game)) return;
+		loading = true;
+		animating = true;
+		errMsg = null;
+		try {
+			statusLine = 'Rolling…';
+			const g = await rollDice(game.id);
+			game = g;
+			local = fromGame(g);
+			showTurnDice(g);
+			await autoPassIfNeeded();
+		} catch (e) {
+			errMsg = e instanceof Error ? e.message : String(e);
+			if (game) {
+				local = fromGame(game);
+				if (diceRolled(game.dice)) showYourDice(game);
+			}
+		} finally {
+			loading = false;
+			animating = false;
+			restoreTurnStatus();
 		}
 	}
 
@@ -609,7 +722,17 @@
 		for (let i = 1; i < equityTrail.length; i++) { const d = Math.abs(equityTrail[i] - equityTrail[i - 1]); if (d > swing) { swing = d; at = i; } }
 		const race = game.offWhite + game.offBlack > 0 ? `The bear-off finished ${game.offWhite}–${game.offBlack}.` : `The final pip count was ${game.pipWhite}–${game.pipBlack}.`;
 		const turning = swing > 0.12 ? `The biggest momentum change came around turn ${at}, swinging winning chances by about ${Math.round(swing * 50)} points.` : 'The game stayed relatively balanced without one decisive swing.';
-		return `${won ? 'You converted the position for the win.' : `${game.botName} took the game.`} ${turning} ${race}`;
+		const stake =
+			game.result && game.result.points
+				? ` The game was worth ${game.result.points} ${game.result.points === 1 ? 'point' : 'points'}.`
+				: '';
+		const match =
+			game.match
+				? game.match.over
+					? ` Match over ${game.match.scoreWhite}–${game.match.scoreBlack}.`
+					: ` Match ${game.match.scoreWhite}–${game.match.scoreBlack}.`
+				: '';
+		return `${won ? 'You converted the position for the win.' : `${game.botName} took the game.`} ${turning} ${race}${stake}${match}`;
 	}
 
 	function shareResult() {
@@ -620,7 +743,17 @@
 		x.fillStyle = '#e8c57a'; x.font = '900 54px system-ui'; x.fillText('PIP', 72, 90);
 		x.fillStyle = '#f3ebe0'; x.font = '700 64px system-ui'; x.fillText(game.winner === 'white' ? 'Victory' : 'Game complete', 72, 190);
 		x.font = '600 30px system-ui'; x.fillText(`You vs ${game.botName}`, 72, 250);
-		x.fillStyle = '#b9aa9b'; x.font = '26px system-ui'; x.fillText(`Final bear-off  ${game.offWhite}–${game.offBlack}`, 72, 320); x.fillText(`Pips  ${game.pipWhite}–${game.pipBlack}`, 72, 365); x.fillText(`Win chance  ${(game.winPct ?? liveWinPct).toFixed(0)}%`, 72, 410);
+		x.fillStyle = '#b9aa9b'; x.font = '26px system-ui';
+		const matchLine = game.match ? `Match  ${game.match.scoreWhite}–${game.match.scoreBlack}${game.match.crawford ? '  Crawford' : ''}` : '';
+		const stakeLine = game.result ? `${game.result.points} ${game.result.points === 1 ? 'point' : 'points'}` : '';
+		let y = 320;
+		if (matchLine || stakeLine) {
+			x.fillText([matchLine, stakeLine].filter(Boolean).join('   ·   '), 72, y);
+			y += 45;
+		}
+		x.fillText(`Final bear-off  ${game.offWhite}–${game.offBlack}`, 72, y); y += 45;
+		x.fillText(`Pips  ${game.pipWhite}–${game.pipBlack}`, 72, y); y += 45;
+		x.fillText(`Win chance  ${(game.winPct ?? liveWinPct).toFixed(0)}%`, 72, y);
 		x.fillStyle = '#f3ebe0'; x.font = '24px system-ui'; const story = gameStory(); x.fillText(story.slice(0, 78), 72, 495); x.fillText(story.slice(78, 156), 72, 530);
 		x.fillStyle = '#e8c57a'; x.font = '600 22px system-ui'; x.fillText('pip · backgammon', 72, 585);
 		const a = document.createElement('a'); a.download = `pip-result-${game.id}.png`; a.href = c.toDataURL('image/png'); a.click();
@@ -1130,14 +1263,7 @@
 			const g = await withRoll(await loadXGID(raw, difficulty));
 			game = g;
 			local = fromGame(g);
-			showYourDice(g);
-			if (g.lastBotPlays?.length) {
-				// bot may have moved if XGID was bot-to-play
-				showBotDice(g);
-				statusLine = `Bot rolls ${displayDice[0]}–${displayDice[1]}`;
-				// board already final; just set display
-				showYourDice(g);
-			}
+			showTurnDice(g);
 			xgidOpen = false;
 			xgidMsg = 'Position loaded';
 			setTimeout(() => (xgidMsg = null), 1500);
@@ -1147,7 +1273,7 @@
 		} finally {
 			loading = false;
 			animating = false;
-			statusLine = '';
+			restoreTurnStatus();
 		}
 	}
 </script>
@@ -1217,6 +1343,15 @@
 							>
 						{/if}
 					</div>
+					{#if game.match}
+						<span class="hud-split" aria-hidden="true"></span>
+						<div class="equity" title={matchHudLine(game.match)}>
+							<span class="eq-val">{game.match.scoreWhite}–{game.match.scoreBlack}</span>
+							<span class="eq-pct"
+								>{#if game.match.crawford}Crawford · {/if}{#if game.match.over}match over{:else}game {game.match.game}{/if}</span
+							>
+						</div>
+					{/if}
 				</div>
 			{/if}
 		</div>
@@ -1251,6 +1386,20 @@
 				>Continue</button>
 				<button type="button" class="ghost" onclick={closeAnalyze}>Exit</button>
 			{:else}
+			<select
+				class="speed"
+				aria-label="Game type"
+				title="Money game or 7-point Crawford match"
+				value={String(matchLength)}
+				disabled={loading || animating}
+				onchange={(e) => {
+					const v = Number((e.currentTarget as HTMLSelectElement).value);
+					setMatchLength(v === 7 ? 7 : 0);
+				}}
+			>
+				<option value="0">Money</option>
+				<option value="7">7-pt</option>
+			</select>
 			<BotPicker
 				value={difficulty}
 				onChange={(id) => {
@@ -1266,6 +1415,12 @@
 			/>
 			{#if partial.length && !animating}
 				<button type="button" class="ghost" onclick={undoPartial}>Undo</button>
+			{/if}
+			{#if liveCanDouble}
+				<button type="button" class="ghost" onclick={offerDouble} disabled={loading || animating}>Double</button>
+			{/if}
+			{#if liveAwaitingRoll}
+				<button type="button" class="ghost" onclick={rollNow} disabled={loading || animating}>Roll</button>
 			{/if}
 			<button type="button" class="new" onclick={newGame} disabled={loading || animating}>
 				New game
@@ -1412,7 +1567,17 @@
 			<span class="result-kicker">Game story</span>
 			<h2 id="result-title">{game.winner === 'white' ? 'You won' : `${game.botName} won`}</h2>
 			<p>{gameStory()}</p>
-			<div class="result-stats"><span><b>{game.offWhite}–{game.offBlack}</b> borne off</span><span><b>{game.pipWhite}–{game.pipBlack}</b> pips</span>{#if game.deltaElo !== undefined}<span><b>{game.deltaElo >= 0 ? '+' : ''}{game.deltaElo}</b> rating</span>{/if}</div>
+			<div class="result-stats">
+				{#if game.match}
+					<span><b>{game.match.scoreWhite}–{game.match.scoreBlack}</b> match{game.match.over ? '' : ` · game ${game.match.game}`}</span>
+				{/if}
+				{#if game.result}
+					<span><b>{game.result.points}</b> {game.result.points === 1 ? 'point' : 'points'}</span>
+				{/if}
+				<span><b>{game.offWhite}–{game.offBlack}</b> borne off</span>
+				<span><b>{game.pipWhite}–{game.pipBlack}</b> pips</span>
+				{#if game.deltaElo !== undefined}<span><b>{game.deltaElo >= 0 ? '+' : ''}{game.deltaElo}</b> rating</span>{/if}
+			</div>
 			<div class="result-actions"><button class="ghost" onclick={() => resultOpen = false}>Close</button><button class="new" onclick={shareResult}>Export result card</button><button class="new" onclick={newGame}>New game</button></div>
 		</dialog>
 	{/if}
@@ -1475,11 +1640,14 @@
 				analysisPlayedPoints={analyzeOpen ? analysisPlayedPoints : []}
 				turn={boardTurn}
 				gameOver={spectatorOpen ? spectatorIndex === (spectator?.frames.length ?? 1) - 1 : analyzeOpen ? analyzeGameOver : trainerOpen ? false : !!game?.gameOver}
-				disabled={spectatorOpen || !yourTurn}
+				disabled={spectatorOpen || !yourTurn || liveAwaitingRoll}
 				{fly}
 				statusLine={boardStatusLine}
 				{onFlyEnd}
 				onPoint={onPoint}
+				cubeValue={analyzeOpen || trainerOpen || spectatorOpen ? 1 : (game?.cubeValue ?? 1)}
+				cubeOwner={analyzeOpen || trainerOpen || spectatorOpen ? 'centre' : (game?.cubeOwner ?? 'centre')}
+				pendingDouble={analyzeOpen || trainerOpen || spectatorOpen ? '' : (game?.pendingDouble ?? '')}
 			/>
 			{#if analyzeOpen}
 				<aside class="cand-pane" aria-label="Ranked moves">
@@ -1746,7 +1914,6 @@
 		font-weight: 650;
 		white-space: nowrap;
 	}
-
 	.actions {
 		display: flex;
 		gap: var(--ui-2);
@@ -2004,7 +2171,7 @@
 	.result-kicker { color: var(--accent); font-size: 0.7rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
 	.result-card h2 { margin: var(--ui-2) 0; font-size: 1.75rem; }
 	.result-card p { margin: 0 0 var(--ui-4); color: var(--muted); line-height: 1.55; }
-	.result-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--ui-2); margin-bottom: var(--ui-4); }
+	.result-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: var(--ui-2); margin-bottom: var(--ui-4); }
 	.result-stats span { padding: var(--ui-3); border-radius: var(--control-radius); background: #0003; color: var(--muted); font-size: 0.75rem; }
 	.result-stats b { display: block; color: var(--ink); font-size: 1rem; }
 	.result-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--ui-2); }

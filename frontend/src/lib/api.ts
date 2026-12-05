@@ -28,6 +28,24 @@ export type GameState = {
 	pipBlack: number;
 	humanColor: string;
 	canMove?: boolean;
+	/** 1, 2, 4, …, 64. Owner is centre, white, or black. */
+	cubeValue?: number;
+	cubeOwner?: string;
+	/** white or black while a double waits for take/drop. */
+	pendingDouble?: string;
+	match?: {
+		length: number;
+		scoreWhite: number;
+		scoreBlack: number;
+		crawford: boolean;
+		game: number;
+		over: boolean;
+	};
+	result?: {
+		winner: string;
+		points: number;
+	};
+	seed?: number;
 	/** Cubeless money equity from your (white) view, about −3…+3 */
 	equity?: number;
 	/** P(you win) including gammons, 0–100 */
@@ -176,10 +194,16 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 	return data as T;
 }
 
-export function startGame(difficulty: Difficulty = 'ply2-full') {
+export function startGame(
+	difficulty: Difficulty = 'ply2-full',
+	opts?: { seed?: number; matchLength?: number }
+) {
+	const body: { difficulty: Difficulty; seed?: number; matchLength?: number } = { difficulty };
+	if (opts?.seed != null) body.seed = opts.seed;
+	if (opts?.matchLength != null && opts.matchLength > 0) body.matchLength = opts.matchLength;
 	return req<GameState>('/api/v1/game/start', {
 		method: 'POST',
-		body: JSON.stringify({ difficulty })
+		body: JSON.stringify(body)
 	});
 }
 
@@ -203,6 +227,11 @@ export function submitMove(id: string, plays: Play[]) {
 
 export function rollDice(id: string) {
 	return req<GameState>(`/api/v1/game/${id}/roll`, { method: 'POST' });
+}
+
+/** White offers the cube before rolling. The bot takes or drops immediately. */
+export function doubleGame(id: string) {
+	return req<GameState>(`/api/v1/game/${id}/double`, { method: 'POST' });
 }
 
 export function fetchRatings() {
