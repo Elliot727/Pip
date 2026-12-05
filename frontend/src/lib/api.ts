@@ -1,6 +1,32 @@
 // Dev: Vite proxies /api → :8080. Override with VITE_API_URL if needed.
 const BASE = import.meta.env.VITE_API_URL ?? '';
 
+export const NETWORK_ERROR_MESSAGE =
+	'Could not reach the API. Start the Go backend on :8080, or set VITE_API_URL.';
+
+export class ApiError extends Error {
+	readonly kind: 'network' | 'http';
+	readonly status?: number;
+
+	constructor(message: string, kind: 'network' | 'http', status?: number) {
+		super(message);
+		this.name = 'ApiError';
+		this.kind = kind;
+		this.status = status;
+	}
+}
+
+export function networkApiError(): ApiError {
+	return new ApiError(NETWORK_ERROR_MESSAGE, 'network');
+}
+
+export function describeApiError(err: unknown): string {
+	if (err instanceof ApiError) return err.message;
+	if (err instanceof TypeError) return NETWORK_ERROR_MESSAGE;
+	if (err instanceof Error) return err.message;
+	return String(err);
+}
+
 export type Play = { from: number; to: number };
 export type Move = { plays: Play[] };
 
@@ -139,13 +165,18 @@ export type Difficulty =
 	| 'expert';
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-	const res = await fetch(`${BASE}${path}`, {
-		...init,
-		headers: {
-			'Content-Type': 'application/json',
-			...(init?.headers ?? {})
-		}
-	});
+	let res: Response;
+	try {
+		res = await fetch(`${BASE}${path}`, {
+			...init,
+			headers: {
+				'Content-Type': 'application/json',
+				...(init?.headers ?? {})
+			}
+		});
+	} catch {
+		throw networkApiError();
+	}
 	const text = await res.text();
 	let data: unknown = null;
 	if (text) {
@@ -155,15 +186,17 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 			// Safari: non-JSON body (e.g. plain "404 page not found") throws
 			// "The string did not match the expected pattern." — surface status instead.
 			if (!res.ok) {
-				throw new Error(
+				throw new ApiError(
 					`${res.status} ${res.statusText || 'error'} on ${path}` +
 						(text.trim() ? `: ${text.trim().slice(0, 120)}` : '') +
 						(res.status === 404
 							? ' — restart the Go backend (new routes like /ratings need a rebuild).'
-							: '')
+							: ''),
+					'http',
+					res.status
 				);
 			}
-			throw new Error(`Invalid JSON from ${path}`);
+			throw new ApiError(`Invalid JSON from ${path}`, 'http');
 		}
 	}
 	if (!res.ok) {
@@ -171,7 +204,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 			data && typeof data === 'object' && data !== null && 'error' in data
 				? String((data as { error: unknown }).error)
 				: res.statusText || `HTTP ${res.status}`;
-		throw new Error(errMsg);
+		throw new ApiError(errMsg, 'http', res.status);
 	}
 	return data as T;
 }

@@ -16,7 +16,7 @@
 		type FlySpec,
 		type LocalBoard
 	} from '$lib/boardLogic';
-	import { fetchQuizRating, type Move, type Play } from '$lib/api';
+	import { describeApiError, fetchQuizRating, type Move, type Play } from '$lib/api';
 	import {
 		applyGradeToQuizHud,
 		fetchQuizBoard,
@@ -151,7 +151,7 @@
 			moves = [];
 			startBoard = null;
 			board = null;
-			errMsg = e instanceof Error ? e.message : String(e);
+			errMsg = describeApiError(e);
 		} finally {
 			loading = false;
 		}
@@ -169,7 +169,7 @@
 			liveRating = nextHud.rating;
 			lastChange = nextHud.lastChange;
 		} catch (e) {
-			errMsg = e instanceof Error ? e.message : String(e);
+			errMsg = describeApiError(e);
 			partial = [];
 			selectedFrom = null;
 			if (startBoard) board = cloneBoard(startBoard);
@@ -245,7 +245,9 @@
 			{#if partial.length && !grade}
 				<button type="button" class="ghost" onclick={undoPartial} disabled={animating}>Undo</button>
 			{/if}
-			{#if grade || empty}
+			{#if errMsg}
+				<button type="button" class="new" onclick={() => loadNext()} disabled={loading || animating}>Retry</button>
+			{:else if grade || empty}
 				<button type="button" class="new" onclick={() => loadNext()} disabled={loading || animating}>Next</button>
 			{:else}
 				<button type="button" class="ghost" onclick={() => loadNext()} disabled={loading || animating || !!partial.length}>
@@ -289,7 +291,12 @@
 			/>
 		{:else}
 			<div class="loading">
-				{errMsg ? 'Could not connect to server (:8080)' : QUIZ_LOADING}
+				{#if errMsg}
+					<p>{errMsg}</p>
+					<button type="button" class="new" onclick={() => loadNext()} disabled={loading || animating}>Retry</button>
+				{:else}
+					{QUIZ_LOADING}
+				{/if}
 			</div>
 		{/if}
 	</div>
@@ -500,10 +507,19 @@
 	}
 	.loading {
 		height: 100%;
-		display: grid;
-		place-items: center;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: var(--ui-3);
 		color: var(--muted);
 		font-size: 1.1rem;
+		text-align: center;
+		padding: var(--ui-4);
+	}
+	.loading p {
+		margin: 0;
+		max-width: 22rem;
 	}
 
 	@media (max-width: 1280px) {

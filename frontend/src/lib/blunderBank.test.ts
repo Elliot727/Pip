@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HistoryDetail, HistoryEvent, Play } from './api';
 import {
 	dueCards,
 	extractBlunders,
 	gradeAttempt,
+	harvestFailureNote,
+	harvestGames,
 	mergeCards,
 	pickCard,
 	positionKey,
@@ -363,5 +365,35 @@ describe('gradeAttempt', () => {
 			lossMilli: 80,
 			label: 'blunder'
 		});
+	});
+});
+
+describe('harvestGames', () => {
+	const plays: Play[] = [
+		{ from: 8, to: 5 },
+		{ from: 6, to: 5 }
+	];
+
+	it('merges fulfilled games and reports rejected ids without marking them harvested', async () => {
+		const empty: BlunderBank = { version: 1, cards: [], harvested: [] };
+		const ok = detail([decision({ lossMilli: 40, plays })], 'ok');
+		const { bank, failedIds } = await harvestGames(empty, [{ id: 'ok' }, { id: 'bad' }], async (id) => {
+			if (id === 'bad') throw new Error('boom');
+			return ok;
+		});
+		expect(failedIds).toEqual(['bad']);
+		expect(bank.harvested).toEqual(['ok']);
+		expect(bank.cards).toHaveLength(1);
+		expect(harvestFailureNote(failedIds.length)).toBe('Could not load 1 game into the blunder bank.');
+	});
+
+	it('skips already harvested games', async () => {
+		const bank: BlunderBank = { version: 1, cards: [], harvested: ['g1'] };
+		const load = vi.fn(async () => detail([]));
+		const result = await harvestGames(bank, [{ id: 'g1' }], load);
+		expect(load).not.toHaveBeenCalled();
+		expect(result.failedIds).toEqual([]);
+		expect(harvestFailureNote(0)).toBe('');
+		expect(harvestFailureNote(3)).toBe('Could not load 3 games into the blunder bank.');
 	});
 });

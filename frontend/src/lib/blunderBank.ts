@@ -139,6 +139,38 @@ export function mergeCards(bank: BlunderBank, incoming: BlunderCard[], gameId: s
 	return { version: 1, cards, harvested };
 }
 
+export type HarvestResult = { bank: BlunderBank; failedIds: string[] };
+
+export function harvestFailureNote(failedCount: number): string {
+	if (failedCount <= 0) return '';
+	const noun = failedCount === 1 ? 'game' : 'games';
+	return `Could not load ${failedCount} ${noun} into the blunder bank.`;
+}
+
+export async function harvestGames(
+	bank: BlunderBank,
+	games: { id: string }[],
+	loadGame: (id: string) => Promise<HistoryDetail>,
+	concurrency = 6
+): Promise<HarvestResult> {
+	let next = bank;
+	const missing = games.filter((g) => !next.harvested.includes(g.id));
+	const failedIds: string[] = [];
+	for (let i = 0; i < missing.length; i += concurrency) {
+		const batch = missing.slice(i, i + concurrency);
+		const settled = await Promise.allSettled(batch.map((g) => loadGame(g.id)));
+		for (let j = 0; j < settled.length; j++) {
+			const item = settled[j];
+			if (item.status !== 'fulfilled') {
+				failedIds.push(batch[j].id);
+				continue;
+			}
+			next = mergeCards(next, extractBlunders(item.value), item.value.id);
+		}
+	}
+	return { bank: next, failedIds };
+}
+
 export function cardErrorRate(card: BlunderCard) {
 	const recent = card.reviews.slice(-8);
 	if (!recent.length) return 1;

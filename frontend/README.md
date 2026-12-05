@@ -1,3 +1,19 @@
+# Pip frontend
+
+SvelteKit UI for Pip.
+
+## API URL and the Vite proxy
+
+In `npm run dev`, Vite proxies `/api` and `/health` to the Go backend at `http://localhost:8080` (see `vite.config.ts`). Leave `VITE_API_URL` unset in development so the browser calls same-origin `/api/...` and the proxy forwards them.
+
+Set `VITE_API_URL` at **build** time when the UI is not behind that proxy — for example a static host talking to a separate API origin. Do not include a trailing slash:
+
+```sh
+VITE_API_URL=https://api.example.com npm run build
+```
+
+The client prefixes paths such as `/api/v1/game/start`. A same-origin reverse proxy is the intended production setup; `VITE_API_URL` is the escape hatch.
+
 # sv
 
 Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
