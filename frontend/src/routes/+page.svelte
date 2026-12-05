@@ -156,6 +156,7 @@
 	let raceAlert = $state(false);
 	let equityTrail = $state([] as number[]);
 	let resultOpen = $state(false);
+	let resultDialog: HTMLDialogElement | undefined = $state();
 	let spectatorOpen = $state(false);
 	let spectator = $state(null as SpectatorMatch | null);
 	let spectatorIndex = $state(0);
@@ -281,6 +282,12 @@
 		if (spectatorIndex >= spectator.frames.length - 1) { spectatorPlaying = false; return; }
 		spectatorTimer = setTimeout(() => spectatorIndex += 1, spectatorSpeed);
 		return () => { if (spectatorTimer) clearTimeout(spectatorTimer); };
+	});
+
+	$effect(() => {
+		const el = resultDialog;
+		if (!resultOpen || !game?.gameOver || !el) return;
+		if (!el.open) el.showModal();
 	});
 
 	onMount(() => {
@@ -1390,23 +1397,23 @@
 
 		<div class="actions">
 			{#if spectatorOpen}
-				<button class="ghost" onclick={() => spectatorStep(-1)}>‹</button>
-				<button class="ghost" onclick={() => spectatorPlaying = !spectatorPlaying}>{spectatorPlaying ? 'Pause' : 'Play'}</button>
-				<button class="ghost" onclick={() => spectatorStep(1)}>›</button>
+				<button type="button" class="ghost" aria-label="Previous turn" onclick={() => spectatorStep(-1)}>‹</button>
+				<button type="button" class="ghost" aria-label={spectatorPlaying ? 'Pause replay' : 'Play replay'} onclick={() => spectatorPlaying = !spectatorPlaying}>{spectatorPlaying ? 'Pause' : 'Play'}</button>
+				<button type="button" class="ghost" aria-label="Next turn" onclick={() => spectatorStep(1)}>›</button>
 				<select class="speed" bind:value={spectatorSpeed} aria-label="Playback speed"><option value={1200}>0.5×</option><option value={700}>1×</option><option value={320}>2×</option><option value={120}>4×</option></select>
-				<button class="new" onclick={closeSpectator}>Exit</button>
+				<button type="button" class="new" aria-label="Exit spectator" onclick={closeSpectator}>Exit</button>
 			{:else if trainerOpen}
 				{#if partial.length && !trainerResult}
-					<button type="button" class="ghost" onclick={undoPartial} disabled={animating}>Undo</button>
+					<button type="button" class="ghost" aria-label="Undo last play" onclick={undoPartial} disabled={animating}>Undo</button>
 				{/if}
 				{#if errMsg}
-					<button type="button" class="new" onclick={() => nextTrainer()} disabled={loading || animating}>Retry</button>
+					<button type="button" class="new" aria-label="Retry drill" onclick={() => nextTrainer()} disabled={loading || animating}>Retry</button>
 				{:else if trainerResult || drillEmpty}
-					<button type="button" class="new" onclick={() => nextTrainer()} disabled={loading || animating}>Next</button>
+					<button type="button" class="new" aria-label="Next drill" onclick={() => nextTrainer()} disabled={loading || animating}>Next</button>
 				{:else}
-					<button type="button" class="ghost" onclick={() => nextTrainer()} disabled={loading || animating || !!partial.length}>Skip</button>
+					<button type="button" class="ghost" aria-label="Skip drill" onclick={() => nextTrainer()} disabled={loading || animating || !!partial.length}>Skip</button>
 				{/if}
-				<button type="button" class="ghost" onclick={closeTrainer}>Exit drill</button>
+				<button type="button" class="ghost" aria-label="Exit drill" onclick={closeTrainer}>Exit drill</button>
 			{:else if analyzeOpen}
 				{#if analyzePartial.length && !analyzeResult}
 					<button type="button" class="ghost" onclick={undoAnalyze} disabled={animating || analyzeBusy}>Undo</button>
@@ -1456,7 +1463,7 @@
 			{#if liveAwaitingRoll}
 				<button type="button" class="ghost" onclick={rollNow} disabled={loading || animating}>Roll</button>
 			{/if}
-			<button type="button" class="new" onclick={newGame} disabled={loading || animating}>
+			<button type="button" class="new" aria-label={errMsg && !game ? 'Retry' : 'New game'} onclick={newGame} disabled={loading || animating}>
 				{errMsg && !game ? 'Retry' : 'New game'}
 			</button>
 			<div class="more-wrap">
@@ -1597,8 +1604,12 @@
 
 	{#if raceAlert}<div class="race-alert" role="status"><strong>Pure race</strong><span>Contact has ended — every pip counts now.</span></div>{/if}
 	{#if resultOpen && game?.gameOver}
-		<div class="result-scrim" role="presentation"></div>
-		<dialog open class="result-card" aria-labelledby="result-title">
+		<dialog
+			bind:this={resultDialog}
+			class="result-card"
+			aria-labelledby="result-title"
+			onclose={() => (resultOpen = false)}
+		>
 			<span class="result-kicker">Game story</span>
 			<h2 id="result-title">{game.winner === 'white' ? 'You won' : `${game.botName} won`}</h2>
 			<p>{gameStory()}</p>
@@ -1613,7 +1624,11 @@
 				<span><b>{game.pipWhite}–{game.pipBlack}</b> pips</span>
 				{#if game.deltaElo !== undefined}<span><b>{game.deltaElo >= 0 ? '+' : ''}{game.deltaElo}</b> rating</span>{/if}
 			</div>
-			<div class="result-actions"><button class="ghost" onclick={() => resultOpen = false}>Close</button><button class="new" onclick={shareResult}>Export result card</button><button class="new" onclick={newGame}>New game</button></div>
+			<div class="result-actions">
+				<button type="button" class="ghost" onclick={() => resultDialog?.close()}>Close</button>
+				<button type="button" class="new" onclick={shareResult}>Export result card</button>
+				<button type="button" class="new" onclick={newGame}>New game</button>
+			</div>
 		</dialog>
 	{/if}
 
@@ -1733,7 +1748,7 @@
 			<div class="loading">
 				{#if errMsg}
 					<p>{errMsg}</p>
-					<button type="button" class="new" onclick={newGame} disabled={loading || animating}>Retry</button>
+					<button type="button" class="new" aria-label="Retry" onclick={newGame} disabled={loading || animating}>Retry</button>
 				{:else}
 					Starting…
 				{/if}
@@ -2218,7 +2233,6 @@
 	}
 	.race-alert strong { color: var(--accent); }
 	.race-alert span { color: var(--muted); font-size: 0.8125rem; }
-	.result-scrim { position: fixed; inset: 0; z-index: 21000; background: #000a; backdrop-filter: blur(4px); }
 	.result-card {
 		position: fixed;
 		z-index: 21001;
@@ -2231,6 +2245,10 @@
 		background: linear-gradient(145deg, var(--chrome-0), var(--chrome-1));
 		color: var(--ink);
 		box-shadow: 0 24px 70px #000d;
+	}
+	.result-card::backdrop {
+		background: #000a;
+		backdrop-filter: blur(4px);
 	}
 	.result-kicker { color: var(--accent); font-size: 0.7rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
 	.result-card h2 { margin: var(--ui-2) 0; font-size: 1.75rem; }

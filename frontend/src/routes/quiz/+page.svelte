@@ -252,18 +252,18 @@
 		</div>
 		<div class="actions">
 			{#if partial.length && !grade}
-				<button type="button" class="ghost" onclick={undoPartial} disabled={animating}>Undo</button>
+				<button type="button" class="ghost" aria-label="Undo last play" onclick={undoPartial} disabled={animating}>Undo</button>
 			{/if}
 			{#if errMsg}
-				<button type="button" class="new" onclick={() => loadNext()} disabled={loading || animating}>Retry</button>
+				<button type="button" class="new" aria-label="Retry quiz" onclick={() => loadNext()} disabled={loading || animating}>Retry</button>
 			{:else if grade || empty}
-				<button type="button" class="new" onclick={() => loadNext()} disabled={loading || animating}>Next</button>
+				<button type="button" class="new" aria-label="Next quiz" onclick={() => loadNext()} disabled={loading || animating}>Next</button>
 			{:else}
-				<button type="button" class="ghost" onclick={() => loadNext()} disabled={loading || animating || !!partial.length}>
+				<button type="button" class="ghost" aria-label="Skip quiz" onclick={() => loadNext()} disabled={loading || animating || !!partial.length}>
 					Skip
 				</button>
 			{/if}
-			<button type="button" class="ghost" onclick={() => goto('/')}>Exit</button>
+			<button type="button" class="ghost" aria-label="Exit quiz" onclick={() => goto('/')}>Exit</button>
 		</div>
 	</header>
 
@@ -302,7 +302,7 @@
 			<div class="loading">
 				{#if errMsg}
 					<p>{errMsg}</p>
-					<button type="button" class="new" onclick={() => loadNext()} disabled={loading || animating}>Retry</button>
+					<button type="button" class="new" aria-label="Retry quiz" onclick={() => loadNext()} disabled={loading || animating}>Retry</button>
 				{:else}
 					{QUIZ_LOADING}
 				{/if}

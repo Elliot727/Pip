@@ -26,6 +26,7 @@
 	import { careerFromDetails, mixPct, type CareerStats, type GradeBand } from '$lib/analytics';
 	import { gradeFromMilli } from '$lib/grades';
 	import { extractBlunders, loadBank, mergeCards, saveBank } from '$lib/blunderBank';
+	import { trapFocus } from '$lib/a11y';
 
 	type Props = {
 		open: boolean;
@@ -34,6 +35,7 @@
 	};
 
 	let { open, onClose, onPlayPosition }: Props = $props();
+	let panelEl: HTMLDivElement | undefined = $state();
 	let loading = $state(false);
 	let err = $state(null as string | null);
 	let games = $state([] as HistorySummary[]);
@@ -173,6 +175,15 @@
 			minGrade: filterMinGrade || undefined
 		});
 	});
+
+	$effect(() => {
+		if (!open || !panelEl) return;
+		return trapFocus(panelEl, onClose);
+	});
+
+	function onKey(e: KeyboardEvent) {
+		if (open && e.key === 'Escape') onClose();
+	}
 
 	function cancelNav() {
 		playing = false;
@@ -624,6 +635,8 @@
 	}
 </script>
 
+<svelte:window onkeydown={onKey} />
+
 {#if open}
 	<div class="overlay" class:replay-mode={!!detail} role="presentation">
 		{#if !detail}
@@ -634,9 +647,11 @@
 			class="panel"
 			class:wide={!!detail}
 			class:fullscreen={!!detail}
+			bind:this={panelEl}
 			role="dialog"
 			aria-modal="true"
 			aria-label="Game history"
+			tabindex="-1"
 		>
 			{#if !detail}
 				<header class="ph">
@@ -644,7 +659,7 @@
 					<div class="ph-actions">
 						{#if exportProgress}<span class="muted">{exportProgress}</span>{/if}
 						<button type="button" class="ghost" onclick={exportAllMarkdown} disabled={exporting || !games.length}>{exporting ? 'Exporting…' : 'Export all (.md)'}</button>
-						<button type="button" class="x" onclick={onClose}>✕</button>
+						<button type="button" class="x" aria-label="Close history" onclick={onClose}>✕</button>
 					</div>
 				</header>
 				<form class="filters" onsubmit={(e) => e.preventDefault()} aria-label="Filter games">
@@ -747,7 +762,7 @@
 							<button type="button" class="ghost" onclick={() => (showLog = !showLog)}>
 								{showLog ? 'Hide log' : 'Show log'}
 							</button>
-							<button type="button" class="x" onclick={onClose}>✕</button>
+							<button type="button" class="x" aria-label="Close history" onclick={onClose}>✕</button>
 						</div>
 					</header>
 
@@ -855,29 +870,33 @@
 							value={scrub}
 							oninput={onScrubInput}
 							disabled={animating}
+							aria-label="Replay step"
 						/>
 						<div class="controls">
-							<button type="button" class="ctl" onclick={() => goTo(0, false)} disabled={animating}
+							<button type="button" class="ctl" aria-label="First step" onclick={() => goTo(0, false)} disabled={animating}
 								>⏮</button
 							>
 							<button
 								type="button"
 								class="ctl"
+								aria-label="Previous step"
 								onclick={() => goTo(scrub - 1, true)}
 								disabled={animating || scrub <= 0}>◀</button
 							>
-							<button type="button" class="ctl play" onclick={togglePlay}>
+							<button type="button" class="ctl play" aria-label={playing ? 'Pause replay' : 'Play replay'} onclick={togglePlay}>
 								{playing ? '⏸' : '▶'}
 							</button>
 							<button
 								type="button"
 								class="ctl"
+								aria-label="Next step"
 								onclick={() => goTo(scrub + 1, true)}
 								disabled={animating || scrub >= maxStep}>▶</button
 							>
 							<button
 								type="button"
 								class="ctl"
+								aria-label="Last step"
 								onclick={() => goTo(maxStep, false)}
 								disabled={animating}>⏭</button
 							>
