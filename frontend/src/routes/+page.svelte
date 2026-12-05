@@ -11,7 +11,7 @@
 		loadXGID,
 		fetchLegalMoves,
 		getHistory,
-		listHistory,
+		listAllHistory,
 		parseXgid,
 		rollDice,
 		startGame,
@@ -280,7 +280,7 @@
 	}
 
 	async function harvestBlunders() {
-		const all = (await listHistory(10000)).games ?? [];
+		const all = await listAllHistory();
 		let bank = loadBank();
 		const missing = all.filter((g) => !bank.harvested.includes(g.id));
 		for (let i = 0; i < missing.length; i += 6) {
@@ -1118,8 +1118,19 @@
 		}
 	}
 
-	async function applyXGID() {
-		const raw = xgidInput.trim();
+	async function playFromHistory(xgid: string) {
+		historyOpen = false;
+		moreOpen = false;
+		xgidOpen = false;
+		if (trainerOpen) closeTrainer();
+		if (spectatorOpen) closeSpectator();
+		analyzeOpen = false;
+		xgidInput = xgid;
+		await applyXGID(xgid);
+	}
+
+	async function applyXGID(xgid?: string) {
+		const raw = (xgid ?? xgidInput).trim();
 		if (!raw) return;
 		errMsg = null;
 		loading = true;
@@ -1391,7 +1402,7 @@
 				bind:value={xgidInput}
 				spellcheck="false"
 			/>
-			<button type="button" class="ghost" onclick={applyXGID} disabled={loading || !xgidInput.trim()}
+			<button type="button" class="ghost" onclick={() => applyXGID()} disabled={loading || !xgidInput.trim()}
 				>Load</button
 			>
 			<button type="button" class="ghost" onclick={copyXGID} disabled={!game?.xgid}>Copy</button>
@@ -1402,7 +1413,7 @@
 		</div>
 	{/if}
 
-	<HistoryPanel open={historyOpen} onClose={() => (historyOpen = false)} />
+	<HistoryPanel open={historyOpen} onClose={() => (historyOpen = false)} onPlayPosition={playFromHistory} />
 	<RatingsPanel open={ratingsOpen} onClose={() => (ratingsOpen = false)} />
 
 	{#if raceAlert}<div class="race-alert" role="status"><strong>Pure race</strong><span>Contact has ended — every pip counts now.</span></div>{/if}

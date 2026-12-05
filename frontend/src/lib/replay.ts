@@ -270,6 +270,22 @@ function sideName(side: Side): string {
 }
 
 /**
+ * XGID of a replay frame. Dice are included only when they are still to be played
+ * (opening roll); after a turn or pass the dice are spent and the other side is on roll.
+ */
+export function frameXGID(frame: ReplayFrame): string {
+  let turn: Side = 'white';
+  let dice: [number, number] | null = null;
+  if (frame.kind === 'start' && frame.side) {
+    turn = frame.side;
+    dice = frame.dice[0] ? frame.dice : null;
+  } else if (frame.side && (frame.kind === 'turn' || frame.kind === 'pass')) {
+    turn = otherSide(frame.side);
+  }
+  return encodeXGID(frame.board, turn, dice);
+}
+
+/**
  * Plain text of one replay frame, for pasting into an AI.
  * Occupied points are spelled out. The last line is an XGID of that same position,
  * with dice included only when they are still to be played.
@@ -282,14 +298,9 @@ export function formatPositionExport(frame: ReplayFrame, step: number, maxStep: 
   lines.push('Only occupied points are listed.');
   lines.push('');
 
-  let xgidTurn: Side = 'white';
-  let xgidDice: [number, number] | null = null;
-
   if (frame.kind === 'start' && frame.side) {
     const dice = frame.dice[0] ? `${frame.dice[0]}–${frame.dice[1]}` : 'not rolled';
     lines.push(`${sideName(frame.side)} to play. Dice ${dice}.`);
-    xgidTurn = frame.side;
-    xgidDice = frame.dice[0] ? frame.dice : null;
   } else if (frame.kind === 'end') {
     lines.push(`${frame.label}. No side to play.`);
   } else if (frame.side && (frame.kind === 'turn' || frame.kind === 'pass')) {
@@ -297,7 +308,6 @@ export function formatPositionExport(frame: ReplayFrame, step: number, maxStep: 
     const dice = `${frame.dice[0]}–${frame.dice[1]}`;
     const action = frame.kind === 'pass' ? 'passes' : 'moves';
     lines.push(`Board after ${sideName(frame.side)} ${action} with ${dice}. Those dice are spent. ${sideName(next)} to roll.`);
-    xgidTurn = next;
   }
 
   if (frame.equity != null) {
@@ -322,6 +332,6 @@ export function formatPositionExport(frame: ReplayFrame, step: number, maxStep: 
   lines.push(`Off: White ${frame.board.offWhite}, Black ${frame.board.offBlack}`);
   lines.push(`Pips: White ${pipCount(frame.board, 'white')}, Black ${pipCount(frame.board, 'black')}`);
   lines.push('');
-  lines.push(encodeXGID(frame.board, xgidTurn, xgidDice));
+  lines.push(frameXGID(frame));
   return lines.join('\n');
 }
