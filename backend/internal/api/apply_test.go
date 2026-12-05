@@ -227,6 +227,34 @@ func TestApply(t *testing.T) {
 	}
 }
 
+func TestApplyPreservesMatch(t *testing.T) {
+	h := New(game.NewStore(nil)).Handler()
+	opening := bg.NewStartingBoard()
+	opening.Turn = bg.White
+	opening.SetDice(3, 1)
+	opening.MatchLength = 7
+	opening.ScoreWhite = 6
+	opening.ScoreBlack = 3
+
+	rec := postJSON(t, h, "/api/v1/apply", applyRequest{
+		Position: positionFromBoard(opening),
+		Plays:    []bg.Play{{From: 8, To: 5}, {From: 6, To: 5}},
+	})
+	got := decodeApply(t, rec)
+	if got.Position.MatchLength != 7 || got.Position.ScoreWhite != 6 ||
+		got.Position.ScoreBlack != 3 || got.Position.Crawford {
+		t.Fatalf("position match %+v", got.Position)
+	}
+	parsed, err := bg.ParseXGID(got.XGID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.MatchLength != 7 || parsed.ScoreWhite != 6 || parsed.ScoreBlack != 3 || parsed.Crawford {
+		t.Fatalf("xgid match len %d score %d-%d crawford %v",
+			parsed.MatchLength, parsed.ScoreWhite, parsed.ScoreBlack, parsed.Crawford)
+	}
+}
+
 func passTurn(b bg.Board) bg.Board {
 	b.Turn = b.Turn.Opp()
 	b.Dice = [2]int8{}

@@ -23,6 +23,10 @@ var rulesAuditXGIDS = []string{
 	"XGID=-b----E-C---eE---c-e----B-:2:1:1:31:0:0:0:0:10",
 	// Owner -1 is the top player (Black). Exponent 6 is a 64-cube, dice not rolled.
 	"XGID=-b----E-C---eE---c-e----B-:6:-1:1:00:0:0:0:0:10",
+	// 7-point match: Crawford at 6–2, cube on White, Black to play, no roll.
+	"XGID=-b----E-C---eE---c-e----B-:1:1:-1:00:6:2:1:7:10",
+	// 7-point post-Crawford at 6–3 with a 5-2 to play.
+	"XGID=-b----E-C---eE---c-e----B-:0:0:1:52:6:3:0:7:10",
 }
 
 func TestPositionParseEncodeRoundTrip(t *testing.T) {
@@ -54,6 +58,11 @@ func TestPositionParseEncodeRoundTrip(t *testing.T) {
 			}
 			if len(parsed.Position.Points) != 25 || parsed.Position.Points[0] != 0 {
 				t.Fatalf("points %+v", parsed.Position.Points)
+			}
+			if parsed.Position.MatchLength != board.MatchLength || parsed.Position.ScoreWhite != board.ScoreWhite ||
+				parsed.Position.ScoreBlack != board.ScoreBlack || parsed.Position.Crawford != board.Crawford {
+				t.Fatalf("match %+v, board len %d score %d-%d crawford %v",
+					parsed.Position, board.MatchLength, board.ScoreWhite, board.ScoreBlack, board.Crawford)
 			}
 
 			encodeRec := postJSON(t, h, "/api/v1/position/encode", parsed.Position)
@@ -129,6 +138,18 @@ func TestPositionParseEncodeErrors(t *testing.T) {
 			path:    "/api/v1/position/encode",
 			body:    `{"points":[0,-2,0,0,0,0,5,0,3,0,0,0,-5,5,0,0,0,-3,0,-5,0,0,0,0,2],"barWhite":0,"barBlack":0,"offWhite":0,"offBlack":0,"turn":"white","dice":[0,1]}`,
 			wantErr: "dice must be 1–6",
+		},
+		{
+			name:    "encode negative matchLength",
+			path:    "/api/v1/position/encode",
+			body:    `{"points":[0,-2,0,0,0,0,5,0,3,0,0,0,-5,5,0,0,0,-3,0,-5,0,0,0,0,2],"barWhite":0,"barBlack":0,"offWhite":0,"offBlack":0,"turn":"white","dice":[3,1],"matchLength":-1}`,
+			wantErr: "matchLength must be 0 or more",
+		},
+		{
+			name:    "encode crawford when neither side is 1-away",
+			path:    "/api/v1/position/encode",
+			body:    `{"points":[0,-2,0,0,0,0,5,0,3,0,0,0,-5,5,0,0,0,-3,0,-5,0,0,0,0,2],"barWhite":0,"barBlack":0,"offWhite":0,"offBlack":0,"turn":"white","dice":[3,1],"matchLength":7,"scoreWhite":4,"scoreBlack":2,"crawford":true}`,
+			wantErr: "crawford flag set but neither player is 1-away",
 		},
 	}
 
@@ -232,6 +253,69 @@ func TestEncodeNoRollAndPartialDice(t *testing.T) {
 				t.Fatalf("xgid %s, want %s", got.XGID, tt.wantXGID)
 			}
 		})
+	}
+}
+
+func TestPositionMatchJSONRoundTrip(t *testing.T) {
+	h := New(nil).Handler()
+	const seven = "XGID=-b----E-C---eE---c-e----B-:1:1:-1:00:6:2:1:7:10"
+
+	parseRec := postJSON(t, h, "/api/v1/position/parse", map[string]string{"xgid": seven})
+	if parseRec.Code != http.StatusOK {
+		t.Fatalf("parse %d %s", parseRec.Code, parseRec.Body.Bytes())
+	}
+	var parsed struct {
+		Position positionReq `json:"position"`
+	}
+	if err := json.Unmarshal(parseRec.Body.Bytes(), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Position.MatchLength != 7 || parsed.Position.ScoreWhite != 6 ||
+		parsed.Position.ScoreBlack != 2 || !parsed.Position.Crawford {
+		t.Fatalf("parsed match %+v", parsed.Position)
+	}
+
+	encodeRec := postJSON(t, h, "/api/v1/position/encode", parsed.Position)
+	if encodeRec.Code != http.StatusOK {
+		t.Fatalf("encode %d %s", encodeRec.Code, encodeRec.Body.Bytes())
+	}
+	var encoded struct {
+		XGID string `json:"xgid"`
+	}
+	if err := json.Unmarshal(encodeRec.Body.Bytes(), &encoded); err != nil {
+		t.Fatal(err)
+	}
+	if encoded.XGID != seven {
+		t.Fatalf("round-trip\n got %s\nwant %s", encoded.XGID, seven)
+	}
+
+	body := startingMovesBody()
+	body["dice"] = []int{0, 0}
+	body["matchLength"] = 7
+	body["scoreWhite"] = 6
+	body["scoreBlack"] = 2
+	body["crawford"] = true
+	body["cubeValue"] = 2
+	body["cubeOwner"] = "white"
+	body["turn"] = "black"
+	fromJSON := postJSON(t, h, "/api/v1/position/encode", body)
+	if fromJSON.Code != http.StatusOK {
+		t.Fatalf("json encode %d %s", fromJSON.Code, fromJSON.Body.Bytes())
+	}
+	if err := json.Unmarshal(fromJSON.Body.Bytes(), &encoded); err != nil {
+		t.Fatal(err)
+	}
+	if encoded.XGID != seven {
+		t.Fatalf("json encode\n got %s\nwant %s", encoded.XGID, seven)
+	}
+
+	movesBody := startingMovesBody()
+	movesBody["matchLength"] = 7
+	movesBody["scoreWhite"] = 1
+	movesBody["scoreBlack"] = 2
+	movesRec := postJSON(t, h, "/api/v1/moves", movesBody)
+	if movesRec.Code != http.StatusOK {
+		t.Fatalf("moves %d %s", movesRec.Code, movesRec.Body.Bytes())
 	}
 }
 

@@ -12,15 +12,19 @@ import (
 type positionReq struct {
 	// Points is length 25: index 0 is unused, indices 1–24 are the points
 	// (positive White, negative Black). See parsePosition.
-	Points    []int  `json:"points"`
-	BarWhite  int    `json:"barWhite"`
-	BarBlack  int    `json:"barBlack"`
-	OffWhite  int    `json:"offWhite"`
-	OffBlack  int    `json:"offBlack"`
-	Turn      string `json:"turn"`
-	Dice      [2]int `json:"dice"`
-	CubeValue int    `json:"cubeValue,omitempty"`
-	CubeOwner string `json:"cubeOwner,omitempty"`
+	Points      []int  `json:"points"`
+	BarWhite    int    `json:"barWhite"`
+	BarBlack    int    `json:"barBlack"`
+	OffWhite    int    `json:"offWhite"`
+	OffBlack    int    `json:"offBlack"`
+	Turn        string `json:"turn"`
+	Dice        [2]int `json:"dice"`
+	CubeValue   int    `json:"cubeValue,omitempty"`
+	CubeOwner   string `json:"cubeOwner,omitempty"`
+	MatchLength int    `json:"matchLength"`
+	ScoreWhite  int    `json:"scoreWhite"`
+	ScoreBlack  int    `json:"scoreBlack"`
+	Crawford    bool   `json:"crawford"`
 }
 
 // parsePosition checks req and returns the board the caller will use.
@@ -91,6 +95,9 @@ func parsePosition(req positionReq, allowNoRoll bool) (bg.Board, error) {
 	if err := applyCube(&b, req.CubeValue, req.CubeOwner); err != nil {
 		return bg.Board{}, err
 	}
+	if err := applyMatch(&b, req.MatchLength, req.ScoreWhite, req.ScoreBlack, req.Crawford); err != nil {
+		return bg.Board{}, err
+	}
 
 	if req.Dice == [2]int{} {
 		if !allowNoRoll {
@@ -114,6 +121,28 @@ func applyCube(b *bg.Board, value int, owner string) error {
 	return b.SetCube(value, owner)
 }
 
+// applyMatch copies XGID match fields onto the board. MatchLength 0 is money:
+// scores still round-trip, and a Crawford flag is ignored the same way XGID
+// treats the money rules bits as not-Crawford.
+func applyMatch(b *bg.Board, matchLength, scoreWhite, scoreBlack int, crawford bool) error {
+	if matchLength < 0 {
+		return errors.New("matchLength must be 0 or more")
+	}
+	if scoreWhite < 0 || scoreBlack < 0 {
+		return errors.New("scores must be non-negative")
+	}
+	if matchLength > 0 && crawford && scoreWhite != matchLength-1 && scoreBlack != matchLength-1 {
+		return errors.New("crawford flag set but neither player is 1-away")
+	}
+	b.MatchLength = matchLength
+	b.ScoreWhite = scoreWhite
+	b.ScoreBlack = scoreBlack
+	if matchLength > 0 {
+		b.Crawford = crawford
+	}
+	return nil
+}
+
 // positionFromBoard is the JSON shape parse returns and encode accepts.
 func positionFromBoard(b bg.Board) positionReq {
 	points := make([]int, 25)
@@ -125,14 +154,18 @@ func positionFromBoard(b bg.Board) positionReq {
 		value = 1
 	}
 	return positionReq{
-		Points:    points,
-		BarWhite:  int(b.BarWhite),
-		BarBlack:  int(b.BarBlack),
-		OffWhite:  int(b.OffWhite),
-		OffBlack:  int(b.OffBlack),
-		Turn:      b.Turn.String(),
-		Dice:      [2]int{int(b.Dice[0]), int(b.Dice[1])},
-		CubeValue: value,
-		CubeOwner: b.CubeOwner.String(),
+		Points:      points,
+		BarWhite:    int(b.BarWhite),
+		BarBlack:    int(b.BarBlack),
+		OffWhite:    int(b.OffWhite),
+		OffBlack:    int(b.OffBlack),
+		Turn:        b.Turn.String(),
+		Dice:        [2]int{int(b.Dice[0]), int(b.Dice[1])},
+		CubeValue:   value,
+		CubeOwner:   b.CubeOwner.String(),
+		MatchLength: b.MatchLength,
+		ScoreWhite:  b.ScoreWhite,
+		ScoreBlack:  b.ScoreBlack,
+		Crawford:    b.Crawford,
 	}
 }
