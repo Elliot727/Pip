@@ -3,13 +3,18 @@ import { encodeXGID, startingBoard } from './boardLogic';
 import type { BlunderBank, BlunderCard } from './blunderBank';
 import { newFsrsCard } from './fsrs';
 import {
+	applyGradeToQuizHud,
 	fetchQuizBoard,
 	fetchQuizNext,
+	lastQuizChange,
 	parseQuizGrade,
 	parseQuizNext,
 	quizAnswerBody,
+	quizHudCopy,
 	quizMovesRequest,
 	quizNextPath,
+	quizPlayPrompt,
+	QUIZ_LOADING,
 	ratingForQuizGrade,
 	scheduleMineCard,
 	submitQuizAnswer,
@@ -131,6 +136,39 @@ describe('quiz API', () => {
 				[3, 1]
 			)
 		);
+	});
+});
+
+describe('ranked quiz chrome', () => {
+	it('asks for the best play instead of a missed drill card', () => {
+		expect(quizPlayPrompt(position)).toBe('Find the best play · 3–1');
+		expect(quizPlayPrompt({ xgid: 'XGID=abc', dice: [6, 5] })).toBe('Find the best play · 6–5');
+		expect(QUIZ_LOADING).toBe('Loading a ranked position…');
+		expect(`${quizPlayPrompt(position)} ${QUIZ_LOADING}`).not.toMatch(/missed/i);
+	});
+
+	it('shows the live rating in the HUD and the last change after an answer', () => {
+		expect(quizHudCopy(null, null)).toEqual({ primary: 'Quiz rating', secondary: '—' });
+		expect(quizHudCopy(1500, null)).toEqual({ primary: 'Quiz rating', secondary: '1500.0' });
+		expect(quizHudCopy(1516.4, 16.4)).toEqual({ primary: 'Quiz rating', secondary: '1516.4 · +16.4' });
+		expect(quizHudCopy(1482, -18)).toEqual({ primary: 'Quiz rating', secondary: '1482.0 · -18.0' });
+		expect(lastQuizChange([])).toBeNull();
+		expect(
+			lastQuizChange([
+				{ ratingBefore: 1500, ratingAfter: 1510 },
+				{ ratingBefore: 1510, ratingAfter: 1494.5 }
+			])
+		).toBe(-15.5);
+		expect(applyGradeToQuizHud({ rating: 1500, lastChange: null }, { rank: 1, loss: 0, grade: 'top', best: '8/5' })).toEqual({
+			rating: 1500,
+			lastChange: null
+		});
+		expect(
+			applyGradeToQuizHud(
+				{ rating: 1500, lastChange: null },
+				{ rank: 1, loss: 0, grade: 'top', best: '8/5', rating: 1516, ratingChange: 16 }
+			)
+		).toEqual({ rating: 1516, lastChange: 16 });
 	});
 });
 

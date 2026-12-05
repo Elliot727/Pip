@@ -16,10 +16,15 @@
 		type FlySpec,
 		type LocalBoard
 	} from '$lib/boardLogic';
-	import type { Move, Play } from '$lib/api';
+	import { fetchQuizRating, type Move, type Play } from '$lib/api';
 	import {
+		applyGradeToQuizHud,
 		fetchQuizBoard,
 		fetchQuizNext,
+		lastQuizChange,
+		quizHudCopy,
+		quizPlayPrompt,
+		QUIZ_LOADING,
 		submitQuizAnswer,
 		type QuizGrade,
 		type QuizPosition
@@ -46,6 +51,10 @@
 	let statusLine = $state('');
 	let displayDice = $state([1, 1] as [number, number]);
 	let diceRollId = $state(0);
+	let liveRating = $state(null as number | null);
+	let lastChange = $state(null as number | null);
+	let ratingSeq = 0;
+	const hud = $derived(quizHudCopy(liveRating, lastChange));
 
 	const yourTurn = $derived(
 		!!position && !grade && !empty && !loading && !animating && !!board
@@ -65,13 +74,26 @@
 			if (grade.grade === 'top') return `Correct · top · rank ${grade.rank} · ${best}${rating}`;
 			return `${grade.grade} · loss ${grade.loss.toFixed(3)} · rank ${grade.rank} · ${best}${rating}`;
 		}
-		if (position) return `Play the position you missed · ${position.dice[0]}–${position.dice[1]}`;
-		return 'Loading a position you missed…';
+		if (position) return quizPlayPrompt(position);
+		return QUIZ_LOADING;
 	});
 
 	onMount(() => {
+		void loadRating();
 		void loadNext();
 	});
+
+	async function loadRating() {
+		const seq = ++ratingSeq;
+		try {
+			const data = await fetchQuizRating();
+			if (seq !== ratingSeq) return;
+			liveRating = data.rating;
+			lastChange = lastQuizChange(data.attempts);
+		} catch {
+			// Keep the last known HUD rating; the board still loads.
+		}
+	}
 
 	function movesLeft(): number {
 		const matches = matchingMoves(moves, partial);
@@ -142,6 +164,10 @@
 		try {
 			const result = await submitQuizAnswer(position, plays);
 			grade = result;
+			ratingSeq += 1;
+			const nextHud = applyGradeToQuizHud({ rating: liveRating, lastChange }, result);
+			liveRating = nextHud.rating;
+			lastChange = nextHud.lastChange;
 		} catch (e) {
 			errMsg = e instanceof Error ? e.message : String(e);
 			partial = [];
@@ -211,8 +237,8 @@
 		</div>
 		<div class="hud">
 			<div class="hud-card quiet">
-				<strong>Quiz rating</strong>
-				<span>Curated positions</span>
+				<strong>{hud.primary}</strong>
+				<span>{hud.secondary}</span>
 			</div>
 		</div>
 		<div class="actions">
@@ -263,7 +289,7 @@
 			/>
 		{:else}
 			<div class="loading">
-				{errMsg ? 'Could not connect to server (:8080)' : 'Loading a position you missed…'}
+				{errMsg ? 'Could not connect to server (:8080)' : QUIZ_LOADING}
 			</div>
 		{/if}
 	</div>
