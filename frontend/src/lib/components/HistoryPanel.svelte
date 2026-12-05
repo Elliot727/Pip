@@ -1,5 +1,16 @@
 <script lang="ts">
-	import { getHistory, listHistory, type HistoryDetail, type HistorySummary, type Play } from '$lib/api';
+	import {
+		getHistory,
+		listAllHistory,
+		listHistory,
+		type HistoryDetail,
+		type HistoryGradeFilter,
+		type HistoryListOpts,
+		type HistoryResultFilter,
+		type HistorySummary,
+		type Play
+	} from '$lib/api';
+	import { BOTS } from '$lib/bots';
 	import {
 		applyPlay,
 		cloneBoard,
@@ -8,7 +19,7 @@
 		type LocalBoard,
 		type Side
 	} from '$lib/boardLogic';
-	import { buildReplayFrames, equitySeries, formatGameMoves, formatPositionExport, type ReplayFrame } from '$lib/replay';
+	import { buildReplayFrames, equitySeries, formatGameMoves, formatPositionExport, frameXGID, type ReplayFrame } from '$lib/replay';
 	import Board from '$lib/components/Board.svelte';
 	import EquityGraph from '$lib/components/EquityGraph.svelte';
 	import { summarizeSkills, tagGame, type SkillSummary, type TaggedDecision } from '$lib/coach';
@@ -19,9 +30,10 @@
 	type Props = {
 		open: boolean;
 		onClose: () => void;
+		onPlayPosition: (xgid: string) => void;
 	};
 
-	let { open, onClose }: Props = $props();
+	let { open, onClose, onPlayPosition }: Props = $props();
 	let loading = $state(false);
 	let err = $state(null as string | null);
 	let games = $state([] as HistorySummary[]);
@@ -47,7 +59,49 @@
 	let skillSummaries = $state([] as SkillSummary[]);
 	let practiceQueue = $state([] as TaggedDecision[]);
 	let career = $state(null as CareerStats | null);
-	let insightsAt = $state(0);
+	let insightsAt = $state('');
+	let nextCursor = $state('');
+	let loadingMore = $state(false);
+	let listGen = 0;
+	let loadedFilterKey = '';
+	let filterBot = $state('');
+	let filterResult = $state('' as '' | HistoryResultFilter);
+	let filterFrom = $state('');
+	let filterTo = $state('');
+	let filterMinGrade = $state('' as '' | HistoryGradeFilter);
+
+	const GRADE_FILTERS: { value: HistoryGradeFilter; label: string }[] = [
+		{ value: 'top', label: 'Top' },
+		{ value: 'good', label: 'Good' },
+		{ value: 'doubtful', label: 'Doubtful' },
+		{ value: 'error', label: 'Error' },
+		{ value: 'blunder', label: 'Blunder' }
+	];
+
+	const hasFilters = $derived(
+		!!(filterBot || filterResult || filterFrom || filterTo || filterMinGrade)
+	);
+	const filterKey = $derived(
+		`${filterBot}|${filterResult}|${filterFrom}|${filterTo}|${filterMinGrade}`
+	);
+
+	function listOpts(): HistoryListOpts {
+		return {
+			bot: filterBot || undefined,
+			result: filterResult || undefined,
+			from: filterFrom || undefined,
+			to: filterTo || undefined,
+			minGrade: filterMinGrade || undefined
+		};
+	}
+
+	function clearFilters() {
+		filterBot = '';
+		filterResult = '';
+		filterFrom = '';
+		filterTo = '';
+		filterMinGrade = '';
+	}
 
 	const MIX_ORDER: { key: GradeBand; label: string }[] = [
 		{ key: 'top', label: 'Top' },
@@ -99,9 +153,8 @@
 	}
 
 	$effect(() => {
-		if (open) {
-			void loadList();
-		} else {
+		if (!open) {
+			listGen += 1;
 			cancelNav();
 			detail = null;
 			frames = [];
@@ -110,7 +163,15 @@
 			selectedEventIndex = null;
 			err = null;
 			fly = null;
+			return;
 		}
+		void loadList({
+			bot: filterBot || undefined,
+			result: filterResult || undefined,
+			from: filterFrom || undefined,
+			to: filterTo || undefined,
+			minGrade: filterMinGrade || undefined
+		});
 	});
 
 	function cancelNav() {
@@ -145,7 +206,9 @@
 		});
 	}
 
-	async function loadList() {
+	async function loadList(opts: HistoryListOpts) {
+		const key = `${opts.bot ?? ''}|${opts.result ?? ''}|${opts.from ?? ''}|${opts.to ?? ''}|${opts.minGrade ?? ''}`;
+		const gen = ++listGen;
 		loading = true;
 		err = null;
 		detail = null;
@@ -154,13 +217,40 @@
 		displayBoard = null;
 		selectedEventIndex = null;
 		cancelNav();
+		if (loadedFilterKey !== key) {
+			games = [];
+			nextCursor = '';
+		}
 		try {
-			const res = await listHistory();
+			const res = await listHistory(opts);
+			if (gen !== listGen) return;
 			games = res.games ?? [];
+			nextCursor = res.nextCursor ?? '';
+			loadedFilterKey = key;
+			if (insightsOpen) void loadInsights();
 		} catch (e) {
+			if (gen !== listGen) return;
 			err = e instanceof Error ? e.message : String(e);
 		} finally {
-			loading = false;
+			if (gen === listGen) loading = false;
+		}
+	}
+
+	async function loadMore() {
+		if (!nextCursor || loadingMore || loading) return;
+		const gen = listGen;
+		loadingMore = true;
+		err = null;
+		try {
+			const res = await listHistory({ ...listOpts(), cursor: nextCursor });
+			if (gen !== listGen) return;
+			games = [...games, ...(res.games ?? [])];
+			nextCursor = res.nextCursor ?? '';
+		} catch (e) {
+			if (gen !== listGen) return;
+			err = e instanceof Error ? e.message : String(e);
+		} finally {
+			if (gen === listGen) loadingMore = false;
 		}
 	}
 
@@ -219,6 +309,11 @@
 		await copyText(formatPositionExport(frame, scrub, maxStep), 'Position copied');
 	}
 
+	function playFromHere() {
+		if (!frame || animating) return;
+		onPlayPosition(frameXGID(frame));
+	}
+
 	function mdCell(value: string) {
 		return value.replaceAll('|', '\\|').replaceAll('\n', ' ');
 	}
@@ -227,11 +322,12 @@
 
 	async function loadInsights() {
 		insightsOpen = true;
-		if (career && insightsAt === games.length && !insightsLoading) return;
+		const stamp = `${filterKey}|${games[0]?.id ?? ''}|${nextCursor}`;
+		if (career && insightsAt === stamp && !insightsLoading) return;
 		insightsLoading = true;
 		err = null;
 		try {
-			const all = (await listHistory(10000)).games ?? [];
+			const all = await listAllHistory(listOpts());
 			const details: HistoryDetail[] = [];
 			const decisions: TaggedDecision[] = [];
 			for (let start = 0; start < all.length; start += 6) {
@@ -245,7 +341,7 @@
 			career = careerFromDetails(details);
 			skillSummaries = summarizeSkills(decisions);
 			practiceQueue = decisions.filter((d) => !d.accurate).sort((a, b) => b.lossMilli - a.lossMilli).slice(0, 30);
-			insightsAt = all.length;
+			insightsAt = stamp;
 			let bank = loadBank();
 			for (const d of details) bank = mergeCards(bank, extractBlunders(d), d.id);
 			saveBank(bank);
@@ -267,7 +363,7 @@
 		exportProgress = 'Loading history…';
 		err = null;
 		try {
-			const all = (await listHistory(10000)).games ?? [];
+			const all = await listAllHistory(listOpts());
 			const details: HistoryDetail[] = [];
 			for (let start = 0; start < all.length; start += 6) {
 				const batch = all.slice(start, start + 6);
@@ -551,7 +647,47 @@
 						<button type="button" class="x" onclick={onClose}>✕</button>
 					</div>
 				</header>
-				{#if games.length}
+				<form class="filters" onsubmit={(e) => e.preventDefault()} aria-label="Filter games">
+					<label>
+						<span>Bot</span>
+						<select bind:value={filterBot}>
+							<option value="">Any bot</option>
+							{#each BOTS as bot}
+								<option value={bot.id}>{bot.name}</option>
+							{/each}
+						</select>
+					</label>
+					<label>
+						<span>Result</span>
+						<select bind:value={filterResult}>
+							<option value="">Any result</option>
+							<option value="win">Win</option>
+							<option value="loss">Loss</option>
+							<option value="resigned">Resigned</option>
+						</select>
+					</label>
+					<label>
+						<span>From</span>
+						<input type="date" bind:value={filterFrom} />
+					</label>
+					<label>
+						<span>To</span>
+						<input type="date" bind:value={filterTo} />
+					</label>
+					<label>
+						<span>Min grade</span>
+						<select bind:value={filterMinGrade} title="Games with this grade or worse">
+							<option value="">Any grade</option>
+							{#each GRADE_FILTERS as band}
+								<option value={band.value}>{band.label}</option>
+							{/each}
+						</select>
+					</label>
+					{#if hasFilters}
+						<button type="button" class="ghost clear" onclick={clearFilters}>Clear filters</button>
+					{/if}
+				</form>
+				{#if games.length || hasFilters || insightsOpen}
 					<nav class="history-tabs" aria-label="History sections">
 						<button class:active={!insightsOpen} onclick={() => (insightsOpen = false)}>Games</button>
 						<button class:active={insightsOpen} onclick={loadInsights}>Analytics</button>
@@ -595,6 +731,15 @@
 								title="Copy this step as text for an AI, plus an XGID you can load back"
 							>
 								Copy position
+							</button>
+							<button
+								type="button"
+								class="ghost"
+								onclick={playFromHere}
+								disabled={animating}
+								title="Close history and start a live game from this position"
+							>
+								Play from here
 							</button>
 							<button type="button" class="ghost" onclick={copyMoves} title="Copy full move list">
 								Copy moves
@@ -737,20 +882,13 @@
 						</div>
 					</footer>
 				</div>
-			{:else if !games.length}
-				<header class="ph">
-					<h2>Game history</h2>
-					<button type="button" class="x" onclick={onClose}>✕</button>
-				</header>
-				<p class="muted">No finished games yet. Complete a game to see it here.</p>
-			{:else}
-				{#if insightsOpen}
-					<section class="insights">
-						{#if insightsLoading}
-							<p class="muted">Analysing your games…</p>
-						{:else if !career || !career.games}
-							<p class="muted">Finish a few analysed games to build a record.</p>
-						{:else}
+			{:else if insightsOpen}
+				<section class="insights">
+					{#if insightsLoading}
+						<p class="muted">Analysing your games…</p>
+					{:else if !career || !career.games}
+						<p class="muted">{hasFilters ? 'No analysed games match these filters.' : 'Finish a few analysed games to build a record.'}</p>
+					{:else}
 							<div class="stat-grid">
 								<div class="stat"><b>{career.wins}–{career.losses}</b><span>Record</span></div>
 								<div class="stat"><b>{career.games ? Math.round((career.wins / career.games) * 100) : 0}%</b><span>Win rate</span></div>
@@ -839,6 +977,8 @@
 							{/if}
 						{/if}
 					</section>
+				{:else if !games.length}
+					<p class="muted">{hasFilters ? 'No games match these filters.' : 'No finished games yet. Complete a game to see it here.'}</p>
 				{:else}
 				<ul class="list">
 					{#each games as g}
@@ -859,8 +999,12 @@
 						</li>
 					{/each}
 				</ul>
+				{#if nextCursor}
+					<button type="button" class="ghost more" onclick={loadMore} disabled={loadingMore}>
+						{loadingMore ? 'Loading…' : 'Load more'}
+					</button>
 				{/if}
-			{/if}
+				{/if}
 		</div>
 	</div>
 {/if}
@@ -917,6 +1061,45 @@
 		flex-shrink: 0;
 	}
 	.ph-actions { display: flex; align-items: center; gap: var(--ui-2, 0.5rem); }
+	.filters {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.45rem 0.5rem;
+		margin: 0 0 var(--ui-3, 0.75rem);
+	}
+	.filters label {
+		display: grid;
+		gap: 0.2rem;
+	}
+	.filters label span {
+		font-size: 0.62rem;
+		font-weight: 700;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+		color: var(--muted, #a89888);
+	}
+	.filters select,
+	.filters input {
+		min-height: var(--control-h, 2rem);
+		width: 100%;
+		border: 1px solid var(--chrome-border, #3d2e22);
+		border-radius: var(--control-radius, 0.5625rem);
+		background: var(--chrome-1, #100c0a);
+		color: var(--ink, #f3ebe0);
+		padding: 0 0.5rem;
+		font: inherit;
+		font-size: 0.78rem;
+		font-weight: 650;
+		color-scheme: dark;
+	}
+	.filters .clear {
+		grid-column: 1 / -1;
+		justify-self: start;
+	}
+	.more {
+		width: 100%;
+		margin-top: var(--ui-2, 0.5rem);
+	}
 	.history-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ui-1, 0.25rem); margin: 0 0 var(--ui-3, 0.75rem); padding: var(--ui-1, 0.25rem); border-radius: 12px; background: #0003; }
 	.history-tabs button { border: 0; border-radius: 7px; padding: 0.5rem; background: transparent; color: var(--muted); font-weight: 700; cursor: pointer; }
 	.history-tabs button.active { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--ink); }
@@ -934,6 +1117,10 @@
 	.ghost:hover,
 	.x:hover {
 		border-color: var(--accent, #e8c57a);
+	}
+	.ghost:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
 	}
 	.err {
 		color: #f0a0a0;

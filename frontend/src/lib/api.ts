@@ -209,6 +209,9 @@ export function fetchRatings() {
 	return req<RatingsResponse>('/api/v1/ratings');
 }
 
+export type HistoryResultFilter = 'win' | 'loss' | 'resigned';
+export type HistoryGradeFilter = 'top' | 'good' | 'doubtful' | 'error' | 'blunder';
+
 export type HistorySummary = {
 	id: string;
 	createdAt: number;
@@ -222,6 +225,29 @@ export type HistorySummary = {
 	equity: number;
 	openW: number;
 	openB: number;
+	result?: string;
+	gradeCounts?: {
+		top: number;
+		good: number;
+		doubtful: number;
+		error: number;
+		blunder: number;
+	};
+};
+
+export type HistoryListOpts = {
+	limit?: number;
+	cursor?: string;
+	bot?: string;
+	result?: HistoryResultFilter;
+	from?: string;
+	to?: string;
+	minGrade?: HistoryGradeFilter;
+};
+
+export type HistoryListResponse = {
+	games: HistorySummary[];
+	nextCursor?: string;
 };
 
 export type HistoryEvent = {
@@ -270,8 +296,37 @@ export type HistoryDetail = HistorySummary & {
 	};
 };
 
-export function listHistory(limit?: number) {
-	return req<{ games: HistorySummary[] }>(`/api/v1/history${limit ? `?limit=${limit}` : ''}`);
+/** Page size used when walking `nextCursor` instead of `limit=10000`. */
+export const HISTORY_PAGE_SIZE = 200;
+
+export function historyListPath(opts: HistoryListOpts = {}): string {
+	const q = new URLSearchParams();
+	if (opts.limit != null) q.set('limit', String(opts.limit));
+	if (opts.cursor) q.set('cursor', opts.cursor);
+	if (opts.bot) q.set('bot', opts.bot);
+	if (opts.result) q.set('result', opts.result);
+	if (opts.from) q.set('from', opts.from);
+	if (opts.to) q.set('to', opts.to);
+	if (opts.minGrade) q.set('minGrade', opts.minGrade);
+	const qs = q.toString();
+	return `/api/v1/history${qs ? `?${qs}` : ''}`;
+}
+
+export function listHistory(opts: HistoryListOpts = {}) {
+	return req<HistoryListResponse>(historyListPath(opts));
+}
+
+/** Every matching game, following `nextCursor` rather than a single huge limit. */
+export async function listAllHistory(opts: HistoryListOpts = {}): Promise<HistorySummary[]> {
+	const { cursor: _ignoredCursor, limit: _ignoredLimit, ...filters } = opts;
+	const games: HistorySummary[] = [];
+	let cursor: string | undefined;
+	do {
+		const res = await listHistory({ ...filters, limit: HISTORY_PAGE_SIZE, cursor });
+		games.push(...(res.games ?? []));
+		cursor = res.nextCursor || undefined;
+	} while (cursor);
+	return games;
 }
 
 export function getHistory(id: string) {
