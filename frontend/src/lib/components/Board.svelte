@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { offTrayPoint, type FlySpec, type LocalBoard } from '$lib/boardLogic';
 	import type { Play } from '$lib/api';
+	import { cubeFaceLabel, cubeOwnerOf, normalizedCubeValue } from '$lib/cube';
 
 	type Props = {
 		board: LocalBoard;
@@ -22,6 +23,10 @@
 		onFlyEnd?: () => void;
 		onPoint: (id: number) => void;
 		statusLine?: string;
+		/** 1–64 face. Centre sits in the mid-bar; white/black dock on that side's tray. */
+		cubeValue?: number;
+		cubeOwner?: string;
+		pendingDouble?: string;
 	};
 
 	let {
@@ -41,8 +46,17 @@
 		fly = null,
 		onFlyEnd,
 		onPoint,
-		statusLine = ''
+		statusLine = '',
+		cubeValue,
+		cubeOwner = 'centre',
+		pendingDouble = ''
 	}: Props = $props();
+
+	const showCube = $derived(cubeValue != null);
+	const cubeFace = $derived(normalizedCubeValue(cubeValue));
+	const cubeSide = $derived(cubeOwnerOf(cubeOwner));
+	const cubeLabel = $derived(cubeFaceLabel(cubeFace, cubeSide, pendingDouble));
+	const showDice = $derived(dice[0] >= 1 && dice[1] >= 1);
 
 	const whiteOff = $derived(offTrayPoint(turn, selectableTo, 'white'));
 	const blackOff = $derived(offTrayPoint(turn, selectableTo, 'black'));
@@ -394,18 +408,30 @@
 		</div>
 
 		<div class="mid">
+			{#if showCube && cubeSide === 'centre'}
+				<div
+					class="cube"
+					class:pending={!!pendingDouble}
+					aria-label={cubeLabel}
+					title={cubeLabel}
+				>
+					<span>{cubeFace}</span>
+				</div>
+			{/if}
 			<!-- Key forces a full remount on every roll so a shared face still re-animates as a fresh die -->
-			<div class="dice" class:bot-roll={turn === 'black'}>
-				{#key `${diceKey}-${dice[0]}-${dice[1]}-${turn}`}
-					{#each dice as d, i}
-						<div class="die toss" class:used={diceUsed[i]} style:--d={i} aria-label="Die {d}{diceUsed[i] ? ', used' : ', available'}">
-							{#each diePips(d) as pip}
-								<span class="pip" style:grid-area={pip}></span>
-							{/each}
-						</div>
-					{/each}
-				{/key}
-			</div>
+			{#if showDice}
+				<div class="dice" class:bot-roll={turn === 'black'}>
+					{#key `${diceKey}-${dice[0]}-${dice[1]}-${turn}`}
+						{#each dice as d, i}
+							<div class="die toss" class:used={diceUsed[i]} style:--d={i} aria-label="Die {d}{diceUsed[i] ? ', used' : ', available'}">
+								{#each diePips(d) as pip}
+									<span class="pip" style:grid-area={pip}></span>
+								{/each}
+							</div>
+						{/each}
+					{/key}
+				</div>
+			{/if}
 			{#if movesLeft > 0 && turn === 'white' && !gameOver}
 				<span class="moves">{movesLeft} left</span>
 			{/if}
@@ -511,7 +537,19 @@
 					<span class="chk b" style:--j={j}></span>
 				{/each}
 			</div>
-			<span class="tray-n bot">{offB}/15</span>
+			<div class="tray-foot">
+				{#if showCube && cubeSide === 'black'}
+					<div
+						class="cube docked owned-b"
+						class:pending={!!pendingDouble}
+						aria-label={cubeLabel}
+						title={cubeLabel}
+					>
+						<span>{cubeFace}</span>
+					</div>
+				{/if}
+				<span class="tray-n bot">{offB}/15</span>
+			</div>
 		</button>
 		<button
 			type="button"
@@ -540,7 +578,19 @@
 					<span class="chk w" style:--j={j}></span>
 				{/each}
 			</div>
-			<span class="tray-n you">{offW}/15</span>
+			<div class="tray-foot">
+				{#if showCube && cubeSide === 'white'}
+					<div
+						class="cube docked"
+						class:pending={!!pendingDouble}
+						aria-label={cubeLabel}
+						title={cubeLabel}
+					>
+						<span>{cubeFace}</span>
+					</div>
+				{/if}
+				<span class="tray-n you">{offW}/15</span>
+			</div>
 		</button>
 	</div>
 </div>
@@ -908,6 +958,57 @@
 		min-height: 52px;
 		box-shadow: inset 0 1px 0 #ffffff10;
 	}
+	.cube {
+		flex-shrink: 0;
+		width: 44px;
+		height: 44px;
+		border-radius: var(--control-radius, 0.5625rem);
+		display: grid;
+		place-items: center;
+		font: 800 1.05rem/1 system-ui, sans-serif;
+		font-variant-numeric: tabular-nums;
+		color: #2a2420;
+		background: linear-gradient(145deg, #fffdf8, #efe6d4);
+		box-shadow:
+			0 3px 0 #c4b59a,
+			0 6px 14px #00000055,
+			inset 0 1px 0 #fff;
+	}
+	.cube.owned-b {
+		background: linear-gradient(145deg, #f8f0e8, #e0d0b8);
+		box-shadow:
+			0 3px 0 #a89880,
+			0 6px 14px #00000055,
+			inset 0 1px 0 #fff8;
+	}
+	.tray-foot {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.3rem;
+		flex-shrink: 0;
+		width: 100%;
+	}
+	.cube.docked {
+		position: static;
+		width: 1.35rem;
+		height: 1.35rem;
+		font-size: 0.65rem;
+		border-radius: 5px;
+		box-shadow:
+			0 2px 0 #c4b59a,
+			0 3px 6px #0006,
+			inset 0 1px 0 #fff;
+	}
+	.cube.docked.owned-b {
+		box-shadow:
+			0 2px 0 #a89880,
+			0 3px 6px #0006,
+			inset 0 1px 0 #fff8;
+	}
+	.cube.pending {
+		animation: pulse 1.1s ease-in-out infinite;
+	}
 	.dice {
 		display: flex;
 		gap: var(--ui-2, 0.5rem);
@@ -1144,7 +1245,6 @@
 			transform: rotate(0) scale(1);
 		}
 	}
-
 	@media (max-width: 640px) {
 		.table {
 			grid-template-columns: 1fr 44px;
@@ -1174,6 +1274,17 @@
 			min-height: 36px;
 			padding: 0.15rem 0.25rem;
 			gap: 0.35rem;
+		}
+		.cube {
+			width: 30px;
+			height: 30px;
+			border-radius: 6px;
+			font-size: 0.78rem;
+		}
+		.cube.docked {
+			width: 1.1rem;
+			height: 1.1rem;
+			font-size: 0.55rem;
 		}
 		.die {
 			width: 30px;

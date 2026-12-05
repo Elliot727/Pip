@@ -767,6 +767,8 @@
 								{onFlyEnd}
 								{statusLine}
 								onPoint={() => {}}
+								cubeValue={1}
+								cubeOwner="centre"
 							/>
 						</div>
 
