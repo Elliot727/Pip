@@ -250,7 +250,11 @@ func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int) (*Sessio
 	s.byID[sess.ID] = sess
 	// Opening may force passes (rare) or bot first move
 	s.resolveTurnsLocked(sess)
-	s.persist(sess, "playing")
+	if err := s.persist(sess, "playing"); err != nil {
+		delete(s.byID, sess.ID)
+		s.mu.Unlock()
+		return nil, err
+	}
 	if sess.GameOver {
 		s.endGameLocked(sess)
 	}
@@ -388,7 +392,11 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 	if board.Turn == bg.Black {
 		s.resolveTurnsLocked(sess)
 	}
-	s.persist(sess, "playing")
+	if err := s.persist(sess, "playing"); err != nil {
+		delete(s.byID, sess.ID)
+		s.mu.Unlock()
+		return nil, err
+	}
 	if sess.GameOver {
 		s.endGameLocked(sess)
 	}
@@ -495,6 +503,9 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 
 // ErrFinished is returned when a game that is already over is resigned.
 var ErrFinished = errors.New("game already finished")
+
+// ErrPersist is returned when the first save of a new game fails.
+var ErrPersist = errors.New("persist game")
 
 // Resign ends the game as a single-game loss for the human and records it
 // through the same history and Glicko-2 path as a normal finish.
@@ -610,6 +621,7 @@ func (s *Store) recordHumanResult(sess *Session) {
 	// Snapshot human rating before for delta display
 	before, _ := s.db.GetRating(rating.HumanID)
 	if err := rating.ApplyMatch(s.db, rating.HumanID, botID, sess.Winner, "human", true); err != nil {
+		log.Printf("apply match: game %s player %s: %v", sess.ID, rating.HumanID, err)
 		return
 	}
 	after, err := s.db.GetRating(rating.HumanID)

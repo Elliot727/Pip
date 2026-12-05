@@ -249,7 +249,11 @@ func (s *Server) loadXGID(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, err := s.Store.LoadXGID(req.XGID, diff)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		status := http.StatusBadRequest
+		if errors.Is(err, game.ErrPersist) {
+			status = http.StatusInternalServerError
+		}
+		writeErr(w, status, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, s.Store.Public(sess))
