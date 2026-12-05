@@ -23,6 +23,52 @@ export type QuizGrade = {
 	ratingChange?: number;
 };
 
+/** Ranked quiz prompt while a position is on the board. Not drill-miss copy. */
+export const QUIZ_LOADING = 'Loading a ranked position…';
+
+export function quizPlayPrompt(position: QuizPosition): string {
+	return `Find the best play · ${position.dice[0]}–${position.dice[1]}`;
+}
+
+export function formatQuizRating(rating: number): string {
+	return rating.toFixed(1);
+}
+
+export function formatQuizRatingChange(change: number): string {
+	const sign = change >= 0 ? '+' : '';
+	return `${sign}${change.toFixed(1)}`;
+}
+
+/** HUD pill: keep the Quiz rating label; put the live number (and last change) in the span. */
+export function quizHudCopy(
+	rating: number | null,
+	lastChange: number | null
+): { primary: string; secondary: string } {
+	const primary = 'Quiz rating';
+	if (rating == null) return { primary, secondary: '—' };
+	const ratingText = formatQuizRating(rating);
+	if (lastChange == null) return { primary, secondary: ratingText };
+	return { primary, secondary: `${ratingText} · ${formatQuizRatingChange(lastChange)}` };
+}
+
+export function lastQuizChange(
+	attempts: { ratingBefore: number; ratingAfter: number }[] | null | undefined
+): number | null {
+	const last = attempts?.at(-1);
+	if (!last) return null;
+	return last.ratingAfter - last.ratingBefore;
+}
+
+export function applyGradeToQuizHud(
+	hud: { rating: number | null; lastChange: number | null },
+	grade: QuizGrade
+): { rating: number | null; lastChange: number | null } {
+	return {
+		rating: typeof grade.rating === 'number' ? grade.rating : hud.rating,
+		lastChange: typeof grade.ratingChange === 'number' ? grade.ratingChange : hud.lastChange
+	};
+}
+
 export type QuizNextResult = { kind: 'position'; position: QuizPosition } | { kind: 'empty' };
 
 export type ParsedPosition = {
