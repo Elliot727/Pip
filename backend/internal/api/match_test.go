@@ -258,7 +258,10 @@ func playSeededMatch(t *testing.T, h http.Handler, seed int64) []string {
 	decodeJSON(t, rec, &started)
 	var trace []string
 	for step := 0; step < 400; step++ {
-		st := getMatch(t, h, started.ID)
+		st, ok := getLiveMatch(t, h, started.ID)
+		if !ok {
+			return trace
+		}
 		trace = append(trace, formatMatchLine(st))
 		if st.GameOver || (st.Match != nil && st.Match.Over) {
 			return trace
@@ -270,7 +273,10 @@ func playSeededMatch(t *testing.T, h http.Handler, seed int64) []string {
 			}
 		}
 		rollIfNeeded(t, h, started.ID)
-		st = getMatch(t, h, started.ID)
+		st, ok = getLiveMatch(t, h, started.ID)
+		if !ok {
+			return trace
+		}
 		if st.GameOver || (st.Match != nil && st.Match.Over) {
 			trace = append(trace, formatMatchLine(st))
 			return trace
@@ -278,7 +284,18 @@ func playSeededMatch(t *testing.T, h http.Handler, seed int64) []string {
 		if len(st.LegalMoves) == 0 {
 			t.Fatalf("no legal moves at %s", formatMatchLine(st))
 		}
-		postPlays(t, h, started.ID, st.LegalMoves[0].Plays)
+		rec = doJSON(t, h, http.MethodPost, "/api/v1/game/"+started.ID+"/move", map[string]any{
+			"plays": st.LegalMoves[0].Plays,
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("move: %d %s", rec.Code, rec.Body.String())
+		}
+		var after matchState
+		decodeJSON(t, rec, &after)
+		if after.GameOver || (after.Match != nil && after.Match.Over) {
+			trace = append(trace, formatMatchLine(after))
+			return trace
+		}
 	}
 	t.Fatal("3-point match did not finish")
 	return nil
@@ -296,13 +313,25 @@ func formatMatchLine(st matchState) string {
 
 func getMatch(t *testing.T, h http.Handler, id string) matchState {
 	t.Helper()
+	st, ok := getLiveMatch(t, h, id)
+	if !ok {
+		t.Fatalf("get %s: gone", id)
+	}
+	return st
+}
+
+func getLiveMatch(t *testing.T, h http.Handler, id string) (matchState, bool) {
+	t.Helper()
 	rec := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+	if rec.Code == http.StatusGone {
+		return matchState{}, false
+	}
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get %d %s", rec.Code, rec.Body.String())
 	}
 	var st matchState
 	decodeJSON(t, rec, &st)
-	return st
+	return st, true
 }
 
 func setWhiteToRoll(t *testing.T, store *game.Store, id string) {

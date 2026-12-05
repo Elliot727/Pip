@@ -27,7 +27,15 @@ func main() {
 	}
 	defer database.Close()
 
-	httpSrv := newHTTPServer(addr, api.New(game.NewStore(database)).Handler())
+	store := game.NewStore(database)
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for range t.C {
+			store.Sweep()
+		}
+	}()
+	httpSrv := newHTTPServer(addr, api.New(store).Handler())
 	fmt.Printf("pip backend listening on %s\n", addr)
 	fmt.Printf("game database: %s (override with PIP_DB)\n", dbPath())
 

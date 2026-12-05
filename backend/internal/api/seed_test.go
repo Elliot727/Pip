@@ -105,6 +105,9 @@ func scriptedMoves(t *testing.T, h http.Handler, id string, turns int) [][]bg.Pl
 			LegalMoves []bg.Move `json:"legalMoves"`
 		}
 		rec := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+		if rec.Code == http.StatusGone {
+			break
+		}
 		if rec.Code != http.StatusOK {
 			t.Fatalf("get: %d %s", rec.Code, rec.Body.String())
 		}
@@ -114,6 +117,9 @@ func scriptedMoves(t *testing.T, h http.Handler, id string, turns int) [][]bg.Pl
 		}
 		rollIfNeeded(t, h, id)
 		rec = doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+		if rec.Code == http.StatusGone {
+			break
+		}
 		if rec.Code != http.StatusOK {
 			t.Fatalf("get: %d %s", rec.Code, rec.Body.String())
 		}
@@ -146,6 +152,9 @@ func rollIfNeeded(t *testing.T, h http.Handler, id string) {
 	t.Helper()
 	for i := 0; i < 4; i++ {
 		rec := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+		if rec.Code == http.StatusGone {
+			return
+		}
 		if rec.Code != http.StatusOK {
 			t.Fatalf("get: %d %s", rec.Code, rec.Body.String())
 		}
