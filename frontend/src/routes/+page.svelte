@@ -91,6 +91,7 @@
 		themeStyle,
 		type ThemeId
 	} from '$lib/themes';
+	import { playShortcut } from '$lib/keyboard';
 
 	let themeId = $state(loadThemeId() as ThemeId);
 	const themeCss = $derived(themeStyle(getTheme(themeId)));
@@ -1282,7 +1283,32 @@
 			restoreTurnStatus();
 		}
 	}
+
+	function spectatorStep(delta: number) {
+		if (!spectator) return;
+		spectatorIndex = Math.max(0, Math.min(spectator.frames.length - 1, spectatorIndex + delta));
+	}
+
+	function onPlayKey(e: KeyboardEvent) {
+		const action = playShortcut(e);
+		if (!action) return;
+		if (action === 'escape') {
+			if (analyzeOpen) analyzeSelected = null;
+			else selectedFrom = null;
+			return;
+		}
+		if (action === 'undo') {
+			if (analyzeOpen) undoAnalyze();
+			else void undoPartial();
+			return;
+		}
+		if (!spectatorOpen || !spectator) return;
+		e.preventDefault();
+		spectatorStep(action === 'spectator-prev' ? -1 : 1);
+	}
 </script>
+
+<svelte:window onkeydown={onPlayKey} />
 
 <div class="app" class:analyze={analyzeOpen} data-theme={themeId} style={themeCss}>
 	<header class="chrome">
@@ -1364,9 +1390,9 @@
 
 		<div class="actions">
 			{#if spectatorOpen}
-				<button class="ghost" onclick={() => spectatorIndex = Math.max(0, spectatorIndex - 1)}>‹</button>
+				<button class="ghost" onclick={() => spectatorStep(-1)}>‹</button>
 				<button class="ghost" onclick={() => spectatorPlaying = !spectatorPlaying}>{spectatorPlaying ? 'Pause' : 'Play'}</button>
-				<button class="ghost" onclick={() => spectatorIndex = Math.min((spectator?.frames.length ?? 1) - 1, spectatorIndex + 1)}>›</button>
+				<button class="ghost" onclick={() => spectatorStep(1)}>›</button>
 				<select class="speed" bind:value={spectatorSpeed} aria-label="Playback speed"><option value={1200}>0.5×</option><option value={700}>1×</option><option value={320}>2×</option><option value={120}>4×</option></select>
 				<button class="new" onclick={closeSpectator}>Exit</button>
 			{:else if trainerOpen}
