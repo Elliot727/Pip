@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { historyListPath } from './api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+	ApiError,
+	describeApiError,
+	historyListPath,
+	NETWORK_ERROR_MESSAGE,
+	startGame
+} from './api';
 
 describe('historyListPath', () => {
 	it('omits empty filters', () => {
@@ -22,5 +28,54 @@ describe('historyListPath', () => {
 		).toBe(
 			'/api/v1/history?limit=200&cursor=abc%2Bdef&bot=ply2-full&result=win&from=2026-01-05&to=2026-01-06&minGrade=blunder'
 		);
+	});
+});
+
+describe('API errors', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('classifies a network failure separately from HTTP errors', async () => {
+		vi.stubGlobal('fetch', async () => {
+			throw new TypeError('Failed to fetch');
+		});
+		await expect(startGame()).rejects.toMatchObject({
+			name: 'ApiError',
+			kind: 'network',
+			message: NETWORK_ERROR_MESSAGE
+		});
+		expect(describeApiError(new TypeError('Failed to fetch'))).toBe(NETWORK_ERROR_MESSAGE);
+	});
+
+	it('keeps the server message for a 4xx JSON body', async () => {
+		vi.stubGlobal(
+			'fetch',
+			async () =>
+				new Response(JSON.stringify({ error: 'bad difficulty' }), {
+					status: 400,
+					statusText: 'Bad Request',
+					headers: { 'Content-Type': 'application/json' }
+				})
+		);
+		const err = await startGame().then(
+			() => {
+				throw new Error('expected startGame to reject');
+			},
+			(e: unknown) => e
+		);
+		expect(err).toBeInstanceOf(ApiError);
+		expect(err).toMatchObject({ kind: 'http', status: 400, message: 'bad difficulty' });
+		expect(describeApiError(err)).toBe('bad difficulty');
+		expect(describeApiError(err)).not.toBe(NETWORK_ERROR_MESSAGE);
+	});
+
+	it('keeps the 404 rebuild hint for a non-JSON body', async () => {
+		vi.stubGlobal(
+			'fetch',
+			async () => new Response('404 page not found', { status: 404, statusText: 'Not Found' })
+		);
+		await expect(startGame()).rejects.toThrow(/restart the Go backend/);
 	});
 });

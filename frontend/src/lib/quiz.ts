@@ -1,4 +1,4 @@
-import type { Move, Play } from './api';
+import { ApiError, networkApiError, type Move, type Play } from './api';
 import { encodeXGID, type LocalBoard } from './boardLogic';
 import { applyReview, loadBank, saveBank, updateCard, type BlunderBank } from './blunderBank';
 import { ratingFromLoss, type Rating } from './fsrs';
@@ -93,7 +93,7 @@ export function quizNextPath(source: string = QUIZ_SOURCE): string {
 
 export function parseQuizNext(status: number, body: unknown): QuizNextResult {
 	if (status === 204) return { kind: 'empty' };
-	if (status !== 200) throw new Error(errorText(body, status));
+	if (status !== 200) throw new ApiError(errorText(body, status), 'http', status);
 	return { kind: 'position', position: readPosition(body) };
 }
 
@@ -174,7 +174,7 @@ export function quizMovesRequest(position: ParsedPosition, dice: [number, number
 
 export async function fetchQuizNext(fetchFn: FetchLike = fetch): Promise<QuizNextResult> {
 	const path = quizNextPath();
-	const res = await fetchFn(`${BASE}${path}`, { headers: { 'Content-Type': 'application/json' } });
+	const res = await callFetch(fetchFn, path, { headers: { 'Content-Type': 'application/json' } });
 	const body = await readBody(res, path);
 	return parseQuizNext(res.status, body);
 }
@@ -185,13 +185,13 @@ export async function submitQuizAnswer(
 	fetchFn: FetchLike = fetch
 ): Promise<QuizGrade> {
 	const path = '/api/v1/quiz/answer';
-	const res = await fetchFn(`${BASE}${path}`, {
+	const res = await callFetch(fetchFn, path, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(quizAnswerBody(position, plays))
 	});
 	const body = await readBody(res, path);
-	if (!res.ok) throw new Error(errorText(body, res.status));
+	if (!res.ok) throw new ApiError(errorText(body, res.status), 'http', res.status);
 	return parseQuizGrade(body);
 }
 
@@ -246,14 +246,22 @@ function readParsed(position: Partial<ParsedPosition> | undefined): ParsedPositi
 }
 
 async function postJSON<T>(path: string, body: unknown, fetchFn: FetchLike): Promise<T> {
-	const res = await fetchFn(`${BASE}${path}`, {
+	const res = await callFetch(fetchFn, path, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(body)
 	});
 	const data = await readBody(res, path);
-	if (!res.ok) throw new Error(errorText(data, res.status));
+	if (!res.ok) throw new ApiError(errorText(data, res.status), 'http', res.status);
 	return data as T;
+}
+
+async function callFetch(fetchFn: FetchLike, path: string, init?: RequestInit): Promise<Response> {
+	try {
+		return await fetchFn(`${BASE}${path}`, init);
+	} catch {
+		throw networkApiError();
+	}
 }
 
 async function readBody(res: Response, path: string): Promise<unknown> {
@@ -262,8 +270,8 @@ async function readBody(res: Response, path: string): Promise<unknown> {
 	try {
 		return JSON.parse(text) as unknown;
 	} catch {
-		if (!res.ok) throw new Error(`${res.status} on ${path}`);
-		throw new Error(`Invalid JSON from ${path}`);
+		if (!res.ok) throw new ApiError(`${res.status} on ${path}`, 'http', res.status);
+		throw new ApiError(`Invalid JSON from ${path}`, 'http');
 	}
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError, NETWORK_ERROR_MESSAGE } from './api';
 import { encodeXGID, startingBoard } from './boardLogic';
 import type { BlunderBank, BlunderCard } from './blunderBank';
 import { newFsrsCard } from './fsrs';
@@ -108,11 +109,28 @@ describe('quiz API', () => {
 		await expect(fetchQuizNext(async () => new Response(null, { status: 204 }))).resolves.toEqual({
 			kind: 'empty'
 		});
+		const clientErr = await fetchQuizNext(async () =>
+			jsonResponse(400, { error: 'invalid source "tag": want mine, bot, mixed, or ranked' })
+		).then(
+			() => {
+				throw new Error('expected fetchQuizNext to reject');
+			},
+			(e: unknown) => e
+		);
+		expect(clientErr).toBeInstanceOf(ApiError);
+		expect(clientErr).toMatchObject({
+			kind: 'http',
+			status: 400,
+			message: 'invalid source "tag": want mine, bot, mixed, or ranked'
+		});
+	});
+
+	it('classifies a dropped quiz fetch as a network error', async () => {
 		await expect(
-			fetchQuizNext(async () =>
-				jsonResponse(400, { error: 'invalid source "tag": want mine, bot, mixed, or ranked' })
-			)
-		).rejects.toThrow(/want mine, bot, mixed, or ranked/);
+			fetchQuizNext(async () => {
+				throw new TypeError('Failed to fetch');
+			})
+		).rejects.toMatchObject({ kind: 'network', message: NETWORK_ERROR_MESSAGE });
 	});
 
 	it('loads legal moves with the quiz dice, not the dice baked into the XGID', async () => {

@@ -8,6 +8,7 @@
 	import {
 		analyzePosition as rankPosition,
 		applyTurn,
+		describeApiError,
 		loadXGID,
 		fetchLegalMoves,
 		getHistory,
@@ -72,10 +73,10 @@
 		applyReview,
 		bankErrorRate,
 		dueCards,
-		extractBlunders,
 		gradeAttempt,
+		harvestFailureNote,
+		harvestGames,
 		loadBank,
-		mergeCards,
 		nextDueAt,
 		pickCard,
 		saveBank,
@@ -297,20 +298,10 @@
 
 	async function harvestBlunders() {
 		const all = await listAllHistory();
-		let bank = loadBank();
-		const missing = all.filter((g) => !bank.harvested.includes(g.id));
-		for (let i = 0; i < missing.length; i += 6) {
-			const batch = missing.slice(i, i + 6);
-			const settled = await Promise.allSettled(batch.map((g) => getHistory(g.id)));
-			for (const item of settled) {
-				if (item.status !== 'fulfilled') continue;
-				const found = extractBlunders(item.value);
-				bank = mergeCards(bank, found, item.value.id);
-			}
-		}
-		saveBank(bank);
-		drillBank = bank;
-		return bank;
+		const result = await harvestGames(loadBank(), all, getHistory);
+		saveBank(result.bank);
+		drillBank = result.bank;
+		return result;
 	}
 
 	async function startTrainer() {
@@ -357,15 +348,17 @@
 		loading = true;
 		errMsg = null;
 		try {
-			const bank = await harvestBlunders();
+			const { bank, failedIds } = await harvestBlunders();
 			const card = pickCard(bank, drillCard?.id);
 			if (!card) {
 				drillCard = null;
 				trainerMoves = [];
 				const next = nextDueAt(bank);
+				const harvest = harvestFailureNote(failedIds.length);
 				drillEmpty = bank.cards.length
-					? `Caught up. Next review ${next ? 'in ' + formatDue(next) : 'soon'}. Error rate ${(bankErrorRate(bank) * 100).toFixed(0)}%.`
-					: 'No misses stored yet. Play a game — errors and blunders become your only quiz source.';
+					? `Caught up. Next review ${next ? 'in ' + formatDue(next) : 'soon'}. Error rate ${(bankErrorRate(bank) * 100).toFixed(0)}%.${harvest ? ' ' + harvest : ''}`
+					: harvest ||
+						'No misses stored yet. Play a game — errors and blunders become your only quiz source.';
 				statusLine = drillEmpty;
 				return;
 			}
@@ -377,7 +370,7 @@
 			trainerMoves = (await fetchLegalMoves({ ...card.board, dice: card.dice, turn: 'white' })).legalMoves ?? [];
 			statusLine = '';
 		} catch (e) {
-			errMsg = e instanceof Error ? e.message : String(e);
+			errMsg = describeApiError(e);
 		} finally {
 			loading = false;
 		}
@@ -489,7 +482,8 @@
 			}
 			await autoPassIfNeeded();
 		} catch (e) {
-			errMsg = e instanceof Error ? e.message : String(e);
+			errMsg = describeApiError(e);
+			if (!game) local = null;
 		} finally {
 			loading = false;
 			animating = false;
@@ -1379,7 +1373,9 @@
 				{#if partial.length && !trainerResult}
 					<button type="button" class="ghost" onclick={undoPartial} disabled={animating}>Undo</button>
 				{/if}
-				{#if trainerResult || drillEmpty}
+				{#if errMsg}
+					<button type="button" class="new" onclick={() => nextTrainer()} disabled={loading || animating}>Retry</button>
+				{:else if trainerResult || drillEmpty}
 					<button type="button" class="new" onclick={() => nextTrainer()} disabled={loading || animating}>Next</button>
 				{:else}
 					<button type="button" class="ghost" onclick={() => nextTrainer()} disabled={loading || animating || !!partial.length}>Skip</button>
@@ -1435,7 +1431,7 @@
 				<button type="button" class="ghost" onclick={rollNow} disabled={loading || animating}>Roll</button>
 			{/if}
 			<button type="button" class="new" onclick={newGame} disabled={loading || animating}>
-				New game
+				{errMsg && !game ? 'Retry' : 'New game'}
 			</button>
 			<div class="more-wrap">
 				<button
@@ -1708,7 +1704,14 @@
 				</aside>
 			{/if}
 		{:else}
-			<div class="loading">{errMsg ? 'Could not connect to server (:8080)' : 'Starting…'}</div>
+			<div class="loading">
+				{#if errMsg}
+					<p>{errMsg}</p>
+					<button type="button" class="new" onclick={newGame} disabled={loading || animating}>Retry</button>
+				{:else}
+					Starting…
+				{/if}
+			</div>
 		{/if}
 	</div>
 </div>
@@ -2146,10 +2149,19 @@
 	}
 	.loading {
 		height: 100%;
-		display: grid;
-		place-items: center;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: var(--ui-3);
 		color: var(--muted);
 		font-size: 1.1rem;
+		text-align: center;
+		padding: var(--ui-4);
+	}
+	.loading p {
+		margin: 0;
+		max-width: 22rem;
 	}
 	.speed {
 		min-height: var(--control-h);
