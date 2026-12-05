@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -281,6 +283,52 @@ func assertBots(t *testing.T, got []botInfo, stored map[string]db.PlayerRating) 
 		if b.Rating != wantR || b.RD != wantRD {
 			t.Fatalf("%s rating %v rd %v, want %v rd %v", b.ID, b.Rating, b.RD, wantR, wantRD)
 		}
+	}
+}
+
+func TestCORSOriginEnv(t *testing.T) {
+	t.Setenv("PIP_CORS_ORIGIN", "http://localhost:5173")
+	h := New(nil).Handler()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200, body %s", rec.Code, rec.Body.Bytes())
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:5173" {
+		t.Fatalf("Allow-Origin %q, want http://localhost:5173", got)
+	}
+}
+
+func TestCORSDefaultStar(t *testing.T) {
+	t.Setenv("PIP_CORS_ORIGIN", "")
+	h := New(nil).Handler()
+	req := httptest.NewRequest(http.MethodOptions, "/health", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status %d, want 204", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("Allow-Origin %q, want *", got)
+	}
+}
+
+func TestAccessLog(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	h := New(nil).Handler()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200", rec.Code)
+	}
+	got := buf.String()
+	if !strings.Contains(got, "GET /health 200") || !strings.Contains(got, "ms") {
+		t.Fatalf("log %q missing GET /health 200 …ms", got)
 	}
 }
 
