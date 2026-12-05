@@ -434,6 +434,52 @@ func TestAnalyzeCubeMode(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("mode status %d %s", rec.Code, rec.Body.String())
 	}
+
+	board, err := bg.ParseXGID(match)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested := postAnalyze(t, h, mustJSON(t, map[string]any{
+		"position": positionFromBoard(board),
+		"mode":     "cube",
+	}), context.Background())
+	if nested.Code != http.StatusOK {
+		t.Fatalf("json nested %d %s", nested.Code, nested.Body.String())
+	}
+	if err := json.Unmarshal(nested.Body.Bytes(), &cube); err != nil {
+		t.Fatal(err)
+	}
+	if cube.EquityType != equityTypeCubeMatch || cube.Action != bg.ActionDoubleTake || math.Abs(cube.DoublePass-0.5) > 1e-9 {
+		t.Fatalf("json nested market %+v", cube)
+	}
+
+	flat := positionFromBoard(board)
+	flatBody := map[string]any{
+		"points":      flat.Points,
+		"barWhite":    flat.BarWhite,
+		"barBlack":    flat.BarBlack,
+		"offWhite":    flat.OffWhite,
+		"offBlack":    flat.OffBlack,
+		"turn":        flat.Turn,
+		"dice":        []int{0, 0},
+		"cubeValue":   flat.CubeValue,
+		"cubeOwner":   flat.CubeOwner,
+		"matchLength": flat.MatchLength,
+		"scoreWhite":  flat.ScoreWhite,
+		"scoreBlack":  flat.ScoreBlack,
+		"crawford":    flat.Crawford,
+		"mode":        "cube",
+	}
+	flatRec := postAnalyze(t, h, mustJSON(t, flatBody), context.Background())
+	if flatRec.Code != http.StatusOK {
+		t.Fatalf("json flat %d %s", flatRec.Code, flatRec.Body.String())
+	}
+	if err := json.Unmarshal(flatRec.Body.Bytes(), &cube); err != nil {
+		t.Fatal(err)
+	}
+	if cube.EquityType != equityTypeCubeMatch || cube.Action != bg.ActionDoubleTake || math.Abs(cube.DoublePass-0.5) > 1e-9 {
+		t.Fatalf("json flat market %+v", cube)
+	}
 }
 
 func TestAnalyzeQuizRating(t *testing.T) {

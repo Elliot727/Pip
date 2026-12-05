@@ -151,12 +151,18 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, b
 		Depth    *string      `json:"depth"`
 		Mode     *string      `json:"mode"`
 		Ranked   *bool        `json:"ranked"`
-		Points   []int        `json:"points"`
-		BarWhite int          `json:"barWhite"`
-		BarBlack int          `json:"barBlack"`
-		OffWhite int          `json:"offWhite"`
-		OffBlack int          `json:"offBlack"`
-		Turn     string       `json:"turn"`
+		Points      []int  `json:"points"`
+		BarWhite    int    `json:"barWhite"`
+		BarBlack    int    `json:"barBlack"`
+		OffWhite    int    `json:"offWhite"`
+		OffBlack    int    `json:"offBlack"`
+		Turn        string `json:"turn"`
+		CubeValue   int    `json:"cubeValue"`
+		CubeOwner   string `json:"cubeOwner"`
+		MatchLength int    `json:"matchLength"`
+		ScoreWhite  int    `json:"scoreWhite"`
+		ScoreBlack  int    `json:"scoreBlack"`
+		Crawford    bool   `json:"crawford"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return bg.Board{}, nil, 0, "", "", false, errors.New("invalid json")
@@ -217,12 +223,18 @@ func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, b
 		board, err = parsePosition(pos, cubeMode)
 	default:
 		pos := positionReq{
-			Points:   env.Points,
-			BarWhite: env.BarWhite,
-			BarBlack: env.BarBlack,
-			OffWhite: env.OffWhite,
-			OffBlack: env.OffBlack,
-			Turn:     env.Turn,
+			Points:      env.Points,
+			BarWhite:    env.BarWhite,
+			BarBlack:    env.BarBlack,
+			OffWhite:    env.OffWhite,
+			OffBlack:    env.OffBlack,
+			Turn:        env.Turn,
+			CubeValue:   env.CubeValue,
+			CubeOwner:   env.CubeOwner,
+			MatchLength: env.MatchLength,
+			ScoreWhite:  env.ScoreWhite,
+			ScoreBlack:  env.ScoreBlack,
+			Crawford:    env.Crawford,
 		}
 		if env.Dice != nil {
 			pos.Dice = *env.Dice
