@@ -1,0 +1,29 @@
+{
+	admin off
+}
+
+:80 {
+	# Same-origin API: the browser calls /api and /health with no VITE_API_URL.
+	# Override PIP_API when the Go process is not on this container's loopback
+	# (for example a compose service named api).
+	handle /api/* {
+		reverse_proxy {$PIP_API:127.0.0.1:8080} {
+			transport http {
+				dial_timeout 5s
+				read_timeout 10m
+				write_timeout 10m
+			}
+		}
+	}
+
+	handle /health {
+		reverse_proxy {$PIP_API:127.0.0.1:8080}
+	}
+
+	handle {
+		root * /srv
+		encode gzip
+		try_files {path} {path}.html {path}/index.html /index.html
+		file_server
+	}
+}
