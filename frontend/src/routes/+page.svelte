@@ -1290,6 +1290,7 @@
 					></button>
 					<ul class="more-menu" role="menu">
 						<li><a href="/quiz" role="menuitem">Quiz</a></li>
+						<li><a href="/openings" role="menuitem">Openings</a></li>
 						<li><button type="button" role="menuitem" onclick={startSpectating}>Spectator mode</button></li>
 						<li>
 							<button type="button" role="menuitem" onclick={() => { moreOpen = false; void startTrainer(); }}>Drill mistakes</button>
