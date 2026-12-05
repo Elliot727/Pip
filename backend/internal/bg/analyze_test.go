@@ -1,6 +1,7 @@
 package bg
 
 import (
+	"context"
 	"math"
 	"testing"
 )
@@ -131,5 +132,53 @@ func TestAnalyzeMoveRejectsIllegal(t *testing.T) {
 	b.SetDice(3, 1)
 	if _, err := AnalyzeMove(b, Move{Plays: []Play{{From: 24, To: 1}}}, 5); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func contact54() Board {
+	b := NewStartingBoard()
+	b.Turn = White
+	b.SetDice(5, 4)
+	return b
+}
+
+func TestRankedSearchMovesPly1DisagreesStatic(t *testing.T) {
+	b := contact54()
+	static := RankedStaticMoves(b)
+	search, err := RankedSearchMoves(context.Background(), b, DiffPly1Full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(static) < 2 || len(search) < 2 {
+		t.Fatalf("static %d search %d", len(static), len(search))
+	}
+	if sameResult(b, static[0].Move, search[0].Move) {
+		t.Fatalf("ply1-full top %+v matched static", search[0].Move.Plays)
+	}
+	if search[0].Loss != 0 {
+		t.Fatalf("search-best loss %v", search[0].Loss)
+	}
+}
+
+func TestRankedSearchMovesPly1MatchesChoose(t *testing.T) {
+	b := contact54()
+	search, err := RankedSearchMoves(context.Background(), b, DiffPly1Full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(search) == 0 {
+		t.Fatal("no search candidates")
+	}
+	want := Bot{Diff: DiffPly1Full}.Choose(b)
+	if !sameResult(b, search[0].Move, want) {
+		t.Fatalf("search top %+v, Choose %+v", search[0].Move.Plays, want.Plays)
+	}
+}
+
+func TestRankedSearchMovesCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := RankedSearchMoves(ctx, contact54(), DiffPly1Full); err == nil {
+		t.Fatal("expected canceled context error")
 	}
 }

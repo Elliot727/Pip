@@ -66,9 +66,9 @@ type playedReq struct {
 //
 // Depth picks an existing ladder id. Omitted (or empty) depth is the cubeless
 // static ranking live games already use to grade a move, not the default bot.
-// Every recognized id reports that same cubeless-money ranking: it is the only
-// cubeless evaluator. An unknown id is 400. The handler deadline is 5s so a
-// deeper request cannot sit on the server.
+// A recognized id ranks with that bot's search. Cubeless equity, W/G/BG, and
+// GradeBands stay the same. An unknown id is 400. The handler deadline is 5s
+// so a deeper request cannot sit on the server.
 func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(r.Body)
 	if err != nil || len(raw) == 0 {
@@ -112,7 +112,7 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 	// timeout without blocking the handler goroutine.
 	done := make(chan result, 1)
 	go func() {
-		resp, err := assembleAnalysis(ctx, board, played, limit)
+		resp, err := assembleAnalysis(ctx, board, played, limit, depth)
 		done <- result{resp, err}
 	}()
 	select {
@@ -264,11 +264,24 @@ func diceOK(d [2]int) bool {
 
 // assembleAnalysis builds the cubeless response. limit <= 0 returns every
 // candidate. A played move outside limit is still included, in rank order.
-func assembleAnalysis(ctx context.Context, b bg.Board, played *bg.Move, limit int) (analyzeResponse, error) {
+// Empty depth is RankedStaticMoves. A ladder id is RankedSearchMoves.
+func assembleAnalysis(ctx context.Context, b bg.Board, played *bg.Move, limit int, depth string) (analyzeResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return analyzeResponse{}, err
 	}
-	ranked := bg.RankedStaticMoves(b)
+	var ranked []bg.CandidateAnalysis
+	if depth == "" {
+		ranked = bg.RankedStaticMoves(b)
+	} else {
+		d, err := bg.ParseDifficulty(depth)
+		if err != nil {
+			return analyzeResponse{}, err
+		}
+		ranked, err = bg.RankedSearchMoves(ctx, b, d)
+		if err != nil {
+			return analyzeResponse{}, err
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return analyzeResponse{}, err
 	}

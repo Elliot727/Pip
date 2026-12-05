@@ -47,7 +47,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 ### Analysis and quiz
 
-- **Position analysis** — ranked checker plays with cubeless money equity, loss vs best, and win/gammon/backgammon probs. Live games and `POST /api/v1/analyze` both use this static cubeless ranking (`RankedStaticMoves`), not the ply search. A `depth` on `/analyze` must be empty or a real ladder id; every accepted id returns that same ranking
+- **Position analysis** — ranked checker plays with cubeless money equity, loss vs best, and win/gammon/backgammon probs. Live games and `POST /api/v1/analyze` with omitted `depth` use static cubeless ranking (`RankedStaticMoves`). When `depth` is a ladder id, `/analyze` ranks with that bot's search (`RankedSearchMoves`); cubeless equity, W/G/BG, and GradeBands stay the same. An unknown id is 400. The handler deadline is 5s
 - **Live move grade** — after a human checker decision with a real choice, the session carries a grade (`lastGrade`)
 - **Ranked quiz** — `GET /api/v1/quiz/next?source=ranked` returns a random curated `{id, xgid, dice}` from the server-side `quiz_position` bank. `POST /api/v1/quiz/answer` grades one full turn (rank, loss, grade, best notation). The persistent quiz rating and attempt log change only when that answer is an active bank row (the position id, or the same xgid and dice). Any other position is graded and left unrated. The response never includes the answer; an empty bank is 204. The bank will be populated separately from researched positions
 - **Saved-game quiz** — `source=mine`, `source=bot`, and `source=mixed` on the same route still return a saved decision from history. They do not use the ranked bank
@@ -231,7 +231,7 @@ Routes as registered in `backend/internal/api/server.go`.
 | GET    | `/api/v1/config/grades` | The grade bands in §5 |
 | GET    | `/api/v1/trainer/opening` | Legal moves for a non-double opening roll (`d1`, `d2`) |
 | POST   | `/api/v1/moves` | Legal moves for a position |
-| POST   | `/api/v1/analyze` | Ranked cubeless-money moves, losses, and grades |
+| POST   | `/api/v1/analyze` | Ranked cubeless-money moves, losses, and grades. Omitted `depth` is static; a ladder id ranks with that bot's search |
 | POST   | `/api/v1/quiz/answer` | Grade one played turn. The persistent rating changes only for an active bank position |
 | GET    | `/api/v1/quiz/next?source=mine` | A saved human decision from history |
 | GET    | `/api/v1/quiz/next?source=bot` | A saved bot decision from history |
@@ -242,7 +242,7 @@ Routes as registered in `backend/internal/api/server.go`.
 
 ### Tech notes
 
-- **Analysis / bot engine:** in-house, same package. Bots are a ladder over that search (depth, beam, and rollouts). Move grades are the static cubeless eval, not a weakened copy of the top bot. See open question 1 — not signed off.
+- **Analysis / bot engine:** in-house, same package. Bots are a ladder over that search (depth, beam, and rollouts). Live move grades and omitted-depth `/analyze` use the static cubeless eval. A `depth` on `/analyze` ranks with the matching bot's search. GradeBands are unchanged. See open question 1 — not signed off.
 - **CORS:** the API allows any origin (`Access-Control-Allow-Origin: *`).
 - **Deploy:** static or node SvelteKit build + single Go binary; same-origin reverse proxy is ideal.
 - **Storage:** SQLite for games and ratings now. Accounts and cloud sync are (planned). The blunder bank stays in the browser.

@@ -54,7 +54,7 @@ func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ranked, err := assembleAnalysis(r.Context(), board, &bg.Move{Plays: req.Plays}, 0)
+	ranked, err := assembleAnalysis(r.Context(), board, &bg.Move{Plays: req.Plays}, 0, "")
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			writeErr(w, http.StatusGatewayTimeout, "analysis timed out")
