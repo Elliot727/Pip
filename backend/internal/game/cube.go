@@ -9,9 +9,9 @@ import (
 
 // live returns the session for a cube action. Caller holds mu.
 func (s *Store) live(id string) (*Session, error) {
-	sess, ok := s.byID[id]
-	if !ok {
-		return nil, fmt.Errorf("game not found")
+	sess, err := s.lookup(id)
+	if err != nil {
+		return nil, err
 	}
 	if sess.GameOver {
 		return nil, ErrFinished
@@ -57,7 +57,7 @@ func (s *Store) Double(id string) (*Session, error) {
 		sess.PendingDouble = bg.None
 		sess.HumanTurn = true
 		sess.Message = "You double. Bot takes."
-		s.persist(sess, "playing")
+		_ = s.persist(sess, "playing")
 		return sess, nil
 	}
 	winner, points, err := sess.Board.DropResult(bg.White)
@@ -120,7 +120,7 @@ func (s *Store) Roll(id string) (*Session, error) {
 	} else {
 		sess.Message += fmt.Sprintf(" You roll %d–%d.", d1, d2)
 	}
-	s.persist(sess, "playing")
+	_ = s.persist(sess, "playing")
 	return sess, nil
 }
 
@@ -152,7 +152,7 @@ func (s *Store) Take(id string) (*Session, error) {
 	if sess.GameOver {
 		s.endGameLocked(sess)
 	} else {
-		s.persist(sess, "playing")
+		_ = s.persist(sess, "playing")
 	}
 	return sess, nil
 }

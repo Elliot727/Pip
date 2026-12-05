@@ -136,16 +136,8 @@ func TestResignUpdatesRatingsOnce(t *testing.T) {
 	}
 
 	got := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
-	if got.Code != http.StatusOK {
+	if got.Code != http.StatusGone {
 		t.Fatalf("get: %d %s", got.Code, got.Body.String())
-	}
-	var state struct {
-		GameOver bool   `json:"gameOver"`
-		Winner   string `json:"winner"`
-	}
-	decodeJSON(t, got, &state)
-	if !state.GameOver || state.Winner != "black" {
-		t.Fatalf("GET /game: %+v", state)
 	}
 
 	after := fetchRatings(t, h)
@@ -224,7 +216,7 @@ func TestResignUpdatesRatingsOnce(t *testing.T) {
 	}
 
 	again := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/resign", nil)
-	if again.Code != http.StatusConflict {
+	if again.Code != http.StatusNotFound {
 		t.Fatalf("second resign: %d %s", again.Code, again.Body.String())
 	}
 	final := fetchRatings(t, h)
@@ -257,7 +249,7 @@ func TestResignErrors(t *testing.T) {
 		want int
 	}{
 		{name: "unknown game", id: "missing-game", want: http.StatusNotFound},
-		{name: "already finished", id: id, want: http.StatusConflict},
+		{name: "already finished", id: id, want: http.StatusNotFound},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -277,6 +269,22 @@ func TestResignErrors(t *testing.T) {
 
 	after := fetchRatings(t, h)
 	if after.players[rating.HumanID] != before.players[rating.HumanID] || after.pairGames != before.pairGames {
-		t.Fatal("404/409 resign changed ratings")
+		t.Fatal("404 resign changed ratings")
+	}
+}
+
+func TestGetFinishedGameGone(t *testing.T) {
+	_, h := newHandler(t)
+	id := startQuietGame(t, h)
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/resign", nil); rec.Code != http.StatusOK {
+		t.Fatalf("resign: %d %s", rec.Code, rec.Body.String())
+	}
+	got := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+	if got.Code != http.StatusGone {
+		t.Fatalf("finished get: %d %s", got.Code, got.Body.String())
+	}
+	missing := doJSON(t, h, http.MethodGet, "/api/v1/game/no-such-game", nil)
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("missing get: %d %s", missing.Code, missing.Body.String())
 	}
 }

@@ -20,10 +20,11 @@ type Session struct {
 	ID       string    `json:"id"`
 	Board    bg.Board  `json:"-"`
 	Created  time.Time `json:"created"`
-	BotName  string    `json:"botName"`
-	Message  string    `json:"message,omitempty"`
-	GameOver bool      `json:"gameOver"`
-	Winner   string    `json:"winner,omitempty"` // white|black|none
+	used     time.Time
+	BotName  string `json:"botName"`
+	Message  string `json:"message,omitempty"`
+	GameOver bool   `json:"gameOver"`
+	Winner   string `json:"winner,omitempty"` // white|black|none
 	// Result is "" for a normal finish and "resigned" when the human resigns.
 	Result  string    `json:"-"`
 	LastBot []bg.Play `json:"lastBotPlays,omitempty"`
@@ -174,8 +175,38 @@ type Store struct {
 	db   *db.DB
 }
 
+// sessionTTL is how long an idle in-memory game stays in RAM.
+// Finished games are dropped immediately after a successful history write.
+const sessionTTL = 4 * time.Hour
+
 func NewStore(database *db.DB) *Store {
 	return &Store{byID: make(map[string]*Session), db: database}
+}
+
+// Sweep drops idle sessions older than a few hours.
+func (s *Store) Sweep() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepLocked(time.Now())
+}
+
+func (s *Store) sweepLocked(now time.Time) {
+	for id, sess := range s.byID {
+		if now.Sub(sess.used) >= sessionTTL {
+			delete(s.byID, id)
+		}
+	}
+}
+
+// lookup returns an in-memory session and marks it used. Caller holds mu.
+func (s *Store) lookup(id string) (*Session, error) {
+	s.sweepLocked(time.Now())
+	sess, ok := s.byID[id]
+	if !ok {
+		return nil, fmt.Errorf("game not found")
+	}
+	sess.used = time.Now()
+	return sess, nil
 }
 
 // SessionCount returns the number of live in-memory games.
@@ -227,9 +258,11 @@ func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int) (*Sessio
 		chosen = *seed
 	}
 	bot := bg.Bot{Diff: diff}
+	now := time.Now()
 	sess := &Session{
 		ID:      newID(),
-		Created: time.Now(),
+		Created: now,
+		used:    now,
 		Diff:    diff,
 		bot:     bot,
 		BotName: bot.Name(),
@@ -247,6 +280,7 @@ func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int) (*Sessio
 	}
 
 	s.mu.Lock()
+	s.sweepLocked(time.Now())
 	s.byID[sess.ID] = sess
 	// Opening may force passes (rare) or bot first move
 	s.resolveTurnsLocked(sess)
@@ -359,9 +393,11 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 	}
 	chosen := int64(seedFromCrypto())
 	bot := bg.Bot{Diff: diff}
+	now := time.Now()
 	sess := &Session{
 		ID:      newID(),
-		Created: time.Now(),
+		Created: now,
+		used:    now,
 		Diff:    diff,
 		bot:     bot,
 		Seed:    chosen,
@@ -387,6 +423,7 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 	}
 
 	s.mu.Lock()
+	s.sweepLocked(time.Now())
 	s.byID[sess.ID] = sess
 	// If bot to move, play through until human
 	if board.Turn == bg.Black {
@@ -407,19 +444,15 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 func (s *Store) Get(id string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess, ok := s.byID[id]
-	if !ok {
-		return nil, fmt.Errorf("game not found")
-	}
-	return sess, nil
+	return s.lookup(id)
 }
 
 func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess, ok := s.byID[id]
-	if !ok {
-		return nil, fmt.Errorf("game not found")
+	sess, err := s.lookup(id)
+	if err != nil {
+		return nil, err
 	}
 	if sess.GameOver {
 		return nil, fmt.Errorf("game is over")
@@ -496,7 +529,7 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 	if sess.GameOver {
 		s.endGameLocked(sess)
 	} else {
-		s.persist(sess, "playing")
+		_ = s.persist(sess, "playing")
 	}
 	return sess, nil
 }
@@ -512,9 +545,9 @@ var ErrPersist = errors.New("persist game")
 func (s *Store) Resign(id string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess, ok := s.byID[id]
-	if !ok {
-		return nil, fmt.Errorf("game not found")
+	sess, err := s.lookup(id)
+	if err != nil {
+		return nil, err
 	}
 	if sess.GameOver {
 		return nil, ErrFinished
@@ -598,18 +631,23 @@ func (s *Store) endGameLocked(sess *Session) {
 		s.finishLocked(sess)
 		return
 	}
-	s.persist(sess, "playing")
+	_ = s.persist(sess, "playing")
 }
 
 // finishLocked writes the gamelog end event, saves history, and updates ratings.
 // Caller holds mu. GameOver and Winner are already set. A second call would
 // rate the game again, so callers must invoke it only on the transition to finished.
+// After a successful history write the live session is dropped from memory.
 func (s *Store) finishLocked(sess *Session) {
 	if len(sess.LogEvents) == 0 || sess.LogEvents[len(sess.LogEvents)-1].Kind != gamelog.KindEnd {
 		sess.appendEnd()
 	}
-	s.persist(sess, "finished")
+	if err := s.persist(sess, "finished"); err != nil {
+		s.recordHumanResult(sess)
+		return
+	}
 	s.recordHumanResult(sess)
+	delete(s.byID, sess.ID)
 }
 
 // recordHumanResult updates Glicko-2 for human (White) vs the bot (Black).

@@ -154,10 +154,19 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	sess, err := s.Store.Get(id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err.Error())
+		status := http.StatusNotFound
+		if s.goneFromMemory(id) {
+			status = http.StatusGone
+		}
+		writeErr(w, status, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, s.Store.Public(sess))
+}
+
+func (s *Server) goneFromMemory(id string) bool {
+	detail, err := s.Store.GetHistory(id)
+	return err == nil && detail != nil
 }
 
 type moveReq struct {

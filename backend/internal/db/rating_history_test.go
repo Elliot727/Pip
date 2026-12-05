@@ -3,7 +3,6 @@ package db_test
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -79,7 +78,7 @@ func TestRatingHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Resign(id1); !errors.Is(err, game.ErrFinished) {
+	if _, err := store.Resign(id1); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("second resign: %v", err)
 	}
 

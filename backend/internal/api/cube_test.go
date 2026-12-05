@@ -375,6 +375,9 @@ func TestBotOfferFlagOffNeverSticks(t *testing.T) {
 func getCube(t *testing.T, h http.Handler, id string) cubeState {
 	t.Helper()
 	rec := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+	if rec.Code == http.StatusGone {
+		return cubeState{GameOver: true}
+	}
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get %d %s", rec.Code, rec.Body.String())
 	}
