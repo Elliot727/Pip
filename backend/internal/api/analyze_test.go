@@ -22,7 +22,7 @@ func TestCandidateLossesAreOrdered(t *testing.T) {
 	b := bg.NewStartingBoard()
 	b.Turn = bg.White
 	b.SetDice(3, 1)
-	resp, err := assembleAnalysis(context.Background(), b, nil, 0)
+	resp, err := assembleAnalysis(context.Background(), b, nil, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,6 @@ func TestAnalyze(t *testing.T) {
 func nestedOpening() map[string]any {
 	return map[string]any{
 		"position": flatOpening(),
-		"depth":    "basic",
 	}
 }
 
@@ -313,7 +312,6 @@ func nestedBlackOpening() map[string]any {
 	body["turn"] = "black"
 	return map[string]any{
 		"position": body,
-		"depth":    "basic",
 	}
 }
 
@@ -353,7 +351,6 @@ func nestedBlocked() map[string]any {
 			"turn":     "white",
 			"dice":     []int{3, 1},
 		},
-		"depth": "basic",
 	}
 }
 
@@ -634,4 +631,50 @@ func notationAt(resp analyzeResponse, i int) string {
 		return ""
 	}
 	return resp.Candidates[i].Notation
+}
+
+func TestAnalyzeHonorsDepth(t *testing.T) {
+	h := New(nil).Handler()
+	b := bg.NewStartingBoard()
+	b.Turn = bg.White
+	body := map[string]any{
+		"xgid": bg.EncodeXGID(&b),
+		"dice": []int{5, 4},
+	}
+
+	omitted := postAnalyze(t, h, mustJSON(t, body), context.Background())
+	if omitted.Code != http.StatusOK {
+		t.Fatalf("omitted status %d %s", omitted.Code, omitted.Body.Bytes())
+	}
+	static := decodeAnalyze(t, omitted)
+	if static.EquityType != equityTypeCubeless {
+		t.Fatalf("omitted equityType %q", static.EquityType)
+	}
+	if notationAt(static, 0) != "24/20 20/15" {
+		t.Fatalf("omitted top %q, want 24/20 20/15", notationAt(static, 0))
+	}
+
+	body["depth"] = "ply1-full"
+	withDepth := postAnalyze(t, h, mustJSON(t, body), context.Background())
+	if withDepth.Code != http.StatusOK {
+		t.Fatalf("ply1-full status %d %s", withDepth.Code, withDepth.Body.Bytes())
+	}
+	ply := decodeAnalyze(t, withDepth)
+	if ply.EquityType != equityTypeCubeless {
+		t.Fatalf("ply1-full equityType %q", ply.EquityType)
+	}
+	if notationAt(ply, 0) != "13/8 13/9" {
+		t.Fatalf("ply1-full top %q, want 13/8 13/9", notationAt(ply, 0))
+	}
+	if notationAt(ply, 0) == notationAt(static, 0) {
+		t.Fatal("ply1-full matched omitted static ranking")
+	}
+	if ply.BestIndex != 0 || ply.Candidates[0].Loss != 0 {
+		t.Fatalf("ply1-full bestIndex %d loss %v", ply.BestIndex, ply.Candidates[0].Loss)
+	}
+	for i, c := range ply.Candidates {
+		if c.Grade != bg.GradeLabel(c.Loss) {
+			t.Fatalf("candidate %d grade %q, want %q for loss %v", i, c.Grade, bg.GradeLabel(c.Loss), c.Loss)
+		}
+	}
 }

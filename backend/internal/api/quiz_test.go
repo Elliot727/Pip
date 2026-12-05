@@ -173,7 +173,7 @@ func quizRanking(t *testing.T, plays []bg.Play) quizAnswerResponse {
 	b := bg.NewStartingBoard()
 	b.Turn = bg.White
 	b.SetDice(3, 1)
-	ranked, err := assembleAnalysis(context.Background(), b, &bg.Move{Plays: plays}, 0)
+	ranked, err := assembleAnalysis(context.Background(), b, &bg.Move{Plays: plays}, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
