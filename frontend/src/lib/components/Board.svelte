@@ -1,5 +1,12 @@
 <script lang="ts">
-	import { offTrayPoint, trayLabel, type FlySpec, type LocalBoard } from '$lib/boardLogic';
+	import {
+		dropTargetFromSlot,
+		offTrayPoint,
+		pointFromSlot,
+		trayLabel,
+		type FlySpec,
+		type LocalBoard
+	} from '$lib/boardLogic';
 	import type { Play } from '$lib/api';
 	import { cubeFaceLabel, cubeOwnerOf, normalizedCubeValue } from '$lib/cube';
 	import { barAriaLabel, diceLiveText, pointAriaLabel, trayAriaLabel } from '$lib/a11y';
@@ -82,6 +89,24 @@
 	let rootEl: HTMLDivElement | undefined = $state();
 	let flyNode: HTMLDivElement | undefined = $state();
 
+	const DRAG_THRESHOLD = 10;
+
+	type Drag = {
+		pointerId: number;
+		from: number;
+		startX: number;
+		startY: number;
+		x: number;
+		y: number;
+		size: number;
+		color: 'w' | 'b';
+		active: boolean;
+		hadSelection: boolean;
+	};
+
+	let drag = $state<Drag | null>(null);
+	let ignoreNextClick = false;
+
 	function stack(p: number): { color: 'w' | 'b'; n: number } {
 		const v = board.points[p] ?? 0;
 		if (v > 0) return { color: 'w', n: v };
@@ -89,9 +114,12 @@
 		return { color: 'w', n: 0 };
 	}
 
-	/** Hide the piece that's currently flying so it doesn't double-render. */
+	/** Hide the piece that's currently flying or being dragged so it doesn't double-render. */
 	function displayStack(p: number): { color: 'w' | 'b'; n: number } {
 		const s = stack(p);
+		if (drag?.active && drag.from === p && drag.from !== 0 && s.color === drag.color && s.n > 0) {
+			return { color: s.color, n: s.n - 1 };
+		}
 		if (!fly) return s;
 		// Normal: leave from point. Reverse: leave from dest point (play.from).
 		if (fly.play.from === p && fly.play.from !== 0 && s.color === fly.color && s.n > 0) {
@@ -106,8 +134,11 @@
 	}
 
 	function hiddenBarChecker(color: 'w' | 'b', index: number): boolean {
-		if (!fly || fly.color !== color || fly.reverse) return false;
 		const n = color === 'w' ? board.barWhite : board.barBlack;
+		if (drag?.active && drag.from === 0 && drag.color === color) {
+			return index === n - 1;
+		}
+		if (!fly || fly.color !== color || fly.reverse) return false;
 		const leaving = fly.play.from === 0 && !fly.toBar;
 		const arriving = fly.play.to === 0 && !!fly.toBar;
 		return (leaving || arriving) && index === n - 1;
@@ -242,6 +273,133 @@
 		return Math.min(countOnPoint(play.to, color), 4);
 	}
 
+	function selectedPoint(p: number): boolean {
+		return selectedFrom === p || (!!drag?.active && drag.from === p);
+	}
+
+	function checkerColor(from: number): 'w' | 'b' {
+		if (from === 0) return turn === 'black' ? 'b' : 'w';
+		return stack(from).color;
+	}
+
+	function ghostSizeFor(from: number, color: 'w' | 'b'): number {
+		if (!rootEl) return 40;
+		if (from === 0) {
+			const n = color === 'w' ? board.barWhite : board.barBlack;
+			const checker = rootEl.querySelector(
+				`[data-bar-checker="${color}-${Math.max(0, n - 1)}"]`
+			) as HTMLElement | null;
+			if (checker) return checker.getBoundingClientRect().width;
+		}
+		return checkerAnchor(from, color, 0, 'from')?.size ?? 40;
+	}
+
+	function slotAt(x: number, y: number): string | null {
+		const el = document.elementFromPoint(x, y);
+		if (!(el instanceof Element)) return null;
+		return el.closest('[data-slot]')?.getAttribute('data-slot') ?? null;
+	}
+
+	function canDragFrom(from: number): boolean {
+		if (disabled) return false;
+		return selectableFrom.includes(from) || selectedFrom === from;
+	}
+
+	function bindDragListeners() {
+		window.addEventListener('pointermove', onDragPointerMove, { passive: false });
+		window.addEventListener('pointerup', onDragPointerUp);
+		window.addEventListener('pointercancel', onDragPointerUp);
+	}
+
+	function unbindDragListeners() {
+		window.removeEventListener('pointermove', onDragPointerMove);
+		window.removeEventListener('pointerup', onDragPointerUp);
+		window.removeEventListener('pointercancel', onDragPointerUp);
+	}
+
+	function onPointPointerDown(e: PointerEvent, from: number) {
+		if (disabled || e.button !== 0 || drag) return;
+		if (!canDragFrom(from)) return;
+		const color = checkerColor(from);
+		drag = {
+			pointerId: e.pointerId,
+			from,
+			startX: e.clientX,
+			startY: e.clientY,
+			x: e.clientX,
+			y: e.clientY,
+			size: ghostSizeFor(from, color),
+			color,
+			active: false,
+			hadSelection: selectedFrom === from
+		};
+		bindDragListeners();
+	}
+
+	function onDragPointerMove(e: PointerEvent) {
+		if (!drag || e.pointerId !== drag.pointerId) return;
+		const next = { ...drag, x: e.clientX, y: e.clientY };
+		if (next.active) {
+			e.preventDefault();
+			drag = next;
+			return;
+		}
+		if (Math.hypot(e.clientX - next.startX, e.clientY - next.startY) < DRAG_THRESHOLD) {
+			drag = next;
+			return;
+		}
+		e.preventDefault();
+		if (rootEl && !rootEl.hasPointerCapture(e.pointerId)) {
+			try {
+				rootEl.setPointerCapture(e.pointerId);
+			} catch {
+				/* window listeners still track the pointer */
+			}
+		}
+		if (!next.hadSelection) onPoint(next.from);
+		drag = { ...next, active: true };
+	}
+
+	function onDragPointerUp(e: PointerEvent) {
+		if (!drag || e.pointerId !== drag.pointerId) return;
+		const current = drag;
+		if (rootEl?.hasPointerCapture(e.pointerId)) {
+			rootEl.releasePointerCapture(e.pointerId);
+		}
+		unbindDragListeners();
+		drag = null;
+		if (!current.active) return;
+		ignoreNextClick = true;
+		window.setTimeout(() => {
+			ignoreNextClick = false;
+		}, 0);
+		const slot = slotAt(e.clientX, e.clientY);
+		let dest = dropTargetFromSlot(slot, selectableTo);
+		// Parent legal-tos update one tick after select-on-drag; still forward a
+		// real destination and let onPoint reject anything illegal.
+		if (dest === null && !current.hadSelection) {
+			if (slot !== 'bar-w' && slot !== 'bar-b') dest = pointFromSlot(slot);
+		}
+		if (dest === null) return;
+		const destPoint = dest === 25 ? 0 : dest;
+		if (destPoint === current.from) return;
+		onPoint(dest);
+	}
+
+	function onPointClick(e: MouseEvent, id: number) {
+		if (ignoreNextClick) {
+			ignoreNextClick = false;
+			e.preventDefault();
+			e.stopPropagation();
+			return;
+		}
+		onPoint(id);
+	}
+
+	$effect(() => {
+		return () => unbindDragListeners();
+	});
+
 	// Smooth arc flight aimed at real stack slots (no center snap on land)
 	$effect(() => {
 		const f = fly;
@@ -339,8 +497,20 @@
 		<div class="fly chk {fly.color}" bind:this={flyNode}></div>
 	</div>
 {/if}
+{#if drag?.active}
+	<div class="fly-layer" aria-hidden="true">
+		<div
+			class="fly chk {drag.color}"
+			style:left="{drag.x - drag.size / 2}px"
+			style:top="{drag.y - drag.size / 2}px"
+			style:width="{drag.size}px"
+			style:height="{drag.size}px"
+			style:transform="scale(1.06)"
+		></div>
+	</div>
+{/if}
 
-<div class="table" class:disabled class:over={gameOver} bind:this={rootEl}>
+<div class="table" class:disabled class:over={gameOver} class:dragging={!!drag?.active} bind:this={rootEl}>
 	<div class="board">
 		<div class="row top-row">
 			<div class="quad">
@@ -355,10 +525,11 @@
 						class:to={selectableTo.includes(p)}
 						class:analysis-best={analysisBestPoints.includes(p)}
 						class:analysis-played={analysisPlayedPoints.includes(p)}
-						class:sel={selectedFrom === p}
+						class:sel={selectedPoint(p)}
 						data-slot="p-{p}"
 						aria-label={pointLabel(p)}
-						onclick={() => onPoint(p)}
+						onpointerdown={(e) => onPointPointerDown(e, p)}
+						onclick={(e) => onPointClick(e, p)}
 					>
 						<span class="num" aria-hidden="true">{p}</span>
 						{#each Array(Math.min(s.n, 5)) as _, j}
@@ -375,9 +546,10 @@
 				type="button"
 				class="bar"
 				class:from={selectableFrom.includes(0)}
-				class:sel={selectedFrom === 0}
+				class:sel={selectedPoint(0)}
 				aria-label={barLabel}
-				onclick={() => onPoint(0)}
+				onpointerdown={(e) => onPointPointerDown(e, 0)}
+				onclick={(e) => onPointClick(e, 0)}
 			>
 				<span class="bar-half" data-slot="bar-b">
 					{#each Array(displayBar('b')) as _, j}
@@ -404,10 +576,11 @@
 						class:to={selectableTo.includes(p)}
 						class:analysis-best={analysisBestPoints.includes(p)}
 						class:analysis-played={analysisPlayedPoints.includes(p)}
-						class:sel={selectedFrom === p}
+						class:sel={selectedPoint(p)}
 						data-slot="p-{p}"
 						aria-label={pointLabel(p)}
-						onclick={() => onPoint(p)}
+						onpointerdown={(e) => onPointPointerDown(e, p)}
+						onclick={(e) => onPointClick(e, p)}
 					>
 						<span class="num" aria-hidden="true">{p}</span>
 						{#each Array(Math.min(s.n, 5)) as _, j}
@@ -479,12 +652,13 @@
 						class:light={i % 2 === 1}
 						class:from={selectableFrom.includes(p)}
 						class:to={selectableTo.includes(p)}
-						class:sel={selectedFrom === p}
+						class:sel={selectedPoint(p)}
 						class:analysis-best={analysisBestPoints.includes(p)}
 						class:analysis-played={analysisPlayedPoints.includes(p)}
 						data-slot="p-{p}"
 						aria-label={pointLabel(p)}
-						onclick={() => onPoint(p)}
+						onpointerdown={(e) => onPointPointerDown(e, p)}
+						onclick={(e) => onPointClick(e, p)}
 					>
 						{#each Array(Math.min(s.n, 5)) as _, j}
 							<span class="chk {s.color}" style:--j={j}></span>
@@ -511,10 +685,11 @@
 						class:to={selectableTo.includes(p)}
 						class:analysis-best={analysisBestPoints.includes(p)}
 						class:analysis-played={analysisPlayedPoints.includes(p)}
-						class:sel={selectedFrom === p}
+						class:sel={selectedPoint(p)}
 						data-slot="p-{p}"
 						aria-label={pointLabel(p)}
-						onclick={() => onPoint(p)}
+						onpointerdown={(e) => onPointPointerDown(e, p)}
+						onclick={(e) => onPointClick(e, p)}
 					>
 						{#each Array(Math.min(s.n, 5)) as _, j}
 							<span class="chk {s.color}" style:--j={j}></span>
@@ -537,7 +712,12 @@
 			class:glow={blackOff !== null}
 			data-slot="off-b"
 			aria-label={trayAriaLabel('bot', offB)}
-			onclick={() => {
+			onclick={(e) => {
+				if (ignoreNextClick) {
+					ignoreNextClick = false;
+					e.preventDefault();
+					return;
+				}
 				if (blackOff !== null) onPoint(blackOff);
 			}}
 			title={turn === 'black'
@@ -579,7 +759,12 @@
 			class:off-locked={whiteOff === null}
 			data-slot="off-w"
 			aria-label={trayAriaLabel('you', offW)}
-			onclick={() => {
+			onclick={(e) => {
+				if (ignoreNextClick) {
+					ignoreNextClick = false;
+					e.preventDefault();
+					return;
+				}
 				if (whiteOff !== null) onPoint(whiteOff);
 			}}
 			title={turn === 'black'
@@ -667,6 +852,15 @@
 	.table.disabled .bar:not(.bar-bot) {
 		pointer-events: none;
 	}
+	.table.dragging {
+		user-select: none;
+		touch-action: none;
+		cursor: grabbing;
+	}
+	.pt.from,
+	.bar.from {
+		touch-action: none;
+	}
 
 	.offs {
 		display: grid;
@@ -720,6 +914,7 @@
 		min-height: 0;
 		height: 100%;
 		transition: background 0.2s ease;
+		-webkit-user-drag: none;
 	}
 	/* Solid points — no hardcoded tip colors (that caused the red tip bug) */
 	.pt::before {

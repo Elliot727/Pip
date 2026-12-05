@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { Move, Play } from './api';
 import {
 	applyPlay,
+	dropTargetFromSlot,
 	isTurnComplete,
 	legalFroms,
 	offTrayPoint,
 	playsToDestination,
+	pointFromSlot,
 	trayLabel,
 	usedDiceForPlays,
 	type LocalBoard,
@@ -188,6 +190,53 @@ describe('trayLabel', () => {
 		expect(trayLabel('black', 'white', true)).toBe('BOT');
 		expect(trayLabel('white', 'black', true)).toBe('BOT');
 		expect(trayLabel('black', 'black', true)).toBe('YOU');
+	});
+});
+
+describe('pointFromSlot', () => {
+	it.each<[string | null | undefined, number | null]>([
+		['p-13', 13],
+		['p-1', 1],
+		['p-24', 24],
+		['bar-w', 0],
+		['bar-b', 0],
+		['off-w', 25],
+		['off-b', 25],
+		['p-0', null],
+		['p-25', null],
+		['p-foo', null],
+		['mid', null],
+		['', null],
+		[null, null],
+		[undefined, null]
+	])('%s → %s', (slot, expected) => {
+		expect(pointFromSlot(slot)).toBe(expected);
+	});
+});
+
+describe('dropTargetFromSlot', () => {
+	it('maps a pointed slot only when that point is a legal destination', () => {
+		expect(dropTargetFromSlot('p-8', [8, 6, 0])).toBe(8);
+		expect(dropTargetFromSlot('p-6', [8, 6, 0])).toBe(6);
+		expect(dropTargetFromSlot('p-24', [8, 6, 0])).toBeNull();
+	});
+
+	it('maps either off tray to the tray click id when bear-off is legal', () => {
+		expect(dropTargetFromSlot('off-w', [8, 0])).toBe(25);
+		expect(dropTargetFromSlot('off-b', [0])).toBe(25);
+		expect(dropTargetFromSlot('off-w', [8, 6])).toBeNull();
+	});
+
+	it('never treats the bar as a drop (0 in legal tos means bear off)', () => {
+		expect(dropTargetFromSlot('bar-w', [0, 20])).toBeNull();
+		expect(dropTargetFromSlot('bar-b', [0])).toBeNull();
+		expect(dropTargetFromSlot('bar-w', [20])).toBeNull();
+	});
+
+	it('rejects empty and unknown slots', () => {
+		expect(dropTargetFromSlot(null, [8])).toBeNull();
+		expect(dropTargetFromSlot(undefined, [8])).toBeNull();
+		expect(dropTargetFromSlot('dice', [8])).toBeNull();
 	});
 });
 
