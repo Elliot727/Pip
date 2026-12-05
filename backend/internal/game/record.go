@@ -1,6 +1,9 @@
 package game
 
 import (
+	"fmt"
+	"log"
+
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/gamelog"
@@ -88,9 +91,9 @@ func (s *Session) appendEnd() {
 	})
 }
 
-func (s *Store) persist(sess *Session, status string) {
+func (s *Store) persist(sess *Session, status string) error {
 	if s.db == nil {
-		return
+		return nil
 	}
 	winner := uint8(0)
 	if sess.Winner == "white" {
@@ -99,7 +102,7 @@ func (s *Store) persist(sess *Session, status string) {
 		winner = gamelog.SideBlack
 	}
 	eq := bg.Cubeless(&sess.Board)
-	_ = s.db.UpsertGame(
+	if err := s.db.UpsertGame(
 		sess.ID,
 		sess.Created,
 		sess.BotName,
@@ -109,11 +112,17 @@ func (s *Store) persist(sess *Session, status string) {
 		winner,
 		eq,
 		sess.Result,
-	)
+	); err != nil {
+		log.Printf("persist game: game %s: %v", sess.ID, err)
+		return fmt.Errorf("%w: game %s: %v", ErrPersist, sess.ID, err)
+	}
 	// Starting a new game: drop other half-finished sessions from the history list
 	if status == "playing" {
-		_ = s.db.AbandonPlaying(sess.ID)
+		if err := s.db.AbandonPlaying(sess.ID); err != nil {
+			log.Printf("abandon playing: game %s: %v", sess.ID, err)
+		}
 	}
+	return nil
 }
 
 // ListHistory returns saved games for the history list.
