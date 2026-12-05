@@ -209,6 +209,7 @@
 
 	@media (max-width: 720px) {
 		.trigger {
+			min-height: 44px;
 			padding: var(--ui-1, 0.25rem) var(--ui-2, 0.5rem);
 			max-width: min(42vw, 9.5rem);
 		}

@@ -545,45 +545,50 @@
 	}
 	@media (max-width: 720px) {
 		.app {
+			--control-h: 2.75rem;
 			padding-top: env(safe-area-inset-top, 0);
 		}
 		.chrome {
-			display: flex;
-			flex-wrap: wrap;
+			display: grid;
+			grid-template-columns: auto minmax(0, 1fr) auto;
 			align-items: center;
-			gap: 0.4rem 0.5rem;
-			padding: 0.45rem 0.6rem;
-			padding-left: max(0.6rem, env(safe-area-inset-left));
-			padding-right: max(0.6rem, env(safe-area-inset-right));
+			gap: 0.35rem 0.45rem;
+			padding: 0.35rem 0.55rem;
+			padding-left: max(0.55rem, env(safe-area-inset-left));
+			padding-right: max(0.55rem, env(safe-area-inset-right));
 			min-height: 0;
 		}
 		.brand {
-			flex: 1 1 auto;
 			min-width: 0;
-			gap: 0.4rem;
+			gap: 0.35rem;
 		}
 		.logo {
 			font-size: 1.05rem;
 		}
 		.hud {
-			order: 3;
-			flex: 1 1 100%;
-			width: 100%;
+			min-width: 0;
+			width: auto;
+			justify-self: center;
 		}
 		.hud-card {
-			width: 100%;
-			justify-content: space-between;
+			width: auto;
+			max-width: 100%;
+			justify-content: center;
 			border-radius: 10px;
-			padding: 0.35rem 0.65rem;
-			gap: 0.5rem;
+			padding: 0.28rem 0.55rem;
+			gap: 0.4rem;
+			overflow: hidden;
 		}
 		.actions {
-			flex: 0 0 auto;
+			flex-wrap: wrap;
+			justify-content: flex-end;
 			gap: 0.35rem;
-			margin-left: auto;
+			margin-left: 0;
 		}
 		.new,
 		.ghost {
+			min-height: 44px;
+			min-width: 44px;
 			padding: 0.38rem 0.65rem;
 			font-size: 0.78rem;
 		}

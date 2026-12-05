@@ -404,9 +404,10 @@
 
 	@media (max-width: 720px) {
 		.trigger {
+			min-height: 44px;
 			padding: 0.2rem 0.4rem 0.2rem 0.25rem;
 			gap: 0.35rem;
-			max-width: min(52vw, 11.5rem);
+			max-width: min(38vw, 8.5rem);
 		}
 		.trigger .ply {
 			display: none;

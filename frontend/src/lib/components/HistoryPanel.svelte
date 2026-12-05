@@ -258,6 +258,7 @@
 		loading = true;
 		err = null;
 		copyMsg = null;
+		showLog = typeof window === 'undefined' || !window.matchMedia('(max-width: 800px)').matches;
 		cancelNav();
 		try {
 			detail = await getHistory(id);
@@ -1384,11 +1385,45 @@
 	@media (max-width: 800px) {
 		.replay-body.with-log {
 			grid-template-columns: 1fr;
-			grid-template-rows: 1fr min(28vh, 200px);
+			grid-template-rows: minmax(0, 1fr) min(18vh, 132px);
 		}
 		.log-pane {
 			border-left: none;
 			border-top: 1px solid var(--chrome-border, #3d2e22);
+		}
+		.ghost,
+		.x,
+		.ctl {
+			min-height: 44px;
+			min-width: 44px;
+		}
+		.ctl.play {
+			min-width: 3.2rem;
+		}
+		.history-tabs button {
+			min-height: 44px;
+		}
+		.filters select,
+		.filters input,
+		.filters .clear {
+			min-height: 44px;
+		}
+		.slider {
+			min-height: 44px;
+		}
+		.scrub-bar {
+			padding: var(--ui-2, 0.5rem) var(--ui-3, 0.75rem) max(var(--ui-3, 0.75rem), env(safe-area-inset-bottom));
+		}
+		.replay-chrome {
+			padding: var(--ui-2, 0.5rem) var(--ui-3, 0.75rem);
+			gap: var(--ui-2, 0.5rem);
+		}
+		.frame-lab {
+			min-width: 0;
+		}
+		.log-btn {
+			min-height: 44px;
+			align-items: center;
 		}
 	}
 	.insights { margin: 0 0 var(--ui-4, 1rem); padding: var(--ui-3, 0.75rem); border: 1px solid var(--chrome-border); border-radius: 12px; background: color-mix(in srgb, var(--accent) 6%, transparent); }
