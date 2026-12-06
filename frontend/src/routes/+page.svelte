@@ -4,6 +4,7 @@
 	import AnalyzeMode from '$lib/components/AnalyzeMode.svelte';
 	import BotPicker from '$lib/components/BotPicker.svelte';
 	import ColorPicker from '$lib/components/ColorPicker.svelte';
+	import StylePicker from '$lib/components/StylePicker.svelte';
 	import HistoryPanel from '$lib/components/HistoryPanel.svelte';
 	import RatingsPanel from '$lib/components/RatingsPanel.svelte';
 	import ThemePicker from '$lib/components/ThemePicker.svelte';
@@ -25,6 +26,7 @@
 		startGame,
 		startSpectatorMatch,
 		submitMove,
+		type BotStyle,
 		type Difficulty,
 		type GameState, type Move,
 		type Play,
@@ -155,6 +157,7 @@
 	let drillTarget = $state(null as null | { gameId: string; eventIndex: number });
 	let importInput: HTMLInputElement | undefined = $state();
 	let difficulty = $state('ply2-full' as Difficulty);
+	let botStyle = $state('standard' as BotStyle);
 	let humanColor = $state('white' as 'white' | 'black');
 	let matchLength = $state(0);
 	let xgidInput = $state('');
@@ -400,6 +403,10 @@
 			if (saved && BOTS.some((b) => b.id === saved)) difficulty = saved as Difficulty;
 			if (localStorage.getItem('pip-match-v1') === '7') matchLength = 7;
 			if (localStorage.getItem('pip-color-v1') === 'black') humanColor = 'black';
+			const style = localStorage.getItem('pip-style-v1');
+			if (style === 'prime' || style === 'race' || style === 'contact' || style === 'standard') {
+				botStyle = style;
+			}
 		} catch { /* ignore */ }
 		drillBank = loadBank();
 		local = startingBoard();
@@ -666,10 +673,12 @@
 		try {
 			try { localStorage.setItem('pip-bot-v1', difficulty); } catch { /* ignore */ }
 			try { localStorage.setItem('pip-color-v1', humanColor); } catch { /* ignore */ }
+			try { localStorage.setItem('pip-style-v1', botStyle); } catch { /* ignore */ }
 			const startOpts = {
 				...(seed != null && seed !== '' ? { seed } : {}),
 				...(matchLength > 0 ? { matchLength } : {}),
-				humanColor
+				humanColor,
+				style: botStyle
 			};
 			const g = await withRoll(await startGame(difficulty, startOpts));
 			game = g;
@@ -1579,7 +1588,7 @@
 		selectedFrom = null;
 		partial = [];
 		try {
-			const g = await withRoll(await loadXGID(raw, difficulty, humanColor));
+			const g = await withRoll(await loadXGID(raw, difficulty, humanColor, botStyle));
 			game = g;
 			local = fromGame(g);
 			showTurnDice(g);
@@ -1786,6 +1795,19 @@
 					}
 					difficulty = id;
 					try { localStorage.setItem('pip-bot-v1', id); } catch { /* ignore */ }
+					void newGame();
+				}}
+				disabled={loading || animating}
+			/>
+			<StylePicker
+				value={botStyle}
+				onChange={(id) => {
+					if (id === botStyle) {
+						if (!game || game.gameOver) void newGame();
+						return;
+					}
+					botStyle = id;
+					try { localStorage.setItem('pip-style-v1', id); } catch { /* ignore */ }
 					void newGame();
 				}}
 				disabled={loading || animating}

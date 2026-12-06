@@ -115,6 +115,7 @@ type State struct {
 	LegalMoves []bg.Move `json:"legalMoves"`
 	BotName    string    `json:"botName"`
 	BotLevel   string    `json:"botLevel"`
+	BotStyle   string    `json:"botStyle,omitempty"`
 	Message    string    `json:"message,omitempty"`
 	GameOver   bool      `json:"gameOver"`
 	Winner     string    `json:"winner,omitempty"`
@@ -275,7 +276,7 @@ func ParseHumanColor(s string) (bg.Color, error) {
 // seed, when non-nil, fixes this game's dice. A nil seed chooses a random one.
 // matchLength 0 is a money game. A positive length starts a match at 0–0.
 // The usual match to request is 7. Crawford is on: a 1-point match starts as Crawford.
-func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int, human bg.Color) (*Session, error) {
+func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int, human bg.Color, style bg.Style) (*Session, error) {
 	if !diff.Valid() {
 		diff = bg.DiffPly2Full
 	}
@@ -289,7 +290,7 @@ func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int, human bg
 	if seed != nil {
 		chosen = *seed
 	}
-	bot := bg.Bot{Diff: diff}
+	bot := bg.Bot{Diff: diff, Style: style}
 	now := time.Now()
 	sess := &Session{
 		ID:      newID(),
@@ -424,7 +425,7 @@ func (sess *Session) XGID() string {
 
 // LoadXGID starts (or resets) a session from an XGID position.
 // human is White unless it is Black. If the bot is on roll, it plays through.
-func (s *Store) LoadXGID(xgid string, diff bg.Difficulty, human bg.Color) (*Session, error) {
+func (s *Store) LoadXGID(xgid string, diff bg.Difficulty, human bg.Color, style bg.Style) (*Session, error) {
 	if !diff.Valid() {
 		diff = bg.DiffPly2Full
 	}
@@ -436,7 +437,7 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty, human bg.Color) (*Sess
 		return nil, err
 	}
 	chosen := int64(seedFromCrypto())
-	bot := bg.Bot{Diff: diff}
+	bot := bg.Bot{Diff: diff, Style: style}
 	now := time.Now()
 	sess := &Session{
 		ID:      newID(),
@@ -957,6 +958,9 @@ func (s *Store) Public(sess *Session) State {
 		PendingDouble: pendingDoubleLabel(sess.PendingDouble),
 		XGID:          sess.XGID(),
 		LastGrade:     sess.LastGrade,
+	}
+	if sess.bot.Style != bg.StyleStandard {
+		st.BotStyle = sess.bot.Style.String()
 	}
 	if sess.MatchLength > 0 {
 		st.Match = &MatchState{

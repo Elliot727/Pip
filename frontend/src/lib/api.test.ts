@@ -179,6 +179,14 @@ describe('startGame payload', () => {
 		expect(startGamePayload('ply2-full', { seed: 7, matchLength: 7, humanColor: 'black' })).toBe(
 			'{"difficulty":"ply2-full","seed":7,"matchLength":7,"humanColor":"black"}'
 		);
+		expect(startGamePayload('basic', { style: 'prime' })).toBe(
+			'{"difficulty":"basic","style":"prime"}'
+		);
+		expect(startGameBody('basic', { style: 'standard' })).toEqual({ difficulty: 'basic' });
+		expect(startGameBody('basic', { style: 'race' })).toEqual({
+			difficulty: 'basic',
+			style: 'race'
+		});
 	});
 
 	it('emits an int64 seed as a JSON number, not a rounded JS number', () => {

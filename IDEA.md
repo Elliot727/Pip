@@ -77,8 +77,8 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
   13. 4-Ply Narrow (`ply4-narrow`) — one more reply; the last leaf is static
   14. 3-Ply + Rollout (`ply3-rollout`) — 3-ply shortlist, then Monte Carlo
 
-  Narrow / standard / wide are wider beams at the same depth, not different evals. The only style split on the ladder is 0-ply basic vs 0-ply aggressive
-- **Bot styles** (optional themes such as passive priming or pure race) — (planned). Board colour themes in the UI are cosmetic, not bot styles
+  Narrow / standard / wide are wider beams at the same depth, not different evals. The only strength split on the ladder is 0-ply basic vs 0-ply aggressive. `style=prime|race|contact` is an eval mix on those same 14 ids, not 14 extra bots. Omitted style is the default full eval. Rollout rungs still use the default leaf. Calibrate later
+- **Bot styles** — prime, race, and contact mixes on the live bot, from a second picker next to the ladder. Board colour themes in the UI are cosmetic, not bot styles
 - **Spectator** — bot vs bot. `POST /api/v1/spectate` plays the game and returns playback frames. Optional `seed` and `matchLength`; bots use the cube market. Cube face on the spectator board is a later ticket
 - **Post-game review** — history replay walks the binary log: equity graph, grades, coach tags, and a copyable XGID of any step. Play from here starts a live session from that frame; pasting the XGID does the same
 - **Seeded games** — `POST /api/v1/game/start` takes an optional `seed` that fixes the dice stream (same seed, same rolls, including the opening). Omitted or null picks a random seed. The seed stays on the live session; history does not store it. Result card: seed in the stats row, **Copy seed**, **Rematch (same dice)**; the export PNG includes the seed. XGID bar: **Seed** and **Play seed**
@@ -215,11 +215,11 @@ Routes as registered in `backend/internal/api/server.go`.
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET    | `/health` | Liveness |
-| POST   | `/api/v1/game/start` | Start a money game vs a ladder bot; optional dice `seed` and `humanColor` |
+| POST   | `/api/v1/game/start` | Start a money game vs a ladder bot; optional dice `seed`, `humanColor`, and `style` |
 | GET    | `/api/v1/game/{id}` | Current game state |
 | POST   | `/api/v1/game/{id}/move` | Human move; server answers with the bot |
 | POST   | `/api/v1/game/{id}/resign` | Resign `{level: 1, 2, or 3}` (single, gammon, backgammon); omitted is a single |
-| POST   | `/api/v1/game/xgid` | Start a session from an XGID; optional `humanColor` |
+| POST   | `/api/v1/game/xgid` | Start a session from an XGID; optional `humanColor` and `style` |
 | POST   | `/api/v1/xgid/encode` | XGID for a live game id |
 | POST   | `/api/v1/position/parse` | XGID → position and pip counts; no session |
 | POST   | `/api/v1/position/encode` | Position → XGID; no session |

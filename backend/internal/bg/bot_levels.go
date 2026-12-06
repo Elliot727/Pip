@@ -160,9 +160,58 @@ func (d Difficulty) Heavy() bool {
 	return d >= DiffPly3Narrow
 }
 
-// Bot is a ladder player.
+// Style is an eval mix on a ladder bot. It does not add bots.
+type Style int
+
+const (
+	StyleStandard Style = iota
+	StylePrime
+	StyleRace
+	StyleContact
+)
+
+// ParseStyle accepts standard (default), prime, race, and contact.
+func ParseStyle(s string) (Style, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "standard", "default":
+		return StyleStandard, nil
+	case "prime":
+		return StylePrime, nil
+	case "race":
+		return StyleRace, nil
+	case "contact":
+		return StyleContact, nil
+	default:
+		return 0, fmt.Errorf("unknown style %q (valid: standard, prime, race, contact)", s)
+	}
+}
+
+func (s Style) String() string {
+	switch s {
+	case StylePrime:
+		return "prime"
+	case StyleRace:
+		return "race"
+	case StyleContact:
+		return "contact"
+	default:
+		return "standard"
+	}
+}
+
+// Bot is a ladder player. Style mixes the leaf eval; Diff is still the search.
 type Bot struct {
-	Diff Difficulty
+	Diff  Difficulty
+	Style Style
+}
+
+func (b Bot) leaf(base evalFn) evalFn {
+	if b.Style == StyleStandard {
+		return base
+	}
+	return func(board *Board) float64 {
+		return EvaluateStyled(board, b.Style)
+	}
 }
 
 func (b Bot) Name() string { return b.Diff.Label() }
@@ -179,34 +228,37 @@ func (b Bot) choose(board Board, rng *rand.Rand) Move {
 	// Their beams increase strictly Narrow < Standard < Wide. The stable
 	// "ply2-full" id remains as a compatibility alias for Standard.
 	fast := CalibrateMode()
+	basic := b.leaf(EvaluateBasic)
+	agg := b.leaf(EvaluateAggressive)
+	full := b.leaf(evaluateFull)
 	switch b.Diff {
 	case DiffRandom:
 		return chooseRandom(board, rng)
 	case DiffBasic0:
-		return choose0Ply(board, EvaluateBasic, 0)
+		return choose0Ply(board, basic, 0)
 	case DiffAggressive0:
-		return choose0Ply(board, EvaluateAggressive, 0)
+		return choose0Ply(board, agg, 0)
 	case DiffPly1Narrow:
-		return choose1Ply(board, 6, EvaluateBasic)
+		return choose1Ply(board, 6, basic)
 	case DiffPly1Full:
-		return choose1Ply(board, 0, EvaluateBasic)
+		return choose1Ply(board, 0, basic)
 	case DiffPly1Plus:
-		return choose1Ply(board, 0, evaluateFull)
+		return choose1Ply(board, 0, full)
 	case DiffPly2Narrow:
 		if fast {
-			return choose2PlyDeep(board, 2, 2, evaluateFull)
+			return choose2PlyDeep(board, 2, 2, full)
 		}
-		return choose2PlyDeep(board, 3, 2, evaluateFull)
+		return choose2PlyDeep(board, 3, 2, full)
 	case DiffPly2Full:
 		if fast {
-			return choose2PlyDeep(board, 3, 2, evaluateFull)
+			return choose2PlyDeep(board, 3, 2, full)
 		}
-		return choose2PlyDeep(board, 4, 3, evaluateFull)
+		return choose2PlyDeep(board, 4, 3, full)
 	case DiffPly2Wide:
 		if fast {
-			return choose2PlyDeep(board, 4, 2, evaluateFull)
+			return choose2PlyDeep(board, 4, 2, full)
 		}
-		return choose2PlyDeep(board, 6, 4, evaluateFull)
+		return choose2PlyDeep(board, 6, 4, full)
 	case DiffRollout:
 		// Heavy overnight Rollout: 3× pure 2-ply seeds + deep MC (~11h full calib).
 		// candCap, oppCap, topK, nRollouts, maxPlies
@@ -216,19 +268,19 @@ func (b Bot) choose(board Board, rng *rand.Rand) Move {
 		return choose2PlyRollout(board, 16, 12, 8, 240, 50, rng)
 	case DiffPly3Narrow:
 		if fast {
-			return choose3Ply(board, 2, 2, 1, evaluateFull)
+			return choose3Ply(board, 2, 2, 1, full)
 		}
-		return choose3Ply(board, 3, 2, 2, evaluateFull)
+		return choose3Ply(board, 3, 2, 2, full)
 	case DiffPly3Full:
 		if fast {
-			return choose3Ply(board, 2, 2, 2, evaluateFull)
+			return choose3Ply(board, 2, 2, 2, full)
 		}
-		return choose3Ply(board, 4, 3, 2, evaluateFull)
+		return choose3Ply(board, 4, 3, 2, full)
 	case DiffPly4Narrow:
 		if fast {
-			return choose4Ply(board, 2, 2, 1, 1, evaluateFull)
+			return choose4Ply(board, 2, 2, 1, 1, full)
 		}
-		return choose4Ply(board, 2, 2, 2, 2, evaluateFull)
+		return choose4Ply(board, 2, 2, 2, 2, full)
 	case DiffPly3Rollout:
 		// 3-ply seed + 2-ply seeds + MC. Calib skips the 3-ply seed.
 		if fast {
@@ -236,6 +288,6 @@ func (b Bot) choose(board Board, rng *rand.Rand) Move {
 		}
 		return choose3PlyRollout(board, 3, 2, 2, 4, 320, 50, rng)
 	default:
-		return choose2PlyDeep(board, 4, 3, evaluateFull)
+		return choose2PlyDeep(board, 4, 3, full)
 	}
 }

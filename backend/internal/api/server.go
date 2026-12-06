@@ -190,6 +190,9 @@ type startReq struct {
 	MatchLength *int `json:"matchLength"`
 	// HumanColor is white (default) or black.
 	HumanColor string `json:"humanColor"`
+	// Style is an eval mix on the chosen ladder bot: prime, race, or contact.
+	// Omitted or standard is the default eval.
+	Style string `json:"style"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -215,7 +218,12 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	sess, err := s.Store.Start(diff, req.Seed, matchLength, human)
+	style, err := bg.ParseStyle(req.Style)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sess, err := s.Store.Start(diff, req.Seed, matchLength, human, style)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -337,6 +345,8 @@ type xgidReq struct {
 	Difficulty string `json:"difficulty"`
 	// HumanColor is white (default) or black.
 	HumanColor string `json:"humanColor"`
+	// Style is an eval mix on the chosen ladder bot: prime, race, or contact.
+	Style string `json:"style"`
 }
 
 func (s *Server) loadXGID(w http.ResponseWriter, r *http.Request) {
@@ -355,7 +365,12 @@ func (s *Server) loadXGID(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	sess, err := s.Store.LoadXGID(req.XGID, diff, human)
+	style, err := bg.ParseStyle(req.Style)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sess, err := s.Store.LoadXGID(req.XGID, diff, human, style)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, game.ErrPersist) {
