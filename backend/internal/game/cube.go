@@ -49,7 +49,9 @@ func (s *Store) Double(id string) (*Session, error) {
 	if err := sess.Board.OfferDouble(sess.human(), sess.PendingDouble); err != nil {
 		return nil, err
 	}
+	grade := sess.gradeCubeOffer(true)
 	sess.appendDouble(sess.human())
+	sess.attachCubeGrade(grade, true)
 	view := sess.cubeView()
 	market := bg.EvaluateCube(&view)
 	if market.DoubleTake <= market.DoublePass {
@@ -75,6 +77,7 @@ func (s *Store) Double(id string) (*Session, error) {
 	sess.Points = points
 	sess.Message = "You double. Bot drops."
 	s.endGameLocked(sess)
+	sess.setCubeGrade(grade)
 	return sess, nil
 }
 
@@ -115,6 +118,11 @@ func (s *Store) Roll(id string) (*Session, error) {
 	if sess.Board.Dice[0] >= 1 && sess.Board.Dice[1] >= 1 {
 		return nil, bg.IllegalCube("already rolled")
 	}
+	if sess.humanCouldDouble() {
+		grade := sess.gradeCubeOffer(false)
+		sess.appendNoDouble(sess.human())
+		sess.attachCubeGrade(grade, true)
+	}
 	d1, d2 := sess.rollDice()
 	sess.Board.SetDice(d1, d2)
 	sess.TurnDice = sess.Board.Dice
@@ -140,10 +148,12 @@ func (s *Store) Take(id string) (*Session, error) {
 	if sess.PendingDouble != sess.botColor() {
 		return nil, bg.IllegalCube("no double is pending")
 	}
+	grade := sess.gradeCubeResponse(true)
 	if err := sess.Board.TakeDouble(sess.botColor()); err != nil {
 		return nil, err
 	}
 	sess.appendTake(sess.human())
+	sess.attachCubeGrade(grade, true)
 	sess.PendingDouble = bg.None
 	sess.BotTurns = nil
 	sess.pendingWhitePass = nil
@@ -156,6 +166,7 @@ func (s *Store) Take(id string) (*Session, error) {
 	s.resolveTurnsLocked(sess)
 	if sess.GameOver {
 		s.endGameLocked(sess)
+		sess.setCubeGrade(grade)
 	} else {
 		_ = s.persist(sess, "playing")
 	}
@@ -173,11 +184,13 @@ func (s *Store) Drop(id string) (*Session, error) {
 	if sess.PendingDouble != sess.botColor() {
 		return nil, bg.IllegalCube("no double is pending")
 	}
+	grade := sess.gradeCubeResponse(false)
 	winner, points, err := sess.Board.DropResult(sess.PendingDouble)
 	if err != nil {
 		return nil, err
 	}
 	sess.appendDrop(sess.human(), points)
+	sess.attachCubeGrade(grade, true)
 	sess.PendingDouble = bg.None
 	sess.GameOver = true
 	sess.HumanTurn = false
@@ -185,5 +198,6 @@ func (s *Store) Drop(id string) (*Session, error) {
 	sess.Points = points
 	sess.Message = "You drop."
 	s.endGameLocked(sess)
+	sess.setCubeGrade(grade)
 	return sess, nil
 }

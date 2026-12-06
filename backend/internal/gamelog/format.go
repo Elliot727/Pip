@@ -23,6 +23,10 @@
 //	    4 = double (v5): side u8, cube u8 (value before take), owner u8
 //	    5 = take   (v5): side u8 (taker), cube u8 (new value), owner u8
 //	    6 = drop   (v5): side u8 (dropper), cube u8, owner u8, points u8
+//	    7 = no-double (v6): side u8, cube u8, owner u8
+//	        v6 cube kinds 4–7 also: decision u8, best u8,
+//	        best_eq i16, played_eq i16, loss u16,
+//	        no_double i16, double_take i16, double_pass i16 (all LE)
 //
 // from/to: 0 = bar (from) or off (to), 1-24 = points. Same as the live API.
 package gamelog
@@ -43,19 +47,26 @@ const (
 	VersionV3 = 3
 	VersionV4 = 4
 	VersionV5 = 5
+	VersionV6 = 6
 
-	KindTurn   = 1
-	KindPass   = 2
-	KindEnd    = 3
-	KindDouble = 4
-	KindTake   = 5
-	KindDrop   = 6
+	KindTurn     = 1
+	KindPass     = 2
+	KindEnd      = 3
+	KindDouble   = 4
+	KindTake     = 5
+	KindDrop     = 6
+	KindNoDouble = 7
 
 	SideWhite = 1
 	SideBlack = 2
 
 	// FlagMatch is header flags bit0: 0 money, 1 match.
 	FlagMatch = 1
+
+	cubeBestNoDouble = 1
+	cubeBestDouble   = 2
+	cubeBestTake     = 3
+	cubeBestDrop     = 4
 )
 
 type Header struct {
@@ -88,7 +99,7 @@ type Candidate struct {
 }
 
 type Event struct {
-	Kind              uint8       `json:"kind"` // 1 turn 2 pass 3 end 4 double 5 take 6 drop
+	Kind              uint8       `json:"kind"` // 1 turn 2 pass 3 end 4 double 5 take 6 drop 7 no-double
 	Side              uint8       `json:"side,omitempty"`
 	D1                uint8       `json:"d1,omitempty"`
 	D2                uint8       `json:"d2,omitempty"`
@@ -111,10 +122,60 @@ type Event struct {
 	Cube              uint8       `json:"cube,omitempty"`   // 1–64
 	Owner             uint8       `json:"owner,omitempty"`  // 0 centre, 1 white, 2 black
 	Points            uint8       `json:"points,omitempty"` // match/money points for drop or end
+	CubeAction        string      `json:"cubeAction,omitempty"`
+	BestAction        string      `json:"bestAction,omitempty"`
+	NoDoubleMilli     int16       `json:"noDoubleMilli,omitempty"`
+	DoubleTakeMilli   int16       `json:"doubleTakeMilli,omitempty"`
+	DoublePassMilli   int16       `json:"doublePassMilli,omitempty"`
 }
 
 func knownVersion(v uint8) bool {
-	return v >= VersionV1 && v <= VersionV5
+	return v >= VersionV1 && v <= VersionV6
+}
+
+func IsCubeKind(k uint8) bool {
+	return k == KindDouble || k == KindTake || k == KindDrop || k == KindNoDouble
+}
+
+func CubeActionForKind(kind uint8) string {
+	switch kind {
+	case KindDouble:
+		return bg.CubePlayedDouble
+	case KindTake:
+		return bg.CubePlayedTake
+	case KindDrop:
+		return bg.CubePlayedDrop
+	case KindNoDouble:
+		return bg.CubePlayedNoDouble
+	default:
+		return ""
+	}
+}
+
+func cubeBestCode(s string) uint8 {
+	switch s {
+	case bg.CubePlayedDouble:
+		return cubeBestDouble
+	case bg.CubePlayedTake:
+		return cubeBestTake
+	case bg.CubePlayedDrop:
+		return cubeBestDrop
+	default:
+		return cubeBestNoDouble
+	}
+}
+
+func cubeBestString(code uint8) string {
+	switch code {
+	case cubeBestDouble:
+		return bg.CubePlayedDouble
+	case cubeBestTake:
+		return bg.CubePlayedTake
+	case cubeBestDrop:
+		return bg.CubePlayedDrop
+	default:
+		return bg.CubePlayedNoDouble
+	}
 }
 
 // OwnerFromCube maps a live cube owner onto the log's 0/1/2 byte.
@@ -185,6 +246,60 @@ func writeU16LE(w *bytes.Buffer, v uint16) {
 	var em [2]byte
 	binary.LittleEndian.PutUint16(em[:], v)
 	_, _ = w.Write(em[:])
+}
+
+func writeI16LE(w *bytes.Buffer, v int16) {
+	writeU16LE(w, uint16(v))
+}
+
+func readI16LE(r *bytes.Reader) (int16, error) {
+	v, err := readU16LE(r)
+	return int16(v), err
+}
+
+func writeCubeGrade(w *bytes.Buffer, e Event) {
+	if e.Decision {
+		_ = w.WriteByte(1)
+	} else {
+		_ = w.WriteByte(0)
+	}
+	_ = w.WriteByte(cubeBestCode(e.BestAction))
+	writeI16LE(w, e.BestEquityMilli)
+	writeI16LE(w, e.PlayedEquityMilli)
+	writeU16LE(w, e.LossMilli)
+	writeI16LE(w, e.NoDoubleMilli)
+	writeI16LE(w, e.DoubleTakeMilli)
+	writeI16LE(w, e.DoublePassMilli)
+}
+
+func readCubeGrade(r *bytes.Reader, e *Event) error {
+	flags, err := r.ReadByte()
+	if err != nil {
+		return err
+	}
+	e.Decision = flags&1 != 0
+	best, err := r.ReadByte()
+	if err != nil {
+		return err
+	}
+	e.BestAction = cubeBestString(best)
+	if e.BestEquityMilli, err = readI16LE(r); err != nil {
+		return err
+	}
+	if e.PlayedEquityMilli, err = readI16LE(r); err != nil {
+		return err
+	}
+	if e.LossMilli, err = readU16LE(r); err != nil {
+		return err
+	}
+	if e.NoDoubleMilli, err = readI16LE(r); err != nil {
+		return err
+	}
+	if e.DoubleTakeMilli, err = readI16LE(r); err != nil {
+		return err
+	}
+	e.DoublePassMilli, err = readI16LE(r)
+	return err
 }
 
 func readU16LE(r *bytes.Reader) (uint16, error) {
@@ -336,13 +451,19 @@ func writeEvent(w *bytes.Buffer, e Event, version uint8) error {
 			_ = w.WriteByte(e.Cube)
 			_ = w.WriteByte(e.Owner)
 		}
-	case KindDouble, KindTake:
+	case KindDouble, KindTake, KindNoDouble:
+		if e.Kind == KindNoDouble && version < VersionV6 {
+			return fmt.Errorf("cube event kind %d requires v6", e.Kind)
+		}
 		if version < VersionV5 {
 			return fmt.Errorf("cube event kind %d requires v5", e.Kind)
 		}
 		_ = w.WriteByte(e.Side)
 		_ = w.WriteByte(e.Cube)
 		_ = w.WriteByte(e.Owner)
+		if version >= VersionV6 {
+			writeCubeGrade(w, e)
+		}
 	case KindDrop:
 		if version < VersionV5 {
 			return fmt.Errorf("cube event kind %d requires v5", e.Kind)
@@ -351,6 +472,9 @@ func writeEvent(w *bytes.Buffer, e Event, version uint8) error {
 		_ = w.WriteByte(e.Cube)
 		_ = w.WriteByte(e.Owner)
 		_ = w.WriteByte(e.Points)
+		if version >= VersionV6 {
+			writeCubeGrade(w, e)
+		}
 	default:
 		return fmt.Errorf("unknown event kind %d", e.Kind)
 	}
@@ -527,7 +651,10 @@ func readEvent(r *bytes.Reader, version uint8) (Event, error) {
 				return Event{}, err
 			}
 		}
-	case KindDouble, KindTake:
+	case KindDouble, KindTake, KindNoDouble:
+		if kind == KindNoDouble && version < VersionV6 {
+			return Event{}, fmt.Errorf("unknown kind %d", kind)
+		}
 		if version < VersionV5 {
 			return Event{}, fmt.Errorf("unknown kind %d", kind)
 		}
@@ -539,6 +666,12 @@ func readEvent(r *bytes.Reader, version uint8) (Event, error) {
 		}
 		if e.Owner, err = r.ReadByte(); err != nil {
 			return Event{}, err
+		}
+		e.CubeAction = CubeActionForKind(kind)
+		if version >= VersionV6 {
+			if err := readCubeGrade(r, &e); err != nil {
+				return Event{}, err
+			}
 		}
 	case KindDrop:
 		if version < VersionV5 {
@@ -555,6 +688,12 @@ func readEvent(r *bytes.Reader, version uint8) (Event, error) {
 		}
 		if e.Points, err = r.ReadByte(); err != nil {
 			return Event{}, err
+		}
+		e.CubeAction = CubeActionForKind(kind)
+		if version >= VersionV6 {
+			if err := readCubeGrade(r, &e); err != nil {
+				return Event{}, err
+			}
 		}
 	default:
 		return Event{}, fmt.Errorf("unknown kind %d", kind)

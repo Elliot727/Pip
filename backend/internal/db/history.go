@@ -172,13 +172,20 @@ func scanHistoryRow(rows *sql.Rows) (GameSummary, error) {
 	return g, nil
 }
 
-// countsFromEvents tallies human decisions. White is the human, and only
-// decisions are graded — the same moves the history panel counts. Loss is the
-// per-move LossMilli already stored in the gamelog.
+// countsFromEvents tallies human decisions. Checker grades are White-to-play
+// (the stored human side for v4 logs). Cube grades count any Decision cube
+// event. Loss is the per-move LossMilli already stored in the gamelog.
 func countsFromEvents(events []gamelog.Event) GradeCounts {
 	var c GradeCounts
 	for _, e := range events {
-		if e.Kind != gamelog.KindTurn || e.Side != gamelog.SideWhite || !e.Decision {
+		if !e.Decision {
+			continue
+		}
+		if e.Kind == gamelog.KindTurn {
+			if e.Side != gamelog.SideWhite {
+				continue
+			}
+		} else if !gamelog.IsCubeKind(e.Kind) {
 			continue
 		}
 		switch GradeFromMilli(e.LossMilli) {

@@ -907,6 +907,7 @@
 			const g = await rollDice(game.id);
 			game = g;
 			local = fromGame(g);
+			if (g.lastGrade?.kind === 'cube') revealGrade(g.lastGrade);
 			showTurnDice(g);
 			await autoPassIfNeeded();
 		} catch (e) {
@@ -2078,15 +2079,19 @@
 						class:doubtful={shownGrade.label === 'doubtful'}
 						class:error={shownGrade.label === 'error'}
 						class:blunder={shownGrade.label === 'blunder'}
-						title={shownGrade.best?.length
-							? `Best: ${shownGrade.best.map((p) => formatPlay(p)).join(' · ')}${shownGrade.bestWin != null ? ` · ${formatWGB(shownGrade.bestWin, shownGrade.bestGammon, shownGrade.bestBg)}` : ''}`
-							: 'Best play on the roll'}
+						title={shownGrade.kind === 'cube'
+							? shownGrade.bestAction && shownGrade.bestAction !== shownGrade.cubeAction
+								? `Best: ${shownGrade.bestAction}`
+								: `Cube: ${shownGrade.cubeAction ?? 'decision'}`
+							: shownGrade.best?.length
+								? `Best: ${shownGrade.best.map((p) => formatPlay(p)).join(' · ')}${shownGrade.bestWin != null ? ` · ${formatWGB(shownGrade.bestWin, shownGrade.bestGammon, shownGrade.bestBg)}` : ''}`
+								: 'Best play on the roll'}
 					>
 						<strong>{gradeWord(shownGrade.label)}</strong>
 						{#if shownGrade.label !== 'top'}
 							<span class="g-loss">−{shownGrade.loss.toFixed(3)}</span>
 						{/if}
-						{#if shownGrade.win != null}
+						{#if shownGrade.kind !== 'cube' && shownGrade.win != null}
 							<span class="g-wgb">{formatWGB(shownGrade.win, shownGrade.gammon, shownGrade.bg)}</span>
 						{/if}
 					</span>

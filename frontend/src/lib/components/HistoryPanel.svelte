@@ -21,7 +21,16 @@
 		type LocalBoard,
 		type Side
 	} from '$lib/boardLogic';
-	import { buildReplayFrames, equitySeries, formatGameMoves, formatPositionExport, frameXGID, type ReplayFrame } from '$lib/replay';
+	import {
+		buildReplayFrames,
+		cubeEventLabel,
+		equitySeries,
+		formatGameMoves,
+		formatPositionExport,
+		frameXGID,
+		isCubeKind,
+		type ReplayFrame
+	} from '$lib/replay';
 	import Board from '$lib/components/Board.svelte';
 	import EquityGraph from '$lib/components/EquityGraph.svelte';
 	import { prettyTag, summarizeSkills, tagGame, type SkillSummary, type TaggedDecision } from '$lib/coach';
@@ -463,6 +472,7 @@
 		if (k === 1) return 'move';
 		if (k === 2) return 'pass';
 		if (k === 3) return 'end';
+		if (isCubeKind(k)) return cubeEventLabel(k);
 		return `k${k}`;
 	}
 
@@ -865,13 +875,27 @@
 				<span class="delta negative">loss {((ev.lossMilli ?? 0) / 1000).toFixed(3)}</span>
 				<span class="grade" class:blunder={gradeLoss(ev.lossMilli ?? 0) === 'blunder'}>{gradeLoss(ev.lossMilli ?? 0)}</span>
 											{/if}
+												{:else if isCubeKind(ev.kind)}
+													<span class="s">{sideLabel(ev.side)}</span>
+													{#if ev.bestAction && ev.bestAction !== (ev.cubeAction ?? cubeEventLabel(ev.kind))}
+														<span class="p">best {ev.bestAction}</span>
+													{/if}
+													{#if ev.decision}
+														<span class="delta negative">loss {((ev.lossMilli ?? 0) / 1000).toFixed(3)}</span>
+														<span class="grade" class:blunder={gradeLoss(ev.lossMilli ?? 0) === 'blunder'}>{gradeLoss(ev.lossMilli ?? 0)}</span>
+													{/if}
 												{:else if ev.kind === 3}
 													<span class="s"
 														>winner {ev.winner === 1 ? 'you' : ev.winner === 2 ? 'bot' : '—'}</span
 													>
 												{/if}
 										</button>
-						{#if (selectedEventIndex === i || (selectedEventIndex === null && frame.eventIndex === i)) && ev.candidates?.length}
+						{#if (selectedEventIndex === i || (selectedEventIndex === null && frame.eventIndex === i)) && isCubeKind(ev.kind)}
+							<div class="analysis-list">
+								<div>Cube market · best {ev.bestAction || '—'}</div>
+								<div>no double {((ev.noDoubleMilli ?? 0) / 1000).toFixed(3)} · double-take {((ev.doubleTakeMilli ?? 0) / 1000).toFixed(3)} · double-pass {((ev.doublePassMilli ?? 0) / 1000).toFixed(3)}</div>
+							</div>
+						{:else if (selectedEventIndex === i || (selectedEventIndex === null && frame.eventIndex === i)) && ev.candidates?.length}
 							{@const tagged = currentTags.find((d) => d.eventIndex === i)}
 							<div class="analysis-list">
 								<div>Top checker plays · cubeless W/G/BG · roll luck {((ev.luckMilli ?? 0) / 1000).toFixed(3)}</div>

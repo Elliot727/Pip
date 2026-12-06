@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeXGID, startingBoard, type LocalBoard } from './boardLogic';
 import {
 	CUBE_EXPORT_IGNORED,
+	buildReplayFrames,
 	formatCubeMatchExport,
 	formatGameMoves,
 	formatPositionExport,
@@ -162,5 +163,61 @@ describe('history export copy', () => {
 			})
 		);
 		expect(withMatch).toContain('7-point match 7–4, match over. Cube 2, on White.');
+	});
+
+	it('lists a cube decision with its grade in the move export', () => {
+		const text = formatGameMoves(
+			detail({
+				log: {
+					header: { version: 5, first: 1, botLevel: 2, openW: 3, openB: 1 },
+					events: [
+						{
+							kind: 4,
+							side: 1,
+							decision: true,
+							cubeAction: 'double',
+							bestAction: 'no double',
+							lossMilli: 60
+						},
+						{ kind: 3, winner: 1, equityMilli: 1000 }
+					]
+				}
+			})
+		);
+		expect(text).toContain('You double · best no double · loss 0.060');
+		expect(text).toContain('You win');
+	});
+});
+
+describe('buildReplayFrames cube events', () => {
+	it('keeps the board and names the cube action', () => {
+		const frames = buildReplayFrames({
+			id: 'g1',
+			createdAt: 0,
+			status: 'finished',
+			botName: 'Ply-2',
+			botLevel: 2,
+			first: 'white',
+			plyCount: 0,
+			equity: 0,
+			openW: 3,
+			openB: 1,
+			log: {
+				header: { version: 5, first: 1, botLevel: 2, openW: 3, openB: 1 },
+				events: [
+					{
+						kind: 7,
+						side: 1,
+						decision: true,
+						cubeAction: 'no double',
+						bestAction: 'no double',
+						lossMilli: 0
+					}
+				]
+			}
+		});
+		const cube = frames.find((f) => f.kind === 'cube');
+		expect(cube?.label).toBe('You no double');
+		expect(cube?.board).toEqual(startingBoard());
 	});
 });

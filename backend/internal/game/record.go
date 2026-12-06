@@ -15,7 +15,7 @@ func (s *Session) initLog(openW, openB int8, first bg.Color) {
 		flags = gamelog.FlagMatch
 	}
 	s.LogHeader = gamelog.Header{
-		Version:     gamelog.VersionV5,
+		Version:     gamelog.VersionV6,
 		Flags:       flags,
 		Analysis:    1,
 		First:       gamelog.SideFromColor(first),
@@ -84,6 +84,55 @@ func (s *Session) appendTurn(side bg.Color, d1, d2 int8, plays []bg.Play, before
 	}
 }
 
+func (s *Session) setCubeGrade(a bg.CubeAnalysis) {
+	s.LastGrade = &MoveGrade{
+		Label:      bg.GradeLabel(a.EquityLoss),
+		Loss:       a.EquityLoss,
+		Rank:       a.Rank,
+		Kind:       "cube",
+		CubeAction: a.Played,
+		BestAction: a.Best,
+	}
+}
+
+func (s *Session) attachCubeGrade(a bg.CubeAnalysis, decision bool) {
+	if len(s.LogEvents) == 0 {
+		return
+	}
+	e := &s.LogEvents[len(s.LogEvents)-1]
+	e.Decision = decision
+	e.CubeAction = a.Played
+	e.BestAction = a.Best
+	e.BestEquityMilli = gamelog.EquityMilli(a.BestEquity)
+	e.PlayedEquityMilli = gamelog.EquityMilli(a.PlayedEquity)
+	e.LossMilli = gamelog.LossMilli(a.EquityLoss)
+	e.NoDoubleMilli = gamelog.EquityMilli(a.Market.NoDouble)
+	e.DoubleTakeMilli = gamelog.EquityMilli(a.Market.DoubleTake)
+	e.DoublePassMilli = gamelog.EquityMilli(a.Market.DoublePass)
+}
+
+func (s *Session) gradeCubeOffer(doubled bool) bg.CubeAnalysis {
+	view := s.cubeView()
+	a := bg.GradeCubeOffer(&view, doubled)
+	s.setCubeGrade(a)
+	return a
+}
+
+func (s *Session) gradeCubeResponse(took bool) bg.CubeAnalysis {
+	view := s.cubeView()
+	a := bg.GradeCubeResponse(&view, took)
+	s.setCubeGrade(a)
+	return a
+}
+
+func (s *Session) humanCouldDouble() bool {
+	if s.Crawford {
+		return false
+	}
+	view := s.cubeView()
+	return view.OfferDouble(s.human(), s.PendingDouble) == nil
+}
+
 func (s *Session) appendPass(side bg.Color, d1, d2 int8) {
 	s.LogEvents = append(s.LogEvents, gamelog.Event{
 		Kind: gamelog.KindPass,
@@ -137,6 +186,15 @@ func (s *Session) appendDrop(dropper bg.Color, points int) {
 		Cube:   u8(s.Board.CubeStake()),
 		Owner:  gamelog.OwnerFromCube(s.Board.CubeOwner),
 		Points: u8(points),
+	})
+}
+
+func (s *Session) appendNoDouble(by bg.Color) {
+	s.LogEvents = append(s.LogEvents, gamelog.Event{
+		Kind:  gamelog.KindNoDouble,
+		Side:  gamelog.SideFromColor(by),
+		Cube:  u8(s.Board.CubeStake()),
+		Owner: gamelog.OwnerFromCube(s.Board.CubeOwner),
 	})
 }
 

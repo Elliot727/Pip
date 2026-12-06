@@ -7,6 +7,7 @@ import (
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/game"
+	"github.com/Elliot727/pip-backend/internal/gamelog"
 )
 
 // startToRoll loads a white-to-play position with no dice. That is how a turn
@@ -413,6 +414,116 @@ func getCube(t *testing.T, h http.Handler, id string) cubeState {
 	return decodeState(t, rec)
 }
 
+func TestCubeActionGrades(t *testing.T) {
+	_, h := newHandler(t)
+
+	t.Run("cash double is top", func(t *testing.T) {
+		cash := loadCube(t, h, "XGID=-A----------------------n-:0:0:1:00:0:0:0:0:10")
+		rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+cash.ID+"/double", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("double %d %s", rec.Code, rec.Body.String())
+		}
+		st := decodeState(t, rec)
+		if st.LastGrade == nil || st.LastGrade.Kind != "cube" || st.LastGrade.CubeAction != "double" || st.LastGrade.Label != "top" {
+			t.Fatalf("cash double grade %+v", st.LastGrade)
+		}
+		detail := doJSON(t, h, http.MethodGet, "/api/v1/history/"+cash.ID, nil)
+		if detail.Code != http.StatusOK {
+			t.Fatalf("history %d %s", detail.Code, detail.Body.String())
+		}
+		var full struct {
+			GradeCounts struct {
+				Top int `json:"top"`
+			} `json:"gradeCounts"`
+			Log struct {
+				Header struct {
+					Version uint8 `json:"version"`
+				} `json:"header"`
+				Events []struct {
+					Kind       uint8  `json:"kind"`
+					Decision   bool   `json:"decision"`
+					CubeAction string `json:"cubeAction"`
+					LossMilli  uint16 `json:"lossMilli"`
+				} `json:"events"`
+			} `json:"log"`
+		}
+		decodeJSON(t, detail, &full)
+		if full.Log.Header.Version != gamelog.VersionV6 {
+			t.Fatalf("log version %d", full.Log.Header.Version)
+		}
+		if len(full.Log.Events) == 0 || full.Log.Events[0].Kind != gamelog.KindDouble || !full.Log.Events[0].Decision || full.Log.Events[0].CubeAction != "double" {
+			t.Fatalf("cube event %+v", full.Log.Events)
+		}
+		if full.GradeCounts.Top < 1 {
+			t.Fatalf("history should count the cube grade %+v", full.GradeCounts)
+		}
+	})
+
+	t.Run("opening roll is top no-double", func(t *testing.T) {
+		id := startToRoll(t, h)
+		rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/roll", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("roll %d %s", rec.Code, rec.Body.String())
+		}
+		st := decodeState(t, rec)
+		if st.LastGrade == nil || st.LastGrade.Kind != "cube" || st.LastGrade.CubeAction != "no double" || st.LastGrade.Label != "top" {
+			t.Fatalf("opening roll grade %+v", st.LastGrade)
+		}
+	})
+
+	t.Run("opening double is not top", func(t *testing.T) {
+		id := startToRoll(t, h)
+		rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/double", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("double %d %s", rec.Code, rec.Body.String())
+		}
+		st := decodeState(t, rec)
+		if st.LastGrade == nil || st.LastGrade.CubeAction != "double" || st.LastGrade.BestAction != "no double" || st.LastGrade.Label == "top" {
+			t.Fatalf("opening double grade %+v", st.LastGrade)
+		}
+	})
+
+	t.Run("crawford roll is not a cube grade", func(t *testing.T) {
+		st := loadCube(t, h, "XGID=-A----------------------n-:0:0:1:00:6:0:1:7:10")
+		rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+st.ID+"/roll", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("roll %d %s", rec.Code, rec.Body.String())
+		}
+		got := decodeState(t, rec)
+		if got.LastGrade != nil && got.LastGrade.Kind == "cube" {
+			t.Fatalf("crawford roll graded a cube action: %+v", got.LastGrade)
+		}
+	})
+}
+
+func TestCubeTakeAndDropGrades(t *testing.T) {
+	t.Setenv("PIP_BOT_OFFERS_DOUBLE", "1")
+	_, h := newHandler(t)
+
+	offered := loadCube(t, h, "XGID=-------------N----------a-:0:0:-1:00:0:0:0:0:10")
+	if offered.PendingDouble != "black" {
+		t.Fatalf("bot should offer: %+v", offered)
+	}
+	dropped := doJSON(t, h, http.MethodPost, "/api/v1/game/"+offered.ID+"/drop", nil)
+	if dropped.Code != http.StatusOK {
+		t.Fatalf("drop %d %s", dropped.Code, dropped.Body.String())
+	}
+	st := decodeState(t, dropped)
+	if st.LastGrade == nil || st.LastGrade.CubeAction != "drop" || st.LastGrade.Label != "top" {
+		t.Fatalf("drop grade %+v", st.LastGrade)
+	}
+
+	again := loadCube(t, h, "XGID=-------------N----------a-:0:0:-1:00:0:0:0:0:10")
+	took := doJSON(t, h, http.MethodPost, "/api/v1/game/"+again.ID+"/take", nil)
+	if took.Code != http.StatusOK {
+		t.Fatalf("take %d %s", took.Code, took.Body.String())
+	}
+	st = decodeState(t, took)
+	if st.LastGrade == nil || st.LastGrade.CubeAction != "take" || st.LastGrade.BestAction != "drop" || st.LastGrade.Label == "top" {
+		t.Fatalf("taking a cash should not be top: %+v", st.LastGrade)
+	}
+}
+
 func TestBotDoesNotDoubleInCrawford(t *testing.T) {
 	_, h := newHandler(t)
 	st := loadCube(t, h, "XGID=-------------N----------a-:0:0:-1:00:6:0:1:7:10")
@@ -444,6 +555,16 @@ type cubeState struct {
 	Dice          [2]int8     `json:"dice"`
 	XGID          string      `json:"xgid"`
 	Result        *cubeResult `json:"result"`
+	LastGrade     *cubeGrade  `json:"lastGrade"`
+}
+
+type cubeGrade struct {
+	Label      string  `json:"label"`
+	Loss       float64 `json:"loss"`
+	Rank       int     `json:"rank"`
+	Kind       string  `json:"kind"`
+	CubeAction string  `json:"cubeAction"`
+	BestAction string  `json:"bestAction"`
 }
 
 type cubeResult struct {

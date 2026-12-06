@@ -52,7 +52,7 @@ type Session struct {
 	Seed int64       `json:"-"`
 	rng  *mrand.Rand `json:"-"`
 
-	// LastGrade is the most recent human decision (checker play with a choice).
+	// LastGrade is the most recent human decision (checker play or cube action).
 	LastGrade *MoveGrade `json:"-"`
 
 	// PendingDouble is the player who offered a double that is not yet taken
@@ -83,14 +83,17 @@ type MoveGrade struct {
 	Loss       float64   `json:"loss"`
 	Rank       int       `json:"rank"`
 	Best       []bg.Play `json:"best,omitempty"`
-	Win        float64   `json:"win"`
-	Gammon     float64   `json:"gammon"`
-	Bg         float64   `json:"bg"`
-	LoseGammon float64   `json:"loseGammon"`
-	LoseBg     float64   `json:"loseBg"`
+	Win        float64   `json:"win,omitempty"`
+	Gammon     float64   `json:"gammon,omitempty"`
+	Bg         float64   `json:"bg,omitempty"`
+	LoseGammon float64   `json:"loseGammon,omitempty"`
+	LoseBg     float64   `json:"loseBg,omitempty"`
 	BestWin    float64   `json:"bestWin,omitempty"`
 	BestGammon float64   `json:"bestGammon,omitempty"`
 	BestBg     float64   `json:"bestBg,omitempty"`
+	Kind       string    `json:"kind,omitempty"`
+	CubeAction string    `json:"cubeAction,omitempty"`
+	BestAction string    `json:"bestAction,omitempty"`
 }
 
 type BotTurn struct {
@@ -154,7 +157,7 @@ type State struct {
 	BotRD   float64 `json:"botRd,omitempty"`
 	// DeltaElo is rating change from the game just finished (0 if still playing).
 	DeltaElo *int `json:"deltaElo,omitempty"`
-	// LastGrade is the human's most recent checker decision, if any.
+	// LastGrade is the human's most recent checker or cube decision, if any.
 	LastGrade *MoveGrade `json:"lastGrade,omitempty"`
 }
 
@@ -792,8 +795,11 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 					return
 				}
 				if s.botDoubles(sess) {
-					sess.PendingDouble = sess.botColor()
+					view := sess.cubeView()
+					a := bg.GradeCubeOffer(&view, true)
 					sess.appendDouble(sess.botColor())
+					sess.attachCubeGrade(a, false)
+					sess.PendingDouble = sess.botColor()
 					sess.HumanTurn = true
 					sess.Message += " Bot doubles."
 					return
