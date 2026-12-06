@@ -220,7 +220,7 @@
 			moreMenuStyle = '';
 			return;
 		}
-		moreMenuStyle = placeFixedMenu(moreBtn, { width: 280, minHeight: 220 });
+		moreMenuStyle = placeFixedMenu(moreBtn, { width: 280, minHeight: 220, overflow: 'visible' });
 	}
 
 	$effect(() => {
@@ -1990,7 +1990,8 @@
 						aria-label="Close menu"
 						onclick={() => (moreOpen = false)}
 					></button>
-					<ul class="more-menu" role="menu" style={moreMenuStyle}>
+					<div class="more-pop" style={moreMenuStyle}>
+					<ul class="more-menu" role="menu">
 						{#if !showMatch}
 							<li class="more-chrome">
 								<span class="more-lab">Game</span>
@@ -2117,17 +2118,18 @@
 								}}>XGID</button
 							>
 						</li>
-						<li class="more-theme">
-							<span class="more-lab">Theme</span>
-							<ThemePicker
-								value={themeId}
-								onChange={(id) => {
-									setTheme(id);
-									moreOpen = false;
-								}}
-							/>
-						</li>
 					</ul>
+					<div class="more-theme">
+						<span class="more-lab">Theme</span>
+						<ThemePicker
+							value={themeId}
+							onChange={(id) => {
+								setTheme(id);
+								moreOpen = false;
+							}}
+						/>
+					</div>
+					</div>
 				{/if}
 			</div>
 			{/if}
@@ -3199,26 +3201,31 @@
 		margin: 0;
 		background: transparent;
 	}
-	.more-menu {
+	.more-pop {
 		position: fixed;
 		z-index: 20001;
-		top: auto;
-		right: auto;
-		left: auto;
-		bottom: auto;
-		margin: 0;
-		padding: var(--ui-2);
-		list-style: none;
+		display: flex;
+		flex-direction: column;
 		min-width: 12rem;
 		max-height: min(70dvh, calc(100dvh - 5rem));
-		overflow-x: hidden;
-		overflow-y: auto;
-		-webkit-overflow-scrolling: touch;
-		overscroll-behavior: contain;
+		overflow: visible;
 		background: var(--chrome-0, #241810);
 		border: 1px solid var(--chrome-border, #3d2e22);
 		border-radius: 10px;
 		box-shadow: 0 12px 32px #000c;
+	}
+	.more-menu {
+		position: relative;
+		z-index: 0;
+		flex: 1 1 auto;
+		min-height: 0;
+		margin: 0;
+		padding: var(--ui-2);
+		list-style: none;
+		overflow-x: hidden;
+		overflow-y: auto;
+		-webkit-overflow-scrolling: touch;
+		overscroll-behavior: contain;
 	}
 	.more-menu button,
 	.more-menu a {
@@ -3258,15 +3265,19 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--ui-2);
+		flex: 0 0 auto;
 		padding: var(--ui-2) var(--ui-3);
+		padding-bottom: max(var(--ui-2), env(safe-area-inset-bottom, 0px));
 		border-top: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 80%, transparent);
-		margin-top: 0.25rem;
 		background: var(--chrome-0, #241810);
 		min-width: 0;
+		z-index: 1;
 	}
-	.more-theme :global(.picker) {
+	.more-theme :global(.picker),
+	.more-theme :global(.trigger) {
 		min-width: 0;
 		flex: 1 1 auto;
+		max-width: 100%;
 	}
 	.more-lab {
 		font-size: 0.7rem;
@@ -3403,8 +3414,7 @@
 		.more-backdrop {
 			background: #0008;
 		}
-		.more-menu {
-			position: fixed;
+		.more-pop {
 			top: auto;
 			right: 0;
 			left: 0;
@@ -3413,8 +3423,10 @@
 			width: auto;
 			max-height: min(72dvh, calc(100dvh - 4.5rem));
 			border-radius: 10px 10px 0 0;
-			padding: var(--ui-3) var(--ui-3) max(var(--ui-4), env(safe-area-inset-bottom));
 			box-shadow: 0 -12px 32px #000c;
+		}
+		.more-menu {
+			padding: var(--ui-3) var(--ui-3) var(--ui-2);
 		}
 		.more-menu button,
 		.more-menu a {
