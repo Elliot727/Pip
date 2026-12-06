@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
@@ -64,6 +65,8 @@ CREATE TABLE IF NOT EXISTS quiz_position (
   die_two    INTEGER NOT NULL CHECK (die_two BETWEEN 1 AND 6),
   tier       TEXT NOT NULL DEFAULT 'core' CHECK (tier IN ('core', 'advanced')),
   turn       INTEGER NOT NULL CHECK (turn IN (1, -1)),
+  source     TEXT NOT NULL DEFAULT 'seedquiz',
+  family     TEXT NOT NULL DEFAULT '',
   active     INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   UNIQUE (xgid, die_one, die_two)
@@ -76,7 +79,13 @@ CREATE INDEX IF NOT EXISTS idx_quiz_position_active ON quiz_position(active);
 	if err := d.ensureQuizPositionTierColumn(); err != nil {
 		return err
 	}
-	return d.ensureQuizPositionTurnColumn()
+	if err := d.ensureQuizPositionTurnColumn(); err != nil {
+		return err
+	}
+	if err := d.ensureQuizPositionSourceColumn(); err != nil {
+		return err
+	}
+	return d.ensureQuizPositionFamilyColumn()
 }
 
 func (d *DB) ensureQuizPositionTierColumn() error {
@@ -105,6 +114,34 @@ func (d *DB) ensureQuizPositionTurnColumn() error {
 		}
 	}
 	return d.backfillQuizPositionTurn()
+}
+
+// QuizSourceSeed is the source written by cmd/seedquiz. Imported JSONL rows
+// use whatever source the file names so seedquiz rows can be deactivated later.
+const QuizSourceSeed = "seedquiz"
+
+func (d *DB) ensureQuizPositionSourceColumn() error {
+	found, err := d.columnExists("quiz_position", "source")
+	if err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = d.sql.Exec(`ALTER TABLE quiz_position ADD COLUMN source TEXT NOT NULL DEFAULT 'seedquiz'`)
+	return err
+}
+
+func (d *DB) ensureQuizPositionFamilyColumn() error {
+	found, err := d.columnExists("quiz_position", "family")
+	if err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = d.sql.Exec(`ALTER TABLE quiz_position ADD COLUMN family TEXT NOT NULL DEFAULT ''`)
+	return err
 }
 
 func (d *DB) backfillQuizPositionTurn() error {
@@ -168,20 +205,40 @@ func (d *DB) AddQuizPosition(xgid string, dice [2]int) error {
 // AddCuratedQuizPosition inserts one curated ranked-quiz position with a
 // difficulty tier. Duplicate positions are ignored.
 func (d *DB) AddCuratedQuizPosition(xgid string, dice [2]int, tier string) error {
+	_, err := d.insertQuizPosition(xgid, dice, tier, "", QuizSourceSeed)
+	return err
+}
+
+// ImportQuizPosition inserts one researched ranked-quiz position. Duplicate
+// (xgid, dice) rows are ignored. source is required so seedquiz rows can be
+// deactivated later without touching imported ones.
+func (d *DB) ImportQuizPosition(xgid string, dice [2]int, tier, family, source string) (inserted bool, err error) {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return false, fmt.Errorf("invalid quiz source")
+	}
+	n, err := d.insertQuizPosition(xgid, dice, tier, strings.TrimSpace(family), source)
+	return n > 0, err
+}
+
+func (d *DB) insertQuizPosition(xgid string, dice [2]int, tier, family, source string) (int64, error) {
 	if xgid == "" || dice[0] < 1 || dice[0] > 6 || dice[1] < 1 || dice[1] > 6 {
-		return fmt.Errorf("invalid quiz position")
+		return 0, fmt.Errorf("invalid quiz position")
 	}
 	if tier != "core" && tier != "advanced" {
-		return fmt.Errorf("invalid quiz tier %q", tier)
+		return 0, fmt.Errorf("invalid quiz tier %q", tier)
 	}
 	turn, err := quizTurnFromXGID(xgid)
 	if err != nil {
-		return fmt.Errorf("invalid quiz position")
+		return 0, fmt.Errorf("invalid quiz position")
 	}
-	_, err = d.sql.Exec(`
-INSERT INTO quiz_position (xgid, die_one, die_two, tier, turn) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier, turn)
-	return err
+	res, err := d.sql.Exec(`
+INSERT INTO quiz_position (xgid, die_one, die_two, tier, turn, family, source) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier, turn, family, source)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // RandomQuizPosition returns one active curated position, or nil when the
