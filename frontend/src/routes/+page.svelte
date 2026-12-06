@@ -2322,30 +2322,25 @@
 	@media (max-width: 800px) {
 		.stage.split {
 			grid-template-columns: 1fr;
-			grid-template-rows: minmax(0, 1fr);
-		}
-		.stage.split > :global(*) {
-			grid-row: 1;
-			grid-column: 1;
+			grid-template-rows: minmax(0, 1fr) auto;
 		}
 		.cand-pane {
-			position: absolute;
-			left: 0;
-			right: 0;
-			bottom: 2.75rem;
+			position: relative;
+			left: auto;
+			right: auto;
+			bottom: auto;
 			z-index: 8;
 			height: auto;
 			max-height: min(28vh, 12.5rem);
-			align-self: end;
 			border-left: none;
 			border-top: 1px solid var(--chrome-border);
 			background: color-mix(in srgb, var(--chrome-0) 94%, transparent);
-			padding-bottom: var(--ui-2);
+			padding-bottom: max(var(--ui-2), env(safe-area-inset-bottom));
 		}
 		.cand-pane.collapsed {
 			max-height: none;
 			overflow: hidden;
-			padding-bottom: var(--ui-1);
+			padding-bottom: max(var(--ui-1), env(safe-area-inset-bottom));
 		}
 		.cand-pane.collapsed .analysis-legend,
 		.cand-pane.collapsed .cand-list,
@@ -2465,7 +2460,7 @@
 			min-height: 0;
 		}
 		.brand {
-			flex: 1 1 auto;
+			flex: 0 1 auto;
 			min-width: 0;
 			gap: 0.35rem;
 		}

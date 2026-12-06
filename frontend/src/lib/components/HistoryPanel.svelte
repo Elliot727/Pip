@@ -1418,6 +1418,10 @@
 			padding: var(--ui-2, 0.5rem) var(--ui-3, 0.75rem);
 			gap: var(--ui-2, 0.5rem);
 		}
+		.rc-left .muted,
+		.performance {
+			display: none;
+		}
 		.frame-lab {
 			min-width: 0;
 		}

@@ -1408,8 +1408,8 @@
 			gap: 0.45rem;
 		}
 		.die {
-			width: 36px;
-			height: 36px;
+			width: 44px;
+			height: 44px;
 		}
 		.chk {
 			width: min(48px, 92%);
