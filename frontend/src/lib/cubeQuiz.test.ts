@@ -44,6 +44,32 @@ describe('cube quiz API shape', () => {
 		).toEqual({ kind: 'position', position: { id: 3, xgid: 'XGID=hidden', role: 'offer' } });
 	});
 
+	it('maps PIP-115 prompt take to respond', () => {
+		expect(
+			parseCubeQuizNext(200, {
+				id: 9,
+				xgid: 'XGID=take',
+				kind: 'cube',
+				prompt: 'take'
+			})
+		).toEqual({
+			kind: 'position',
+			position: { id: 9, xgid: 'XGID=take', role: 'respond' }
+		});
+		expect(cubeQuizActions('respond')).toEqual(['take', 'drop']);
+		expect(
+			parseCubeQuizNext(200, {
+				id: 8,
+				xgid: 'XGID=double',
+				kind: 'cube',
+				prompt: 'double'
+			})
+		).toEqual({
+			kind: 'position',
+			position: { id: 8, xgid: 'XGID=double', role: 'offer' }
+		});
+	});
+
 	it('reads offer vs respond without requiring dice', () => {
 		expect(parseCubeQuizNext(200, { xgid: 'XGID=a', role: 'respond' })).toEqual({
 			kind: 'position',
@@ -162,8 +188,16 @@ describe('cube quiz board', () => {
 			turn: 'white',
 			cubeValue: 2,
 			cubeOwner: 'black',
-			pendingDouble: 'black'
+			pendingDouble: 'white'
 		});
+		const takeNext = parseCubeQuizNext(200, {
+			id: 9,
+			xgid: 'XGID=take',
+			kind: 'cube',
+			prompt: 'take'
+		});
+		if (takeNext.kind !== 'position') throw new Error('expected take position');
+		expect(cubeBoardFromParse(takeNext.position, parsed).pendingDouble).toBe('white');
 		expect(cubeBoardFromParse(offer, { ...parsed, cubeValue: 0, cubeOwner: undefined })).toMatchObject({
 			cubeValue: 1,
 			cubeOwner: 'centre',

@@ -127,9 +127,10 @@ export async function fetchCubeQuizBoard(position: CubeQuizPosition): Promise<Cu
 
 export function cubeBoardFromParse(position: CubeQuizPosition, parsed: Position): CubeQuizBoard {
 	const turn = parsed.turn === 'black' ? 'black' : 'white';
+	// Take rows keep a White-to-move XGID (White offered). pendingDouble is the
+	// offerer — the side on roll — not the taker.
 	const pending =
-		position.pendingDouble ??
-		(position.role === 'respond' ? (turn === 'white' ? 'black' : 'white') : '');
+		position.pendingDouble ?? (position.role === 'respond' ? turn : '');
 	return {
 		board: {
 			points: [...parsed.points],
@@ -163,6 +164,9 @@ function readCubePosition(body: unknown): CubeQuizPosition {
 }
 
 function readRole(rec: Record<string, unknown>): CubeQuizRole {
+	// PIP-115 next: {id, xgid, kind: "cube", prompt: "double"|"take"}. No role.
+	if (rec.prompt === 'take') return 'respond';
+	if (rec.prompt === 'double') return 'offer';
 	if (rec.role === 'offer' || rec.role === 'respond') return rec.role;
 	if (rec.decision === 'offer' || rec.decision === 'respond') return rec.decision;
 	if (rec.pendingDouble === 'white' || rec.pendingDouble === 'black') return 'respond';
