@@ -6,6 +6,7 @@ import {
 	legalFroms,
 	offTrayPoint,
 	playsToDestination,
+	trayLabel,
 	usedDiceForPlays,
 	type LocalBoard,
 	type Side
@@ -171,6 +172,22 @@ describe('offTrayPoint', () => {
 		expect(offTrayPoint('black', [0, 22], 'black')).toBe(25);
 		expect(offTrayPoint('black', [22], 'black')).toBeNull();
 		expect(offTrayPoint('black', [0], 'white')).toBeNull();
+	});
+});
+
+describe('trayLabel', () => {
+	it('keeps YOU on White in live play', () => {
+		expect(trayLabel('white', 'white')).toBe('YOU');
+		expect(trayLabel('black', 'white')).toBe('BOT');
+		expect(trayLabel('white', 'black')).toBe('YOU');
+		expect(trayLabel('black', 'black')).toBe('BOT');
+	});
+
+	it('puts YOU on the side to move when youOnRoll is set', () => {
+		expect(trayLabel('white', 'white', true)).toBe('YOU');
+		expect(trayLabel('black', 'white', true)).toBe('BOT');
+		expect(trayLabel('white', 'black', true)).toBe('BOT');
+		expect(trayLabel('black', 'black', true)).toBe('YOU');
 	});
 });
 
