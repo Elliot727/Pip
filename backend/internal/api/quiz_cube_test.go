@@ -11,9 +11,9 @@ import (
 )
 
 // moneyTakeXGID is a Jacoby money race inside the take window. White is ahead
-// (5 off, 5 on the 3-point and 5 on the 4-point) against Black's 5 off with 5
+// (5 off, 5 on the 4-point and 5 on the 5-point) against Black's 5 off with 5
 // on the 19 and 20. EvaluateCube is double-take.
-const moneyTakeXGID = "XGID=---EE--------------ee-----:0:0:1:00:0:0:1:0:10"
+const moneyTakeXGID = "XGID=----EE-------------ee-----:0:0:1:00:0:0:1:0:10"
 
 func TestQuizCubeNextHidesMarket(t *testing.T) {
 	assertMoneyTake(t)
@@ -168,7 +168,7 @@ func TestQuizCubeAnswerGradesMoneyTake(t *testing.T) {
 		t.Fatalf("beaver body %s", beaver.Body.Bytes())
 	}
 
-	rolled := "XGID=---EE--------------ee-----:0:0:1:31:0:0:1:0:10"
+	rolled := "XGID=----EE-------------ee-----:0:0:1:31:0:0:1:0:10"
 	pre := postQuiz(t, h, mustJSON(t, map[string]any{"xgid": rolled, "action": "double"}))
 	if pre.Code != http.StatusBadRequest || !strings.Contains(pre.Body.String(), "before the roll") {
 		t.Fatalf("rolled %d %s", pre.Code, pre.Body.Bytes())

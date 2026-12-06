@@ -9,7 +9,7 @@ import (
 	"github.com/Elliot727/pip-backend/internal/db"
 )
 
-const moneyTakeXGID = "XGID=---EE--------------ee-----:0:0:1:00:0:0:1:0:10"
+const moneyTakeXGID = "XGID=----EE-------------ee-----:0:0:1:00:0:0:1:0:10"
 
 func TestAddQuizCubePosition(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pip.db")
@@ -59,7 +59,7 @@ func TestAddQuizCubePosition(t *testing.T) {
 		wantErr string
 	}{
 		{name: "bad prompt", xgid: moneyTakeXGID, prompt: "beaver", wantErr: "invalid cube prompt"},
-		{name: "rolled", xgid: "XGID=---EE--------------ee-----:0:0:1:31:0:0:1:0:10", prompt: db.CubePromptDouble, wantErr: "pre-roll"},
+		{name: "rolled", xgid: "XGID=----EE-------------ee-----:0:0:1:31:0:0:1:0:10", prompt: db.CubePromptDouble, wantErr: "pre-roll"},
 		{name: "bad xgid", xgid: "not-an-xgid", prompt: db.CubePromptDouble, wantErr: "invalid quiz cube position"},
 	}
 	for _, tc := range cases {
