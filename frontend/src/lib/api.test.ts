@@ -7,6 +7,7 @@ import {
 	HUMAN_RATING_HISTORY_LIMIT,
 	humanRatingHistoryPath,
 	importXG,
+	liveCopyXGID,
 	NETWORK_ERROR_MESSAGE,
 	parseDiceSeed,
 	readJsonSeed,
@@ -284,6 +285,42 @@ describe('startGame / resignGame', () => {
 			jsonResponse(200, `{"id":"g1","seed":${seed},"gameOver":false}`)
 		);
 		await expect(startGame('random', { seed })).resolves.toMatchObject({ seed });
+	});
+});
+
+describe('liveCopyXGID', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('POSTs /api/v1/xgid/encode when game.id exists', async () => {
+		const server =
+			'XGID=-b----E-C---eE---c-e----B-:1:-1:1:00:3:2:1:7:10';
+		const calls: { url: string; method?: string; body?: unknown }[] = [];
+		vi.stubGlobal(
+			'fetch',
+			async (url: string, init?: RequestInit) => {
+				calls.push({
+					url,
+					method: init?.method,
+					body: init?.body ? String(init.body) : undefined
+				});
+				return jsonResponse(200, { xgid: server });
+			}
+		);
+		await expect(liveCopyXGID({ id: 'g1', xgid: 'XGID=stale-client' })).resolves.toBe(server);
+		expect(calls).toEqual([
+			{ url: '/api/v1/xgid/encode', method: 'POST', body: '{"id":"g1"}' }
+		]);
+	});
+
+	it('does not encode when there is no live game id', async () => {
+		const fetchFn = vi.fn();
+		vi.stubGlobal('fetch', fetchFn);
+		await expect(liveCopyXGID({ xgid: 'XGID=client-only' })).resolves.toBe('XGID=client-only');
+		await expect(liveCopyXGID(null)).resolves.toBeNull();
+		expect(fetchFn).not.toHaveBeenCalled();
 	});
 });
 

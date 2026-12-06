@@ -20,7 +20,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - Ranked checker plays with cubeless money equity, loss versus best, and win / gammon / backgammon probabilities
 - Live move grading after every real human decision
 - Grade bands: top, good, doubtful, error, blunder
-- XGID paste and export so positions are shareable
+- XGID paste and export so positions are shareable. Live **Copy** uses `POST /api/v1/xgid/encode` (cube and match), not the cubeless client string
 - Analyze and quiz trays label **YOU** on the side to move and **BOT** on the other, without rotating the board
 - On a narrow screen, Analyze has **Hide moves** / **Show moves** so the board keeps the space
 

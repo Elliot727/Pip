@@ -11,6 +11,7 @@
 		applyTurn,
 		describeApiError,
 		loadXGID,
+		liveCopyXGID,
 		fetchLegalMoves,
 		getHistory,
 		listAllHistory,
@@ -1477,7 +1478,12 @@
 	}
 
 	async function copyXGID() {
-		const id = game?.xgid;
+		let id: string | null = null;
+		try {
+			id = await liveCopyXGID(game);
+		} catch {
+			id = game?.xgid ?? null;
+		}
 		if (!id) return;
 		try {
 			await navigator.clipboard.writeText(id);
@@ -1865,7 +1871,7 @@
 			<button type="button" class="ghost" onclick={() => applyXGID()} disabled={loading || !xgidInput.trim()}
 				>Load</button
 			>
-			<button type="button" class="ghost" onclick={copyXGID} disabled={!game?.xgid}>Copy</button>
+			<button type="button" class="ghost" onclick={copyXGID} disabled={!game?.id}>Copy</button>
 			<input
 				class="xgid-in"
 				type="text"

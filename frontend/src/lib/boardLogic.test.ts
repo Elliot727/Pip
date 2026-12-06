@@ -3,6 +3,7 @@ import type { Move, Play } from './api';
 import {
 	applyPlay,
 	canResignBackgammon,
+	encodeXGID,
 	dropTargetFromSlot,
 	isTurnComplete,
 	legalFroms,
@@ -284,5 +285,20 @@ describe('usedDiceForPlays', () => {
 		['white bar entry still counts down from 25', [play(0, 21)], [6, 4], 'white', [false, true]]
 	])('%s', (_name, plays, dice, side, expected) => {
 		expect(usedDiceForPlays(plays, dice, side)).toEqual(expected);
+	});
+});
+
+describe('encodeXGID', () => {
+	it('defaults to Jacoby money with a centred 1-cube', () => {
+		expect(encodeXGID(startingBoard(), 'white', [3, 1])).toMatch(/:0:0:1:31:0:0:1:0:10$/);
+	});
+
+	it('writes cube owner, match score, and Crawford', () => {
+		const id = encodeXGID(startingBoard(), 'white', null, {
+			cubeValue: 2,
+			cubeOwner: 'black',
+			match: { length: 7, scoreWhite: 3, scoreBlack: 2, crawford: true }
+		});
+		expect(id).toMatch(/:1:-1:1:00:3:2:1:7:10$/);
 	});
 });
