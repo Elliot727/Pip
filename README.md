@@ -47,7 +47,7 @@ The name comes from the pip count, the race metric every serious player lives by
 
 **History and improvement**
 - Every game is stored as a compact binary log in SQLite
-- Post-game review with an equity graph, grades, coach skill tags (hit, prime, race, bear off, anchor and so on), and a copyable XGID for any step
+- Post-game review with an equity graph, grades, coach skill tags (hit, prime, race, bear off, anchor and so on), a copyable XGID for any step, and Play from here to start a live game from that replay position
 - **Copy position**, **Copy moves**, and **Export all (.md)** print cube and match when those fields exist. They do not say "no doubling cube"
 - Filter history by bot, result, date, and minimum grade
 - Checker PR (average equity loss on your checker decisions, x1000)
