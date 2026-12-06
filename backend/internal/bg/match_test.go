@@ -91,6 +91,30 @@ func TestPlayMatchOnePointCrawford(t *testing.T) {
 	}
 }
 
+func TestAdvanceMatchCrawfordLatchesPost(t *testing.T) {
+	// White reaches 6. Next game is Crawford.
+	c, p := advanceMatchCrawford(7, 6, 0, false, false)
+	if !c || p {
+		t.Fatalf("6–0: crawford=%v post=%v, want Crawford", c, p)
+	}
+	// Crawford game is a 1-pointer. Match continues 6–1: cube lives again.
+	c, p = advanceMatchCrawford(7, 6, 1, true, false)
+	if c || !p {
+		t.Fatalf("6–1 after Crawford: crawford=%v post=%v, want post-Crawford", c, p)
+	}
+	c, p = advanceMatchCrawford(7, 6, 5, false, true)
+	if c || !p {
+		t.Fatalf("6–5: crawford=%v post=%v, want stay post-Crawford", c, p)
+	}
+	c, p = advanceMatchCrawford(7, 6, 6, false, true)
+	if c || !p {
+		t.Fatalf("6–6: crawford=%v post=%v, want stay post-Crawford", c, p)
+	}
+	if !CrawfordNow(7, 6, 1, false) {
+		t.Fatal("CrawfordNow(7,6,1,false) is still true; that was the retrigger")
+	}
+}
+
 func TestPlayMatchSevenPointSmoke(t *testing.T) {
 	r := PlayMatchSeededOpts(Bot{Diff: DiffRandom}, Bot{Diff: DiffRandom}, 7, 14, PlayOpts{MatchLength: 7})
 	if r.Winner != White && r.Winner != Black {

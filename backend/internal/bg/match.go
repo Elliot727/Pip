@@ -317,7 +317,7 @@ func playCubeful(whiteBot, blackBot Bot, diceRNG, botRNG *rand.Rand, opts PlayOp
 	}
 
 	var sw, sb, plies int
-	crawford := CrawfordNow(length, 0, 0, false)
+	crawford, post := CrawfordNow(length, 0, 0, false), false
 	games := make([]Color, 0, length)
 	for sw < length && sb < length {
 		w, p, addW, addB := playOneCubeful(whiteBot, blackBot, roll, botRNG, length, sw, sb, crawford, cube)
@@ -325,17 +325,23 @@ func playCubeful(whiteBot, blackBot Bot, diceRNG, botRNG *rand.Rand, opts PlayOp
 		plies += p
 		sw += addW
 		sb += addB
-		if crawford {
-			crawford = false
-		} else {
-			crawford = CrawfordNow(length, sw, sb, false)
-		}
+		crawford, post = advanceMatchCrawford(length, sw, sb, crawford, post)
 	}
 	winner := White
 	if sb > sw {
 		winner = Black
 	}
 	return PlayResult{Winner: winner, Plies: plies, Games: games, ScoreWhite: sw, ScoreBlack: sb}
+}
+
+// advanceMatchCrawford is the next game's Crawford flag after a finished
+// game, matching live session.go: once Crawford (or post-Crawford) has been
+// played, later games stay post-Crawford even if someone is still one-away.
+func advanceMatchCrawford(length, white, black int, crawford, post bool) (nextCrawford, nextPost bool) {
+	if crawford || post {
+		return false, true
+	}
+	return CrawfordNow(length, white, black, false), false
 }
 
 func playOneCubeful(whiteBot, blackBot Bot, roll func() int8, botRNG *rand.Rand, matchLength, scoreW, scoreB int, crawford, cube bool) (winner Color, plies, addW, addB int) {
