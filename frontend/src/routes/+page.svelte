@@ -2183,8 +2183,10 @@
 								? `Best: ${shownGrade.bestAction}`
 								: `Cube: ${shownGrade.cubeAction ?? 'decision'}`
 							: shownGrade.best?.length
-								? `Best: ${shownGrade.best.map((p) => formatPlay(p)).join(' · ')}${shownGrade.bestWin != null ? ` · ${formatWGB(shownGrade.bestWin, shownGrade.bestGammon, shownGrade.bestBg)}` : ''}`
-								: 'Best play on the roll'}
+								? `Best: ${shownGrade.best.map((p) => formatPlay(p)).join(' · ')}${shownGrade.bestWin != null ? ` · ${formatWGB(shownGrade.bestWin, shownGrade.bestGammon, shownGrade.bestBg)}` : ''}${shownGrade.engine && shownGrade.engine !== 'static' ? ` · ${shownGrade.engine}` : ''}`
+								: shownGrade.engine && shownGrade.engine !== 'static'
+									? `Best play on the roll · ${shownGrade.engine}`
+									: 'Best play on the roll'}
 						onclick={dismissGrade}
 					>
 						<strong>{gradeWord(shownGrade.label)}</strong>

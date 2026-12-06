@@ -67,8 +67,9 @@ type playedReq struct {
 
 // analyze ranks checker plays for one position.
 //
-// Depth picks an existing ladder id. Omitted (or empty) depth is the cubeless
-// static ranking live games already use to grade a move, not the default bot.
+// Depth picks an existing ladder id. Omitted (or empty) depth is static
+// ranking. Live lastGrade uses RankedSearchMoves for the opponent bot
+// (the same ranking as this endpoint with that ladder id). Random stays static.
 // A recognized id ranks with that bot's search. Cubeless equity, W/G/BG, and
 // GradeBands stay the same. An unknown id is 400. The handler deadline is 5s
 // so a deeper request cannot sit on the server.
