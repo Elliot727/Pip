@@ -57,6 +57,8 @@
 	import { formatEquity, formatWGB } from '$lib/boardLogic';
 	import { gradeWord } from '$lib/grades';
 	import { getTheme, loadThemeId, themeStyle } from '$lib/themes';
+	import { placeFixedMenu } from '$lib/placeMenu';
+	import { chromeDensity, chromeShowsQuizFilters } from '$lib/chromeDensity';
 
 	const themeCss = themeStyle(getTheme(loadThemeId()));
 
@@ -360,9 +362,33 @@
 		savePackId(id);
 		void loadNext();
 	}
+
+	let moreOpen = $state(false);
+	let moreBtn: HTMLButtonElement | undefined = $state();
+	let moreMenuStyle = $state('');
+	let viewportW = $state(1280);
+	const showQuizFilters = $derived(chromeShowsQuizFilters(chromeDensity(viewportW)));
+
+	function placeMoreMenu() {
+		if (!moreBtn) return;
+		if (window.innerWidth <= 720) {
+			moreMenuStyle = '';
+			return;
+		}
+		moreMenuStyle = placeFixedMenu(moreBtn, { width: 280, minHeight: 180 });
+	}
+
+	$effect(() => {
+		if (!moreOpen) return;
+		void Promise.resolve().then(() => placeMoreMenu());
+	});
 </script>
 
-<svelte:window onkeydown={onPlayKey} />
+<svelte:window
+	bind:innerWidth={viewportW}
+	onkeydown={onPlayKey}
+	onresize={() => moreOpen && placeMoreMenu()}
+/>
 
 <div class="app" style={themeCss}>
 	<header class="chrome">
@@ -377,49 +403,51 @@
 			</div>
 		</div>
 		<div class="actions">
-			<select
-				class="speed"
-				aria-label="Quiz source"
-				title="Ranked bank or a saved decision"
-				value={source}
-				disabled={loading || animating}
-				onchange={onSourceChange}
-			>
-				<option value="ranked">Ranked</option>
-				<option value="mine">Mine</option>
-				<option value="bot">Bot</option>
-				<option value="mixed">Mixed</option>
-			</select>
-			<PackPicker
-				value={pack}
-				onChange={setPack}
-				disabled={loading || animating || source !== 'ranked'}
-			/>
-			<select
-				class="speed"
-				aria-label="Quiz difficulty"
-				title={source === 'ranked' ? 'Core or advanced ranked bank' : 'Difficulty applies to the ranked bank'}
-				value={quizTier}
-				disabled={loading || animating || source !== 'ranked'}
-				onchange={onTierChange}
-			>
-				<option value="">All</option>
-				<option value="core">Core</option>
-				<option value="advanced">Advanced</option>
-			</select>
-			<select
-				class="speed"
-				aria-label="Skill tag"
-				title={source === 'ranked' ? 'Skill tags apply to saved games' : 'Filter saved decisions by skill'}
-				value={tag}
-				disabled={loading || animating || source === 'ranked'}
-				onchange={onTagChange}
-			>
-				<option value="">Any skill</option>
-				{#each COACH_TAGS as skill}
-					<option value={skill}>{quizTagLabel(skill)}</option>
-				{/each}
-			</select>
+			{#if showQuizFilters}
+				<select
+					class="speed"
+					aria-label="Quiz source"
+					title="Ranked bank or a saved decision"
+					value={source}
+					disabled={loading || animating}
+					onchange={onSourceChange}
+				>
+					<option value="ranked">Ranked</option>
+					<option value="mine">Mine</option>
+					<option value="bot">Bot</option>
+					<option value="mixed">Mixed</option>
+				</select>
+				<PackPicker
+					value={pack}
+					onChange={setPack}
+					disabled={loading || animating || source !== 'ranked'}
+				/>
+				<select
+					class="speed"
+					aria-label="Quiz difficulty"
+					title={source === 'ranked' ? 'Core or advanced ranked bank' : 'Difficulty applies to the ranked bank'}
+					value={quizTier}
+					disabled={loading || animating || source !== 'ranked'}
+					onchange={onTierChange}
+				>
+					<option value="">All</option>
+					<option value="core">Core</option>
+					<option value="advanced">Advanced</option>
+				</select>
+				<select
+					class="speed"
+					aria-label="Skill tag"
+					title={source === 'ranked' ? 'Skill tags apply to saved games' : 'Filter saved decisions by skill'}
+					value={tag}
+					disabled={loading || animating || source === 'ranked'}
+					onchange={onTagChange}
+				>
+					<option value="">Any skill</option>
+					{#each COACH_TAGS as skill}
+						<option value={skill}>{quizTagLabel(skill)}</option>
+					{/each}
+				</select>
+			{/if}
 			{#if partial.length && !grade}
 				<button type="button" class="ghost" aria-label="Undo last play" onclick={undoPartial} disabled={animating}>Undo</button>
 			{/if}
@@ -433,6 +461,68 @@
 				</button>
 			{/if}
 			<button type="button" class="ghost" aria-label="Exit quiz" onclick={() => goto('/')}>Exit</button>
+			{#if !showQuizFilters}
+				<div class="more-wrap">
+					<button
+						type="button"
+						class="ghost more-btn"
+						bind:this={moreBtn}
+						aria-expanded={moreOpen}
+						aria-haspopup="menu"
+						onclick={() => (moreOpen = !moreOpen)}
+						title="More"
+					>
+						···
+					</button>
+					{#if moreOpen}
+						<button
+							type="button"
+							class="more-backdrop"
+							aria-label="Close menu"
+							onclick={() => (moreOpen = false)}
+						></button>
+						<ul class="more-menu" role="menu" style={moreMenuStyle}>
+							<li class="more-chrome">
+								<span class="more-lab">Source</span>
+								<select class="speed" aria-label="Quiz source" value={source} disabled={loading || animating} onchange={onSourceChange}>
+									<option value="ranked">Ranked</option>
+									<option value="mine">Mine</option>
+									<option value="bot">Bot</option>
+									<option value="mixed">Mixed</option>
+								</select>
+							</li>
+							<li class="more-chrome">
+								<span class="more-lab">Pack</span>
+								<PackPicker
+									value={pack}
+									onChange={(id) => {
+										setPack(id);
+										moreOpen = false;
+									}}
+									disabled={loading || animating || source !== 'ranked'}
+								/>
+							</li>
+							<li class="more-chrome">
+								<span class="more-lab">Difficulty</span>
+								<select class="speed" aria-label="Quiz difficulty" value={quizTier} disabled={loading || animating || source !== 'ranked'} onchange={onTierChange}>
+									<option value="">All</option>
+									<option value="core">Core</option>
+									<option value="advanced">Advanced</option>
+								</select>
+							</li>
+							<li class="more-chrome">
+								<span class="more-lab">Skill</span>
+								<select class="speed" aria-label="Skill tag" value={tag} disabled={loading || animating || source === 'ranked'} onchange={onTagChange}>
+									<option value="">Any skill</option>
+									{#each COACH_TAGS as skill}
+										<option value={skill}>{quizTagLabel(skill)}</option>
+									{/each}
+								</select>
+							</li>
+						</ul>
+					{/if}
+				</div>
+			{/if}
 		</div>
 	</header>
 
@@ -625,13 +715,68 @@
 	}
 	.actions {
 		display: flex;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		gap: var(--ui-2);
 		align-items: center;
 		justify-self: end;
 		justify-content: flex-end;
 		min-width: 0;
 		max-width: 100%;
+	}
+	.more-wrap {
+		display: block;
+		position: relative;
+		flex-shrink: 0;
+	}
+	.more-btn {
+		min-width: 2.25rem;
+		padding-left: 0.45rem;
+		padding-right: 0.45rem;
+		letter-spacing: 0.06em;
+	}
+	.more-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 20000;
+		border: none;
+		padding: 0;
+		margin: 0;
+		background: transparent;
+	}
+	.more-menu {
+		position: fixed;
+		z-index: 20001;
+		margin: 0;
+		padding: var(--ui-2);
+		list-style: none;
+		min-width: 12rem;
+		max-height: min(70dvh, calc(100dvh - 5rem));
+		overflow-x: hidden;
+		overflow-y: auto;
+		background: var(--chrome-0, #241810);
+		border: 1px solid var(--chrome-border, #3d2e22);
+		border-radius: 10px;
+		box-shadow: 0 12px 32px #000c;
+	}
+	.more-chrome {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.35rem;
+		padding: var(--ui-2) var(--ui-3);
+		border-bottom: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 80%, transparent);
+	}
+	.more-chrome :global(.picker),
+	.more-chrome .speed {
+		width: 100%;
+		max-width: 100%;
+	}
+	.more-lab {
+		font-size: 0.7rem;
+		font-weight: 700;
+		color: var(--muted, #a89888);
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
 	}
 	.new,
 	.ghost {
@@ -880,6 +1025,7 @@
 		}
 		.actions {
 			flex: 1 1 auto;
+			flex-wrap: nowrap;
 			margin-left: auto;
 			max-width: 100%;
 		}
@@ -904,7 +1050,7 @@
 			min-height: 0;
 		}
 		.brand {
-			flex: 1 1 auto;
+			flex: 0 1 auto;
 			min-width: 0;
 			gap: 0.35rem;
 		}
@@ -931,13 +1077,32 @@
 			white-space: nowrap;
 		}
 		.actions {
-			flex: 1 1 100%;
-			flex-wrap: wrap;
+			flex: 1 1 auto;
+			flex-wrap: nowrap;
 			justify-content: flex-end;
 			gap: 0.35rem;
-			margin-left: 0;
+			margin-left: auto;
 			max-width: 100%;
 			min-width: 0;
+		}
+		.more-backdrop {
+			background: #0008;
+		}
+		.more-menu {
+			position: fixed;
+			top: auto;
+			right: 0;
+			left: 0;
+			bottom: 0;
+			min-width: 0;
+			width: auto;
+			max-height: min(72dvh, calc(100dvh - 4.5rem));
+			border-radius: 10px 10px 0 0;
+			padding: var(--ui-3) var(--ui-3) max(var(--ui-4), env(safe-area-inset-bottom));
+		}
+		.more-btn {
+			min-height: 44px;
+			min-width: 44px;
 		}
 		.new,
 		.ghost,

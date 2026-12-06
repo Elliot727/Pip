@@ -36,7 +36,7 @@
 <style>
 	.picker {
 		display: inline-flex;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		align-items: stretch;
 		flex-shrink: 1;
 		gap: 2px;

@@ -373,7 +373,7 @@
 	}
 	.actions {
 		display: flex;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		gap: var(--ui-2);
 		align-items: center;
 		justify-self: end;
@@ -519,6 +519,7 @@
 		}
 		.actions {
 			flex: 1 1 auto;
+			flex-wrap: nowrap;
 			margin-left: auto;
 			max-width: 100%;
 		}
@@ -543,7 +544,7 @@
 			min-height: 0;
 		}
 		.brand {
-			flex: 1 1 auto;
+			flex: 0 1 auto;
 			min-width: 0;
 			gap: 0.35rem;
 		}
@@ -570,11 +571,11 @@
 			white-space: nowrap;
 		}
 		.actions {
-			flex: 1 1 100%;
-			flex-wrap: wrap;
+			flex: 1 1 auto;
+			flex-wrap: nowrap;
 			justify-content: flex-end;
 			gap: 0.35rem;
-			margin-left: 0;
+			margin-left: auto;
 			max-width: 100%;
 			min-width: 0;
 		}

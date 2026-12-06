@@ -10,6 +10,13 @@
 	import ThemePicker from '$lib/components/ThemePicker.svelte';
 	import { placeFixedMenu } from '$lib/placeMenu';
 	import {
+		chromeDensity,
+		chromeShowsColor,
+		chromeShowsMatch,
+		chromeShowsPlayExtras,
+		chromeShowsStyle
+	} from '$lib/chromeDensity';
+	import {
 		analyzeCube,
 		analyzePosition as rankPosition,
 		applyTurn,
@@ -200,6 +207,12 @@
 	let moreOpen = $state(false);
 	let moreBtn: HTMLButtonElement | undefined = $state();
 	let moreMenuStyle = $state('');
+	let viewportW = $state(1280);
+	const density = $derived(chromeDensity(viewportW));
+	const showMatch = $derived(chromeShowsMatch(density));
+	const showColor = $derived(chromeShowsColor(density));
+	const showStyle = $derived(chromeShowsStyle(density));
+	const showPlayExtras = $derived(chromeShowsPlayExtras(density));
 
 	function placeMoreMenu() {
 		if (!moreBtn) return;
@@ -781,6 +794,48 @@
 		matchLength = n;
 		try {
 			localStorage.setItem('pip-match-v1', n === 7 ? '7' : 'money');
+		} catch {
+			/* ignore */
+		}
+		void newGame();
+	}
+
+	function pickSeat(id: 'white' | 'black') {
+		if (id === humanColor) {
+			if (!game || game.gameOver) void newGame();
+			return;
+		}
+		humanColor = id;
+		try {
+			localStorage.setItem('pip-color-v1', id);
+		} catch {
+			/* ignore */
+		}
+		void newGame();
+	}
+
+	function pickBot(id: Difficulty) {
+		if (id === difficulty) {
+			if (!game || game.gameOver) void newGame();
+			return;
+		}
+		difficulty = id;
+		try {
+			localStorage.setItem('pip-bot-v1', id);
+		} catch {
+			/* ignore */
+		}
+		void newGame();
+	}
+
+	function pickStyle(id: BotStyle) {
+		if (id === botStyle) {
+			if (!game || game.gameOver) void newGame();
+			return;
+		}
+		botStyle = id;
+		try {
+			localStorage.setItem('pip-style-v1', id);
 		} catch {
 			/* ignore */
 		}
@@ -1718,7 +1773,11 @@
 	}
 </script>
 
-<svelte:window onkeydown={onPlayKey} onresize={() => moreOpen && placeMoreMenu()} />
+<svelte:window
+	bind:innerWidth={viewportW}
+	onkeydown={onPlayKey}
+	onresize={() => moreOpen && placeMoreMenu()}
+/>
 
 <div class="app" class:analyze={analyzeOpen || (trainerOpen && bankListOpen)} data-theme={themeId} style={themeCss}>
 	<header class="chrome">
@@ -1867,69 +1926,39 @@
 				>Continue</button>
 				<button type="button" class="ghost" onclick={closeAnalyze}>Exit</button>
 			{:else}
-			<select
-				class="speed"
-				aria-label="Game type"
-				title="Money game or 7-point Crawford match"
-				value={String(matchLength)}
-				disabled={loading || animating}
-				onchange={(e) => {
-					const v = Number((e.currentTarget as HTMLSelectElement).value);
-					setMatchLength(v === 7 ? 7 : 0);
-				}}
-			>
-				<option value="0">Money</option>
-				<option value="7">7-pt</option>
-			</select>
-			<ColorPicker
-				value={humanColor}
-				onChange={(id) => {
-					if (id === humanColor) {
-						if (!game || game.gameOver) void newGame();
-						return;
-					}
-					humanColor = id;
-					try { localStorage.setItem('pip-color-v1', id); } catch { /* ignore */ }
-					void newGame();
-				}}
-				disabled={loading || animating}
-			/>
-			<BotPicker
-				value={difficulty}
-				onChange={(id) => {
-					if (id === difficulty) {
-						if (!game || game.gameOver) void newGame();
-						return;
-					}
-					difficulty = id;
-					try { localStorage.setItem('pip-bot-v1', id); } catch { /* ignore */ }
-					void newGame();
-				}}
-				disabled={loading || animating}
-			/>
-			<StylePicker
-				value={botStyle}
-				onChange={(id) => {
-					if (id === botStyle) {
-						if (!game || game.gameOver) void newGame();
-						return;
-					}
-					botStyle = id;
-					try { localStorage.setItem('pip-style-v1', id); } catch { /* ignore */ }
-					void newGame();
-				}}
-				disabled={loading || animating}
-			/>
-			{#if partial.length && !animating}
+			{#if showMatch}
+				<select
+					class="speed"
+					aria-label="Game type"
+					title="Money game or 7-point Crawford match"
+					value={String(matchLength)}
+					disabled={loading || animating}
+					onchange={(e) => {
+						const v = Number((e.currentTarget as HTMLSelectElement).value);
+						setMatchLength(v === 7 ? 7 : 0);
+					}}
+				>
+					<option value="0">Money</option>
+					<option value="7">7-pt</option>
+				</select>
+			{/if}
+			{#if showColor}
+				<ColorPicker value={humanColor} onChange={pickSeat} disabled={loading || animating} />
+			{/if}
+			<BotPicker value={difficulty} onChange={pickBot} disabled={loading || animating} />
+			{#if showStyle}
+				<StylePicker value={botStyle} onChange={pickStyle} disabled={loading || animating} />
+			{/if}
+			{#if showPlayExtras && partial.length && !animating}
 				<button type="button" class="ghost" onclick={undoPartial}>Undo</button>
 			{/if}
-			{#if liveCanDouble}
+			{#if showPlayExtras && liveCanDouble}
 				<button type="button" class="ghost" onclick={offerDouble} disabled={loading || animating}>Double</button>
 			{/if}
-			{#if liveAwaitingRoll}
+			{#if showPlayExtras && liveAwaitingRoll}
 				<button type="button" class="ghost" onclick={rollNow} disabled={loading || animating}>Roll</button>
 			{/if}
-			{#if game && !game.gameOver}
+			{#if showPlayExtras && game && !game.gameOver}
 				{#if resignArmed}
 					<button type="button" class="ghost" onclick={() => (resignArmed = false)} disabled={loading || animating}>Cancel</button>
 					<button type="button" class="ghost" onclick={() => resign(1)} disabled={loading || animating}>Single</button>
@@ -1962,6 +1991,91 @@
 						onclick={() => (moreOpen = false)}
 					></button>
 					<ul class="more-menu" role="menu" style={moreMenuStyle}>
+						{#if !showMatch}
+							<li class="more-chrome">
+								<span class="more-lab">Game</span>
+								<select
+									class="speed"
+									aria-label="Game type"
+									value={String(matchLength)}
+									disabled={loading || animating}
+									onchange={(e) => {
+										const v = Number((e.currentTarget as HTMLSelectElement).value);
+										setMatchLength(v === 7 ? 7 : 0);
+										moreOpen = false;
+									}}
+								>
+									<option value="0">Money</option>
+									<option value="7">7-pt</option>
+								</select>
+							</li>
+						{/if}
+						{#if !showColor}
+							<li class="more-chrome">
+								<span class="more-lab">Seat</span>
+								<ColorPicker
+									value={humanColor}
+									onChange={(id) => {
+										pickSeat(id);
+										moreOpen = false;
+									}}
+									disabled={loading || animating}
+								/>
+							</li>
+						{/if}
+						{#if !showStyle}
+							<li class="more-chrome">
+								<span class="more-lab">Style</span>
+								<StylePicker
+									value={botStyle}
+									onChange={(id) => {
+										pickStyle(id);
+										moreOpen = false;
+									}}
+									disabled={loading || animating}
+								/>
+							</li>
+						{/if}
+						{#if !showPlayExtras && partial.length && !animating}
+							<li>
+								<button type="button" role="menuitem" onclick={() => { moreOpen = false; undoPartial(); }}>Undo</button>
+							</li>
+						{/if}
+						{#if !showPlayExtras && liveCanDouble}
+							<li>
+								<button type="button" role="menuitem" disabled={loading || animating} onclick={() => { moreOpen = false; void offerDouble(); }}>Double</button>
+							</li>
+						{/if}
+						{#if !showPlayExtras && liveAwaitingRoll}
+							<li>
+								<button type="button" role="menuitem" disabled={loading || animating} onclick={() => { moreOpen = false; void rollNow(); }}>Roll</button>
+							</li>
+						{/if}
+						{#if !showPlayExtras && game && !game.gameOver}
+							{#if resignArmed}
+								<li>
+									<button type="button" role="menuitem" disabled={loading || animating} onclick={() => (resignArmed = false)}>Cancel resign</button>
+								</li>
+								<li>
+									<button type="button" role="menuitem" disabled={loading || animating} onclick={() => { moreOpen = false; void resign(1); }}>Resign single</button>
+								</li>
+								<li>
+									<button type="button" role="menuitem" disabled={loading || animating} onclick={() => { moreOpen = false; void resign(2); }}>Resign gammon</button>
+								</li>
+								<li>
+									<button
+										type="button"
+										role="menuitem"
+										disabled={loading || animating || !liveCanResignBackgammon}
+										onclick={() => { moreOpen = false; void resign(3); }}>Resign backgammon</button
+									>
+								</li>
+							{:else}
+								<li>
+									<button type="button" role="menuitem" disabled={loading || animating} onclick={() => (resignArmed = true)}>Resign</button>
+								</li>
+							{/if}
+						{/if}
 						<li><a href="/quiz" role="menuitem">Quiz</a></li>
 						<li><a href="/cube" role="menuitem">Cube</a></li>
 						<li><a href="/openings" role="menuitem">Openings</a></li>
@@ -2574,7 +2688,7 @@
 	}
 	.actions {
 		display: flex;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		gap: var(--ui-2);
 		align-items: center;
 		justify-self: end;
@@ -2663,6 +2777,7 @@
 		}
 		.actions {
 			flex: 1 1 auto;
+			flex-wrap: nowrap;
 			margin-left: auto;
 			max-width: 100%;
 		}
@@ -3125,6 +3240,19 @@
 	.more-menu a:hover {
 		background: color-mix(in srgb, var(--accent, #e8c57a) 18%, transparent);
 	}
+	.more-chrome {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.35rem;
+		padding: var(--ui-2) var(--ui-3);
+		border-bottom: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 80%, transparent);
+	}
+	.more-chrome :global(.picker),
+	.more-chrome .speed {
+		width: 100%;
+		max-width: 100%;
+	}
 	.more-theme {
 		display: flex;
 		align-items: center;
@@ -3133,10 +3261,7 @@
 		padding: var(--ui-2) var(--ui-3);
 		border-top: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 80%, transparent);
 		margin-top: 0.25rem;
-		position: sticky;
-		bottom: calc(-1 * var(--ui-2));
 		background: var(--chrome-0, #241810);
-		z-index: 1;
 		min-width: 0;
 	}
 	.more-theme :global(.picker) {
@@ -3170,6 +3295,10 @@
 			padding-left: max(0.55rem, env(safe-area-inset-left));
 			padding-right: max(0.55rem, env(safe-area-inset-right));
 			min-height: 0;
+		}
+		.chrome > .brand,
+		.chrome > .actions {
+			flex-wrap: nowrap;
 		}
 		.brand {
 			flex: 0 1 auto;
@@ -3234,11 +3363,11 @@
 			gap: 0.25rem;
 		}
 		.actions {
-			flex: 1 1 100%;
-			flex-wrap: wrap;
+			flex: 1 1 auto;
+			flex-wrap: nowrap;
 			justify-content: flex-end;
 			gap: 0.35rem;
-			margin-left: 0;
+			margin-left: auto;
 			max-width: 100%;
 			min-width: 0;
 		}
