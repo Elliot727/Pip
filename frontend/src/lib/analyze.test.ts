@@ -3,11 +3,16 @@ import {
 	analyzePayload,
 	boardFromPosition,
 	continuePlays,
+	cubeActionLabel,
+	cubeHighlight,
+	cubeKindLabel,
 	diceFromXgid,
 	dicePair,
+	formatCubeValue,
 	highlightedRank,
 	moveGrade,
 	normalizeAnalysis,
+	normalizeCube,
 	normalizeLegalMoves,
 	playedPlays
 } from './analyze';
@@ -51,6 +56,42 @@ describe('analyze helpers', () => {
 			dice: [3, 1],
 			played: { plays: [{ from: 13, to: 10 }] },
 			ranked: true
+		});
+		expect(analyzePayload('  XGID=abc  ', [3, 1], [{ from: 13, to: 10 }], true, 'cube')).toEqual({
+			xgid: 'XGID=abc',
+			dice: [0, 0],
+			mode: 'cube'
+		});
+	});
+
+	it('formats cube-mode market rows', () => {
+		expect(formatCubeValue(0.432, 'cubeful-money')).toBe('0.432');
+		expect(formatCubeValue(0.5, 'cubeful-match')).toBe('50.0%');
+		expect(cubeKindLabel('cubeful-match')).toBe('Match winning chance');
+		expect(cubeKindLabel('cubeful-money')).toBe('Money, current stake');
+		expect(cubeActionLabel('no double')).toBe('No double');
+		expect(cubeActionLabel('double-take')).toBe('Take');
+		expect(cubeActionLabel('double-pass')).toBe('Pass');
+		expect(cubeActionLabel('too good')).toBe('Too good');
+		expect(cubeHighlight('double-take')).toBe('take');
+		expect(cubeHighlight('double-pass')).toBe('pass');
+		expect(cubeHighlight('no double')).toBe('noDouble');
+		expect(cubeHighlight('too good')).toBe('noDouble');
+		expect(cubeHighlight('beaver')).toBeNull();
+		expect(
+			normalizeCube({
+				equityType: 'cubeful-money',
+				noDouble: 0.1,
+				doubleTake: 0.2,
+				doublePass: 1,
+				action: 'no double'
+			})
+		).toEqual({
+			equityType: 'cubeful-money',
+			noDouble: 0.1,
+			doubleTake: 0.2,
+			doublePass: 1,
+			action: 'no double'
 		});
 	});
 
