@@ -17,6 +17,7 @@
 		type LocalBoard
 	} from '$lib/boardLogic';
 	import { describeApiError, getOpeningByIndex, type Move, type Play } from '$lib/api';
+	import { playShortcut } from '$lib/keyboard';
 	import { normalizeLegalMoves } from '$lib/analyze';
 	import {
 		gradeOpening,
@@ -193,7 +194,15 @@
 		board = applyPlays(cloneBoard(startBoard), partial);
 		selectedFrom = null;
 	}
+
+	function onPlayKey(e: KeyboardEvent) {
+		const action = playShortcut(e);
+		if (action === 'escape') selectedFrom = null;
+		else if (action === 'undo') undoPartial();
+	}
 </script>
+
+<svelte:window onkeydown={onPlayKey} />
 
 <div class="app" style={themeCss}>
 	<header class="chrome">
@@ -209,18 +218,18 @@
 		</div>
 		<div class="actions">
 			{#if partial.length && !grade}
-				<button type="button" class="ghost" onclick={undoPartial} disabled={animating}>Undo</button>
+				<button type="button" class="ghost" aria-label="Undo last play" onclick={undoPartial} disabled={animating}>Undo</button>
 			{/if}
 			{#if errMsg}
-				<button type="button" class="new" onclick={() => loadOpening(lessonIndex)} disabled={loading || animating}>Retry</button>
+				<button type="button" class="new" aria-label="Retry opening" onclick={() => loadOpening(lessonIndex)} disabled={loading || animating}>Retry</button>
 			{:else if grade}
-				<button type="button" class="new" onclick={loadNext} disabled={loading || animating}>Next</button>
+				<button type="button" class="new" aria-label="Next opening" onclick={loadNext} disabled={loading || animating}>Next</button>
 			{:else}
-				<button type="button" class="ghost" onclick={loadNext} disabled={loading || animating || !!partial.length}>
+				<button type="button" class="ghost" aria-label="Skip opening" onclick={loadNext} disabled={loading || animating || !!partial.length}>
 					Skip
 				</button>
 			{/if}
-			<button type="button" class="ghost" onclick={() => goto('/')}>Exit</button>
+			<button type="button" class="ghost" aria-label="Exit openings" onclick={() => goto('/')}>Exit</button>
 		</div>
 	</header>
 
@@ -261,7 +270,7 @@
 			<div class="loading">
 				{#if errMsg}
 					<p>{errMsg}</p>
-					<button type="button" class="new" onclick={() => loadOpening(lessonIndex)} disabled={loading || animating}>Retry</button>
+					<button type="button" class="new" aria-label="Retry opening" onclick={() => loadOpening(lessonIndex)} disabled={loading || animating}>Retry</button>
 				{:else}
 					Loading the opening book…
 				{/if}
