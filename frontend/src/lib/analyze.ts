@@ -53,14 +53,55 @@ export function diceFromXgid(xgid: string): [number, number] | null {
 	return dicePair(Number(dice[0]), Number(dice[1]));
 }
 
-/** Body for POST /api/v1/analyze. An empty played list is omitted (a pass is not a played move). */
+export type AnalyzeKind = 'checkers' | 'cube';
+
+export type CubeView = {
+	equityType: string;
+	noDouble: number;
+	doubleTake: number;
+	doublePass: number;
+	action: string;
+};
+
+export type AnalyzeBody = {
+	xgid: string;
+	dice: [number, number];
+	played?: { plays: Play[] };
+	ranked?: boolean;
+	mode?: 'cube';
+};
+
+export type CubeAnalyzeBody = {
+	xgid: string;
+	dice: [number, number];
+	mode: 'cube';
+};
+
+/** Body for POST /api/v1/analyze. Cube mode is before the roll (dice 00). An empty played list is omitted. */
 export function analyzePayload(
 	xgid: string,
 	dice: [number, number],
 	played: Play[] | null | undefined,
-	ranked = false
-): { xgid: string; dice: [number, number]; played?: { plays: Play[] }; ranked?: boolean } {
-	const body: { xgid: string; dice: [number, number]; played?: { plays: Play[] }; ranked?: boolean } = {
+	ranked: boolean,
+	mode: 'cube'
+): CubeAnalyzeBody;
+export function analyzePayload(
+	xgid: string,
+	dice: [number, number],
+	played?: Play[] | null | undefined,
+	ranked?: boolean
+): AnalyzeBody;
+export function analyzePayload(
+	xgid: string,
+	dice: [number, number],
+	played?: Play[] | null | undefined,
+	ranked = false,
+	mode?: 'cube'
+): AnalyzeBody | CubeAnalyzeBody {
+	if (mode === 'cube') {
+		return { xgid: xgid.trim(), dice: [0, 0], mode: 'cube' };
+	}
+	const body: AnalyzeBody = {
 		xgid: xgid.trim(),
 		dice: [dice[0], dice[1]]
 	};
@@ -69,6 +110,56 @@ export function analyzePayload(
 	}
 	if (ranked) body.ranked = true;
 	return body;
+}
+
+export function normalizeCube(result: {
+	equityType: string;
+	noDouble: number;
+	doubleTake: number;
+	doublePass: number;
+	action: string;
+}): CubeView {
+	return {
+		equityType: result.equityType,
+		noDouble: result.noDouble,
+		doubleTake: result.doubleTake,
+		doublePass: result.doublePass,
+		action: result.action
+	};
+}
+
+/** Money: stake units. Match: match-winning chance as a percent. */
+export function formatCubeValue(n: number, equityType: string): string {
+	if (equityType === 'cubeful-match') return `${(n * 100).toFixed(1)}%`;
+	return n.toFixed(3);
+}
+
+export function cubeKindLabel(equityType: string): string {
+	if (equityType === 'cubeful-match') return 'Match winning chance';
+	return 'Money, current stake';
+}
+
+export function cubeActionLabel(action: string): string {
+	switch (action) {
+		case 'no double':
+			return 'No double';
+		case 'double-take':
+			return 'Take';
+		case 'double-pass':
+			return 'Pass';
+		case 'too good':
+			return 'Too good';
+		default:
+			return action;
+	}
+}
+
+/** Which market row the action points at. Too good is a no-double. Beavers stay off. */
+export function cubeHighlight(action: string): 'noDouble' | 'take' | 'pass' | null {
+	if (action === 'double-take') return 'take';
+	if (action === 'double-pass') return 'pass';
+	if (action === 'no double' || action === 'too good') return 'noDouble';
+	return null;
 }
 
 export function normalizeLegalMoves(

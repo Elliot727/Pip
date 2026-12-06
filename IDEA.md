@@ -54,7 +54,8 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 - **Drill mistakes** — the on-board trainer uses only the browser-local blunder bank and FSRS schedule. It is personal practice and never changes the ranked quiz rating
 - **Quiz bank seeding** — `go run ./cmd/seedquiz` adds a reproducible initial bank (500 core and 500 advanced by default) from legal self-play positions scored by the same static evaluator used for grading. Only White-to-move positions are stored. Re-running is safe. Researched positions load with `go run ./cmd/importquiz file.jsonl` (`xgid`, `dice`, `family`, `source`; optional `best`, `tier`). `source` is stored so seedquiz rows can be deactivated later
 - **Blunder classification** — top / good / doubtful / error / blunder (thresholds in §5, served by `GET /api/v1/config/grades`)
-- **Cube decision trainer** — `GET /api/v1/quiz/next?kind=cube` (also `mode=cube`) returns a pre-roll `{id, xgid, kind, prompt}` from `quiz_cube_position` and never includes the market. `POST /api/v1/quiz/answer` with `action` (`no-double`, `double`, `take`, `drop`) returns rank, loss, grade, and best. Beavers are rejected. Empty bank is 204. UI is a later ticket
+- **Cube analysis** — Analyze has a Checkers / Cube toggle. Cube mode posts `mode=cube` and shows No double / Take / Pass. Beavers stay off.
+- **Cube decision trainer** — `/cube` and `GET /api/v1/quiz/next?kind=cube` (also `mode=cube`) return a pre-roll `{id, xgid, kind, prompt}` from `quiz_cube_position` and never include the market. `POST /api/v1/quiz/answer` with `action` (`no-double`, `double`, `take`, `drop`) returns rank, loss, grade, and best. Beavers are rejected. Empty bank is 204.
 
 ### Bot practice
 

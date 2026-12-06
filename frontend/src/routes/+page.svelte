@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import Board from '$lib/components/Board.svelte';
+	import AnalyzeMode from '$lib/components/AnalyzeMode.svelte';
 	import BotPicker from '$lib/components/BotPicker.svelte';
 	import ColorPicker from '$lib/components/ColorPicker.svelte';
 	import HistoryPanel from '$lib/components/HistoryPanel.svelte';
 	import RatingsPanel from '$lib/components/RatingsPanel.svelte';
 	import ThemePicker from '$lib/components/ThemePicker.svelte';
 	import {
+		analyzeCube,
 		analyzePosition as rankPosition,
 		applyTurn,
 		describeApiError,
@@ -42,15 +44,22 @@
 		analyzePayload,
 		boardFromPosition,
 		continuePlays,
+		cubeActionLabel,
+		cubeHighlight,
+		cubeKindLabel,
 		diceFromXgid,
 		dicePair,
+		formatCubeValue,
 		highlightedRank,
 		moveGrade,
 		normalizeAnalysis,
+		normalizeCube,
 		normalizeLegalMoves,
 		playedPlays,
 		quizRatingText,
-		type AnalysisView
+		type AnalysisView,
+		type AnalyzeKind,
+		type CubeView
 	} from '$lib/analyze';
 	import {
 		applyPlay,
@@ -170,6 +179,8 @@
 	let analyzePartial = $state([] as Play[]);
 	let analyzeSelected = $state(null as number | null);
 	let analyzeResult = $state(null as AnalysisView | null);
+	let analyzeCubeView = $state(null as CubeView | null);
+	let analyzeKind = $state('checkers' as AnalyzeKind);
 	let analyzeChosen = $state(0);
 	let analyzeGameOver = $state(false);
 	let analyzeWinner = $state(null as string | null);
@@ -227,7 +238,12 @@
 	const liveBot = $derived(liveYou === 'black' ? 'white' : 'black');
 	const yourTurn = $derived(
 		analyzeOpen
-			? !!analyzeBoard && !analyzeBusy && !animating && !analyzeResult && !analyzeGameOver
+			? analyzeKind !== 'cube' &&
+				!!analyzeBoard &&
+				!analyzeBusy &&
+				!animating &&
+				!analyzeResult &&
+				!analyzeGameOver
 			: trainerOpen
 				? !loading && !animating && !trainerResult && !!drillCard
 				: !!game && !game.gameOver && game.turn === liveYou && !loading && !animating
@@ -277,7 +293,15 @@
 		analyzeOpen || trainerOpen || spectatorOpen ? 'white' : liveYou
 	);
 	const boardDice = $derived(
-		spectatorOpen ? [...(spectatorFrame?.dice ?? [1, 1])] : analyzeOpen ? [analyzeD1, analyzeD2] : game || trainerOpen ? [...displayDice] : []
+		spectatorOpen
+			? [...(spectatorFrame?.dice ?? [1, 1])]
+			: analyzeOpen
+				? analyzeKind === 'cube'
+					? []
+					: [analyzeD1, analyzeD2]
+				: game || trainerOpen
+					? [...displayDice]
+					: []
 	);
 	const spectatorBoard = $derived(spectatorFrame ? { points: [...spectatorFrame.points], barWhite: spectatorFrame.barWhite, barBlack: spectatorFrame.barBlack, offWhite: spectatorFrame.offWhite, offBlack: spectatorFrame.offBlack } : null);
 	const shownBoard = $derived(
@@ -1133,6 +1157,8 @@
 
 	function closeAnalyze() {
 		analyzeOpen = false;
+		analyzeKind = 'checkers';
+		analyzeCubeView = null;
 		analyzePartial = [];
 		analyzeSelected = null;
 		errMsg = null;
@@ -1140,9 +1166,23 @@
 		fly = null;
 	}
 
+	function setAnalyzeKind(kind: AnalyzeKind) {
+		if (kind === analyzeKind) return;
+		analyzeKind = kind;
+		analyzeResult = null;
+		analyzeCubeView = null;
+		analyzePartial = [];
+		analyzeSelected = null;
+		analyzeChosen = 0;
+		analyzeListCollapsed = true;
+		errMsg = null;
+		statusLine = '';
+		if (analyzeXgid.trim()) void loadAnalyzePosition(analyzeXgid);
+	}
+
 	async function loadAnalyzePosition(raw: string) {
 		const xgid = raw.trim();
-		const dice = dicePair(analyzeD1, analyzeD2);
+		const dice = analyzeKind === 'cube' ? ([0, 0] as [number, number]) : dicePair(analyzeD1, analyzeD2);
 		if (!xgid) {
 			errMsg = 'Paste an XGID';
 			return;
@@ -1164,21 +1204,26 @@
 			analyzePartial = [];
 			analyzeSelected = null;
 			analyzeResult = null;
+			analyzeCubeView = null;
 			analyzeChosen = 0;
 			analyzeGameOver = false;
 			analyzeWinner = null;
 			analyzeXgid = xgid;
 			analyzeXgidLoaded = xgid;
-			const legal = await fetchLegalMoves({
-				points: position.points,
-				barWhite: position.barWhite,
-				barBlack: position.barBlack,
-				offWhite: position.offWhite,
-				offBlack: position.offBlack,
-				turn: side,
-				dice
-			});
-			analyzeMoves = normalizeLegalMoves(legal.legalMoves);
+			if (analyzeKind !== 'cube') {
+				const legal = await fetchLegalMoves({
+					points: position.points,
+					barWhite: position.barWhite,
+					barBlack: position.barBlack,
+					offWhite: position.offWhite,
+					offBlack: position.offBlack,
+					turn: side,
+					dice
+				});
+				analyzeMoves = normalizeLegalMoves(legal.legalMoves);
+			} else {
+				analyzeMoves = [];
+			}
 			analyzeDiceKey += 1;
 			statusLine = '';
 		} catch (e) {
@@ -1254,11 +1299,33 @@
 	async function runAnalyze() {
 		if (analyzeBusy || animating || analyzeGameOver) return;
 		const raw = analyzeXgid.trim();
-		const dice = dicePair(analyzeD1, analyzeD2);
 		if (!raw) {
 			errMsg = 'Paste an XGID';
 			return;
 		}
+		if (analyzeKind === 'cube') {
+			errMsg = null;
+			if (raw !== analyzeXgidLoaded || !analyzePosition) {
+				await loadAnalyzePosition(raw);
+				if (errMsg || !analyzePosition) return;
+			}
+			analyzeBusy = true;
+			try {
+				analyzeCubeView = normalizeCube(await analyzeCube(analyzePayload(raw, [0, 0], null, false, 'cube')));
+				analyzeResult = null;
+				analyzeListCollapsed = false;
+				if (analyzeBase) analyzeBoard = cloneBoard(analyzeBase);
+				analyzePartial = [];
+				analyzeSelected = null;
+				statusLine = '';
+			} catch (e) {
+				errMsg = e instanceof Error ? e.message : String(e);
+			} finally {
+				analyzeBusy = false;
+			}
+			return;
+		}
+		const dice = dicePair(analyzeD1, analyzeD2);
 		if (!dice) {
 			errMsg = 'Dice must be 1–6';
 			return;
@@ -1284,6 +1351,7 @@
 		try {
 			const result = normalizeAnalysis(await rankPosition(analyzePayload(raw, dice, send, true)));
 			analyzeResult = result;
+			analyzeCubeView = null;
 			analyzeChosen = result.candidates.length ? Math.max(0, result.bestIndex) : 0;
 			if (analyzeBase) analyzeBoard = cloneBoard(analyzeBase);
 			analyzePartial = [];
@@ -1426,6 +1494,7 @@
 		if (!analyzeOpen) return statusLine;
 		if (statusLine) return statusLine;
 		if (analyzeGameOver) return analyzeWinner === 'black' ? 'Black wins' : 'White wins';
+		if (analyzeCubeView) return cubeActionLabel(analyzeCubeView.action);
 		if (analyzeResult && analyzeResult.candidates.length === 0) return 'No legal move';
 		if (yourTurn && analyzeTurn === 'black') return 'Your move';
 		return '';
@@ -1434,6 +1503,9 @@
 	const bannerMsg = $derived.by(() => {
 		if (analyzeOpen && !errMsg) {
 			if (analyzeGameOver) return analyzeWinner === 'black' ? 'Black wins' : 'White wins';
+			if (analyzeCubeView) {
+				return `${cubeActionLabel(analyzeCubeView.action)} · ${cubeKindLabel(analyzeCubeView.equityType)}`;
+			}
 			if (analyzeResult && analyzeResult.candidates.length === 0) return 'No legal move';
 			if (analyzeResult && analyzePlayedRank != null) {
 				const played = analyzeResult.candidates[analyzePlayedRank];
@@ -1443,7 +1515,9 @@
 				return `${analyzeResult.candidates.length} moves · top ${analyzeResult.candidates[0].notation}`;
 			}
 			if (analyzePartial.length) return analyzePartial.map((p) => formatPlay(p)).join(' · ');
-			return 'Play a move on the board, or analyze the position';
+			return analyzeKind === 'cube'
+				? 'Analyze the cube before the roll'
+				: 'Play a move on the board, or analyze the position';
 		}
 		if (trainerOpen && !errMsg) {
 			if (drillEmpty) return drillEmpty;
@@ -1585,7 +1659,11 @@
 			{:else if analyzeOpen && analyzeBoard}
 				<div class="hud-card quiet">
 					<strong>Analyze</strong>
-					<span>{analyzeTurn === 'black' ? 'Black' : 'White'} to play · {pipCount(analyzeBoard, 'white')}–{pipCount(analyzeBoard, 'black')}</span>
+					<span
+						>{analyzeKind === 'cube'
+							? `Cube before the roll · ${pipCount(analyzeBoard, 'white')}–${pipCount(analyzeBoard, 'black')}`
+							: `${analyzeTurn === 'black' ? 'Black' : 'White'} to play · ${pipCount(analyzeBoard, 'white')}–${pipCount(analyzeBoard, 'black')}`}</span
+					>
 				</div>
 			{:else if trainerOpen}
 				<div class="hud-card quiet">
@@ -1673,7 +1751,7 @@
 					type="button"
 					class="new"
 					onclick={continueAnalyze}
-					disabled={analyzeBusy || animating || !analyzeResult || analyzeGameOver}
+					disabled={analyzeBusy || animating || analyzeKind === 'cube' || !analyzeResult || analyzeGameOver}
 				>Continue</button>
 				<button type="button" class="ghost" onclick={closeAnalyze}>Exit</button>
 			{:else}
@@ -1825,27 +1903,30 @@
 				spellcheck="false"
 				onpaste={(e) => prefillDiceFromXgid(e.clipboardData?.getData('text') ?? '')}
 			/>
-			<span>Dice</span>
-			<select
-				class="speed"
-				aria-label="First die"
-				value={String(analyzeD1)}
-				onchange={(e) => setAnalyzeDie(0, dieFace(e))}
-			>
-				{#each [1, 2, 3, 4, 5, 6] as face}
-					<option value={String(face)}>{face}</option>
-				{/each}
-			</select>
-			<select
-				class="speed"
-				aria-label="Second die"
-				value={String(analyzeD2)}
-				onchange={(e) => setAnalyzeDie(1, dieFace(e))}
-			>
-				{#each [1, 2, 3, 4, 5, 6] as face}
-					<option value={String(face)}>{face}</option>
-				{/each}
-			</select>
+			<AnalyzeMode value={analyzeKind} onChange={setAnalyzeKind} disabled={analyzeBusy} />
+			{#if analyzeKind !== 'cube'}
+				<span>Dice</span>
+				<select
+					class="speed"
+					aria-label="First die"
+					value={String(analyzeD1)}
+					onchange={(e) => setAnalyzeDie(0, dieFace(e))}
+				>
+					{#each [1, 2, 3, 4, 5, 6] as face}
+						<option value={String(face)}>{face}</option>
+					{/each}
+				</select>
+				<select
+					class="speed"
+					aria-label="Second die"
+					value={String(analyzeD2)}
+					onchange={(e) => setAnalyzeDie(1, dieFace(e))}
+				>
+					{#each [1, 2, 3, 4, 5, 6] as face}
+						<option value={String(face)}>{face}</option>
+					{/each}
+				</select>
+			{/if}
 			<button
 				type="button"
 				class="ghost"
@@ -2030,54 +2111,92 @@
 				pendingDouble={boardCube.pending}
 			/>
 			{#if analyzeOpen}
-				<aside class="cand-pane" class:collapsed={analyzeListCollapsed} aria-label="Ranked moves">
+				<aside class="cand-pane" class:collapsed={analyzeListCollapsed} aria-label={analyzeKind === 'cube' ? 'Cube market' : 'Ranked moves'}>
 					<button
 						type="button"
 						class="ghost cand-toggle"
 						onclick={() => (analyzeListCollapsed = !analyzeListCollapsed)}
 					>
-						{analyzeListCollapsed ? 'Show moves' : 'Hide moves'}
+						{analyzeListCollapsed
+							? analyzeKind === 'cube'
+								? 'Show cube'
+								: 'Show moves'
+							: analyzeKind === 'cube'
+								? 'Hide cube'
+								: 'Hide moves'}
 					</button>
-					{#if analyzeResult}
-						<div class="analysis-legend" aria-label="Board comparison legend">
-							<span><i class="legend-swatch best"></i>Best move</span>
-							{#if analyzeResult.playedIndex != null}<span><i class="legend-swatch played"></i>Played move</span>{/if}
-						</div>
-					{/if}
-					{#if analyzeResult && analyzeResult.candidates.length === 0}
-						<p class="cand-empty">No legal move</p>
-					{:else if analyzeResult}
-						<ol class="cand-list">
-							{#each analyzeResult.candidates as candidate, i}
-								{@const label = moveGrade(candidate.loss)}
-								<li>
-									<button
-										type="button"
-										class:played={i === analyzePlayedRank}
-										class:chosen={i === analyzeChosen}
-										aria-pressed={i === analyzeChosen}
-										onclick={() => (analyzeChosen = i)}
-									>
-										<span
-											class="grade-inline"
-											class:top={label === 'top'}
-											class:good={label === 'good'}
-											class:doubtful={label === 'doubtful'}
-											class:error={label === 'error'}
-											class:blunder={label === 'blunder'}
-										>
-											<strong>{gradeWord(label)}</strong>
-											<span class="g-loss">{candidate.loss.toFixed(3)}</span>
-										</span>
-										<span>{i + 1}. {candidate.notation || 'pass'} · {formatEquity(candidate.equity)}</span>
-										<span class="g-wgb">{formatWGB(candidate.win, candidate.gammon, candidate.backgammon)}</span>
-										{#if i === analyzePlayedRank}<span>Played</span>{/if}
-									</button>
-								</li>
-							{/each}
-						</ol>
+					{#if analyzeKind === 'cube'}
+						{#if analyzeCubeView}
+							{@const mark = cubeHighlight(analyzeCubeView.action)}
+							<div class="cube-market">
+								<p class="cube-kicker">{cubeKindLabel(analyzeCubeView.equityType)}</p>
+								<p class="cube-action">{cubeActionLabel(analyzeCubeView.action)}</p>
+								<ol class="cand-list">
+									<li>
+										<div class="cube-row" class:chosen={mark === 'noDouble'}>
+											<span>No double</span>
+											<span>{formatCubeValue(analyzeCubeView.noDouble, analyzeCubeView.equityType)}</span>
+										</div>
+									</li>
+									<li>
+										<div class="cube-row" class:chosen={mark === 'take'}>
+											<span>Take</span>
+											<span>{formatCubeValue(analyzeCubeView.doubleTake, analyzeCubeView.equityType)}</span>
+										</div>
+									</li>
+									<li>
+										<div class="cube-row" class:chosen={mark === 'pass'}>
+											<span>Pass</span>
+											<span>{formatCubeValue(analyzeCubeView.doublePass, analyzeCubeView.equityType)}</span>
+										</div>
+									</li>
+								</ol>
+							</div>
+						{:else}
+							<p class="cand-empty">Analyze the cube before the roll.</p>
+						{/if}
 					{:else}
-						<p class="cand-empty">Play a move on the board, or analyze the position.</p>
+						{#if analyzeResult}
+							<div class="analysis-legend" aria-label="Board comparison legend">
+								<span><i class="legend-swatch best"></i>Best move</span>
+								{#if analyzeResult.playedIndex != null}<span><i class="legend-swatch played"></i>Played move</span>{/if}
+							</div>
+						{/if}
+						{#if analyzeResult && analyzeResult.candidates.length === 0}
+							<p class="cand-empty">No legal move</p>
+						{:else if analyzeResult}
+							<ol class="cand-list">
+								{#each analyzeResult.candidates as candidate, i}
+									{@const label = moveGrade(candidate.loss)}
+									<li>
+										<button
+											type="button"
+											class:played={i === analyzePlayedRank}
+											class:chosen={i === analyzeChosen}
+											aria-pressed={i === analyzeChosen}
+											onclick={() => (analyzeChosen = i)}
+										>
+											<span
+												class="grade-inline"
+												class:top={label === 'top'}
+												class:good={label === 'good'}
+												class:doubtful={label === 'doubtful'}
+												class:error={label === 'error'}
+												class:blunder={label === 'blunder'}
+											>
+												<strong>{gradeWord(label)}</strong>
+												<span class="g-loss">{candidate.loss.toFixed(3)}</span>
+											</span>
+											<span>{i + 1}. {candidate.notation || 'pass'} · {formatEquity(candidate.equity)}</span>
+											<span class="g-wgb">{formatWGB(candidate.win, candidate.gammon, candidate.backgammon)}</span>
+											{#if i === analyzePlayedRank}<span>Played</span>{/if}
+										</button>
+									</li>
+								{/each}
+							</ol>
+						{:else}
+							<p class="cand-empty">Play a move on the board, or analyze the position.</p>
+						{/if}
 					{/if}
 				</aside>
 			{/if}
@@ -2700,6 +2819,40 @@
 		font-size: 0.85rem;
 		padding: var(--ui-3);
 	}
+	.cube-market {
+		padding: 0.2rem 0.1rem;
+	}
+	.cube-kicker {
+		margin: 0 0 0.2rem;
+		color: var(--muted);
+		font-size: 0.7rem;
+		font-weight: 800;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+	.cube-action {
+		margin: 0 0 var(--ui-2);
+		color: var(--ink);
+		font-size: 1rem;
+		font-weight: 700;
+	}
+	.cube-row {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 0.55rem;
+		padding: var(--ui-3);
+		border-radius: 10px;
+		border: 1px solid var(--chrome-border);
+		background: color-mix(in srgb, var(--chrome-1) 80%, #000);
+		font-size: 0.8rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.cube-row.chosen {
+		border-color: var(--accent);
+		outline: 1px solid var(--accent);
+		background: color-mix(in srgb, var(--accent) 14%, #000);
+	}
 	.cand-toggle {
 		display: none;
 	}
@@ -2728,7 +2881,8 @@
 		}
 		.cand-pane.collapsed .analysis-legend,
 		.cand-pane.collapsed .cand-list,
-		.cand-pane.collapsed .cand-empty {
+		.cand-pane.collapsed .cand-empty,
+		.cand-pane.collapsed .cube-market {
 			display: none;
 		}
 		.cand-toggle {
@@ -2742,7 +2896,8 @@
 		.cand-pane:not(.collapsed) .cand-toggle {
 			margin-bottom: var(--ui-2);
 		}
-		.cand-list button {
+		.cand-list button,
+		.cube-row {
 			min-height: 44px;
 		}
 	}

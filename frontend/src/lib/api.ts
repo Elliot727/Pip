@@ -690,6 +690,14 @@ export function parseXgid(xgid: string) {
 	});
 }
 
+export type CubeAnalyzeResult = {
+	equityType: string;
+	noDouble: number;
+	doubleTake: number;
+	doublePass: number;
+	action: string;
+};
+
 export function analyzePosition(body: {
 	xgid: string;
 	dice: [number, number];
@@ -697,6 +705,13 @@ export function analyzePosition(body: {
 	ranked?: boolean;
 }) {
 	return req<AnalyzeResult>('/api/v1/analyze', {
+		method: 'POST',
+		body: JSON.stringify(body)
+	});
+}
+
+export function analyzeCube(body: { xgid: string; dice: [number, number]; mode: 'cube' }): Promise<CubeAnalyzeResult> {
+	return req<CubeAnalyzeResult>('/api/v1/analyze', {
 		method: 'POST',
 		body: JSON.stringify(body)
 	});
