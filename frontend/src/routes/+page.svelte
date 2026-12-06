@@ -110,6 +110,7 @@
 		type BlunderCard
 	} from '$lib/blunderBank';
 	import { prettyTag } from '$lib/coach';
+	import { clearLiveGrade, pinLiveGrade } from '$lib/liveGrade';
 	import {
 		getTheme,
 		loadThemeId,
@@ -207,9 +208,9 @@
 	let spectatorSpeed = $state(700);
 	let spectatorTimer: ReturnType<typeof setTimeout> | null = null;
 	let shownGrade = $state(null as GameState['lastGrade'] | null);
+	let gradeMatchGame = $state(null as number | null);
 	let gradeFading = $state(false);
 	let gradeTimer: ReturnType<typeof setTimeout> | null = null;
-	const GRADE_MS = 4000;
 	const GRADE_FADE_MS = 400;
 
 	function clearGradeTimer() {
@@ -219,23 +220,31 @@
 		}
 	}
 
-	function revealGrade(g: GameState['lastGrade'] | undefined) {
+	function applyGradePin(next: { grade: GameState['lastGrade'] | null; matchGame: number | null }) {
+		shownGrade = next.grade ?? null;
+		gradeMatchGame = next.matchGame;
+	}
+
+	function hideGrade() {
 		clearGradeTimer();
-		if (!g) {
-			shownGrade = null;
-			gradeFading = false;
-			return;
-		}
-		shownGrade = g;
 		gradeFading = false;
+		applyGradePin(clearLiveGrade());
+	}
+
+	function revealGrade(g: GameState['lastGrade'] | undefined, matchGame?: number) {
+		clearGradeTimer();
+		gradeFading = false;
+		applyGradePin(pinLiveGrade({ grade: shownGrade ?? null, matchGame: gradeMatchGame }, g, matchGame));
+	}
+
+	function dismissGrade() {
+		if (!shownGrade || gradeFading) return;
+		gradeFading = true;
 		gradeTimer = setTimeout(() => {
-			gradeFading = true;
-			gradeTimer = setTimeout(() => {
-				shownGrade = null;
-				gradeFading = false;
-				gradeTimer = null;
-			}, GRADE_FADE_MS);
-		}, GRADE_MS);
+			applyGradePin(clearLiveGrade());
+			gradeFading = false;
+			gradeTimer = null;
+		}, GRADE_FADE_MS);
 	}
 
 	$effect(() => {
@@ -696,7 +705,7 @@
 		if (seedCopyTimer) { clearTimeout(seedCopyTimer); seedCopyTimer = null; }
 		seedCopied = false;
 		resignArmed = false;
-		revealGrade(undefined);
+		hideGrade();
 		statusLine = 'Starting…';
 		try {
 			try { localStorage.setItem('pip-bot-v1', difficulty); } catch { /* ignore */ }
@@ -868,7 +877,7 @@
 				resultOpen = true;
 				void harvestBlunders([{ id: g.id }]);
 			}
-			revealGrade(g.lastGrade);
+			revealGrade(g.lastGrade, g.match?.game);
 
 			// Show BOT's dice while it moves — not your next roll
 			if (g.botTurns?.length || g.lastBotPlays?.length || (g.lastBotDice && (g.lastBotDice[0] || g.lastBotDice[1]))) {
@@ -913,7 +922,7 @@
 				resultOpen = true;
 				void harvestBlunders([{ id: g.id }]);
 			}
-			revealGrade(g.lastGrade);
+			revealGrade(g.lastGrade, g.match?.game);
 			if (nextMatchGame && (g.botTurns?.length || g.lastBotPlays?.length)) {
 				local = startingBoard();
 				await animateBotResponse(g, local);
@@ -943,7 +952,7 @@
 			const g = await rollDice(game.id);
 			game = g;
 			local = fromGame(g);
-			if (g.lastGrade?.kind === 'cube') revealGrade(g.lastGrade);
+			if (g.lastGrade?.kind === 'cube') revealGrade(g.lastGrade, g.match?.game);
 			showTurnDice(g);
 			await autoPassIfNeeded();
 		} catch (e) {
@@ -1279,7 +1288,7 @@
 		xgidOpen = false;
 		historyOpen = false;
 		ratingsOpen = false;
-		revealGrade(undefined);
+		hideGrade();
 		errMsg = null;
 		if (!analyzeXgid.trim()) analyzeXgid = encodeXGID(startingBoard(), 'white');
 		if (!analyzeBoard) analyzeBoard = startingBoard();
@@ -1641,6 +1650,7 @@
 	async function applyXGID(xgid?: string) {
 		const raw = (xgid ?? xgidInput).trim();
 		if (!raw) return;
+		hideGrade();
 		errMsg = null;
 		loading = true;
 		animating = true;
@@ -2136,7 +2146,8 @@
 		<div class="banner-main">
 			<span class="banner-cluster">
 				{#if showGrade && shownGrade}
-					<span
+					<button
+						type="button"
 						class="grade-inline"
 						class:gone={gradeFading}
 						class:top={shownGrade.label === 'top'}
@@ -2144,6 +2155,7 @@
 						class:doubtful={shownGrade.label === 'doubtful'}
 						class:error={shownGrade.label === 'error'}
 						class:blunder={shownGrade.label === 'blunder'}
+						aria-label={`${gradeWord(shownGrade.label)} grade. Click to dismiss`}
 						title={shownGrade.kind === 'cube'
 							? shownGrade.bestAction && shownGrade.bestAction !== shownGrade.cubeAction
 								? `Best: ${shownGrade.bestAction}`
@@ -2151,6 +2163,7 @@
 							: shownGrade.best?.length
 								? `Best: ${shownGrade.best.map((p) => formatPlay(p)).join(' · ')}${shownGrade.bestWin != null ? ` · ${formatWGB(shownGrade.bestWin, shownGrade.bestGammon, shownGrade.bestBg)}` : ''}`
 								: 'Best play on the roll'}
+						onclick={dismissGrade}
 					>
 						<strong>{gradeWord(shownGrade.label)}</strong>
 						{#if shownGrade.label !== 'top'}
@@ -2159,7 +2172,7 @@
 						{#if shownGrade.kind !== 'cube' && shownGrade.win != null}
 							<span class="g-wgb">{formatWGB(shownGrade.win, shownGrade.gammon, shownGrade.bg)}</span>
 						{/if}
-					</span>
+					</button>
 					{#if bannerMsg}<span class="g-dot" class:gone={gradeFading}>·</span>{/if}
 				{/if}
 				{#if bannerMsg}
@@ -2740,6 +2753,17 @@
 		flex-shrink: 0;
 		opacity: 1;
 		transition: opacity 0.4s ease;
+		margin: 0;
+		padding: 0;
+		border: none;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+	.grade-inline:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
 	.grade-inline strong {
 		font-size: 0.68rem;
