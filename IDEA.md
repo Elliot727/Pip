@@ -79,7 +79,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
   Narrow / standard / wide are wider beams at the same depth, not different evals. The only style split on the ladder is 0-ply basic vs 0-ply aggressive
 - **Bot styles** (optional themes such as passive priming or pure race) — (planned). Board colour themes in the UI are cosmetic, not bot styles
 - **Spectator** — bot vs bot. `POST /api/v1/spectate` plays the game and returns playback frames
-- **Post-game review** — history replay walks the binary log: equity graph, grades, coach tags, and a copyable XGID of any step. Pasting that XGID starts a new session
+- **Post-game review** — history replay walks the binary log: equity graph, grades, coach tags, and a copyable XGID of any step. Play from here starts a live session from that frame; pasting the XGID does the same
 - **Seeded games** — `POST /api/v1/game/start` takes an optional `seed` that fixes the dice stream (same seed, same rolls, including the opening). Omitted or null picks a random seed. The seed stays on the live session; history does not store it
 - **Resign** — ends the game as a loss for the human and rates it
 
@@ -151,7 +151,7 @@ Elliot’s call for a later session. Not in the code yet. Until then, play and a
 
 1. Open history  
 2. Filter by grade, date, result, or bot  
-3. Step the log, or paste a copied XGID and play on from there  
+3. Step the log, Play from here, or paste a copied XGID and play on from there  
 
 ---
 
