@@ -45,6 +45,16 @@ func main() {
 	}
 	defer database.Close()
 
+	if !*reset && !*resetAll {
+		n, err := rating.ApplyInactivity(database, time.Now())
+		if err != nil {
+			log.Fatalf("glicko inactivity: %v", err)
+		}
+		if n > 0 {
+			fmt.Printf("glicko inactivity: aged %d idle rating(s)\n", n)
+		}
+	}
+
 	planned := rating.PlanGames(*base, *rollout)
 	fmt.Println("PIP bot ladder calibration (Glicko-2)")
 	fmt.Printf("  db:      %s\n", pathOf(*dbPath))

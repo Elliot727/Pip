@@ -351,9 +351,21 @@ UPDATE rating SET rating=?, rd=?, volatility=?, games=0, wins=0, losses=0, updat
 			r, rd, vol, now, id)
 		return err
 	}
+	return d.SetRatingAt(id, r, rd, vol, now)
+}
+
+// SetRatingAt writes Glicko values and updated_at. Games, wins, and losses stay.
+func (d *DB) SetRatingAt(id string, r, rd, vol float64, updatedAt int64) error {
+	_ = d.ensurePlayers()
 	_, err := d.sql.Exec(`
 UPDATE rating SET rating=?, rd=?, volatility=?, updated_at=? WHERE id=?`,
-		r, rd, vol, now, id)
+		r, rd, vol, updatedAt, id)
+	return err
+}
+
+// SetRatingUpdatedAt backdates or stamps updated_at without changing Glicko values.
+func (d *DB) SetRatingUpdatedAt(id string, updatedAt int64) error {
+	_, err := d.sql.Exec(`UPDATE rating SET updated_at=? WHERE id=?`, updatedAt, id)
 	return err
 }
 
