@@ -23,6 +23,8 @@ func TestStartMatchLength(t *testing.T) {
 		{name: "zero is money", body: map[string]any{"difficulty": "random", "matchLength": 0}, wantCode: 200},
 		{name: "seven", body: map[string]any{"difficulty": "random", "matchLength": 7}, wantCode: 200, wantLen: 7, wantMatch: true},
 		{name: "one point starts crawford", body: map[string]any{"difficulty": "random", "matchLength": 1}, wantCode: 200, wantLen: 1, crawford: true, wantMatch: true},
+		{name: "met max", body: map[string]any{"difficulty": "random", "matchLength": 25}, wantCode: 200, wantLen: 25, wantMatch: true},
+		{name: "clips met", body: map[string]any{"difficulty": "random", "matchLength": 26}, wantCode: 400},
 		{name: "negative", body: map[string]any{"difficulty": "random", "matchLength": -3}, wantCode: 400},
 	}
 	for _, tc := range tests {
