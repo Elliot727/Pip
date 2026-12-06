@@ -42,6 +42,15 @@ type QuizPosition struct {
 	Active bool
 }
 
+// QuizCubePosition is a curated pre-roll cube decision for the cube trainer.
+// Prompt is double (no-double vs double) or take (take vs drop).
+type QuizCubePosition struct {
+	ID     int64
+	XGID   string
+	Prompt string
+	Active bool
+}
+
 func (d *DB) migrateQuiz() error {
 	if err := d.ensureQuizRatingColumn(); err != nil {
 		return err
@@ -72,6 +81,16 @@ CREATE TABLE IF NOT EXISTS quiz_position (
   UNIQUE (xgid, die_one, die_two)
 );
 CREATE INDEX IF NOT EXISTS idx_quiz_position_active ON quiz_position(active);
+CREATE TABLE IF NOT EXISTS quiz_cube_position (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  xgid       TEXT NOT NULL,
+  prompt     TEXT NOT NULL CHECK (prompt IN ('double', 'take')),
+  turn       INTEGER NOT NULL CHECK (turn IN (1, -1)),
+  active     INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  UNIQUE (xgid, prompt)
+);
+CREATE INDEX IF NOT EXISTS idx_quiz_cube_position_active ON quiz_cube_position(active);
 `)
 	if err != nil {
 		return err
@@ -85,7 +104,28 @@ CREATE INDEX IF NOT EXISTS idx_quiz_position_active ON quiz_position(active);
 	if err := d.ensureQuizPositionSourceColumn(); err != nil {
 		return err
 	}
-	return d.ensureQuizPositionFamilyColumn()
+	if err := d.ensureQuizPositionFamilyColumn(); err != nil {
+		return err
+	}
+	return d.ensureQuizCubePositionTable()
+}
+
+// ensureQuizCubePositionTable adds the cube trainer bank on databases that
+// already had the checker quiz tables.
+func (d *DB) ensureQuizCubePositionTable() error {
+	_, err := d.sql.Exec(`
+CREATE TABLE IF NOT EXISTS quiz_cube_position (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  xgid       TEXT NOT NULL,
+  prompt     TEXT NOT NULL CHECK (prompt IN ('double', 'take')),
+  turn       INTEGER NOT NULL CHECK (turn IN (1, -1)),
+  active     INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  UNIQUE (xgid, prompt)
+);
+CREATE INDEX IF NOT EXISTS idx_quiz_cube_position_active ON quiz_cube_position(active);
+`)
+	return err
 }
 
 func (d *DB) ensureQuizPositionTierColumn() error {
@@ -277,6 +317,90 @@ FROM quiz_position
 WHERE active=1 AND xgid=? AND die_one=? AND die_two=?`, xgid, dice[0], dice[1]))
 }
 
+const (
+	CubePromptDouble = "double"
+	CubePromptTake   = "take"
+)
+
+// AddQuizCubePosition inserts one curated cube-trainer position. Duplicate
+// (xgid, prompt) rows are ignored so a later population job can be rerun.
+func (d *DB) AddQuizCubePosition(xgid, prompt string) error {
+	prompt, err := normalizeCubePrompt(prompt)
+	if err != nil {
+		return err
+	}
+	board, err := bg.ParseXGID(xgid)
+	if err != nil {
+		return fmt.Errorf("invalid quiz cube position")
+	}
+	if board.Dice[0] != 0 || board.Dice[1] != 0 || len(board.Remaining) != 0 {
+		return fmt.Errorf("cube quiz is pre-roll only")
+	}
+	turn, err := quizTurnFromXGID(xgid)
+	if err != nil {
+		return fmt.Errorf("invalid quiz cube position")
+	}
+	_, err = d.sql.Exec(`
+INSERT INTO quiz_cube_position (xgid, prompt, turn) VALUES (?, ?, ?)
+ON CONFLICT(xgid, prompt) DO NOTHING`, xgid, prompt, turn)
+	return err
+}
+
+func normalizeCubePrompt(prompt string) (string, error) {
+	switch prompt {
+	case CubePromptDouble, CubePromptTake:
+		return prompt, nil
+	default:
+		return "", fmt.Errorf("invalid cube prompt %q: want double or take", prompt)
+	}
+}
+
+// RandomQuizCubePosition returns one active cube-trainer row, or nil when the
+// bank has not been populated yet.
+func (d *DB) RandomQuizCubePosition() (*QuizCubePosition, error) {
+	return d.scanQuizCubePosition(d.sql.QueryRow(`
+SELECT id, xgid, prompt, active
+FROM quiz_cube_position WHERE active=1 ORDER BY RANDOM() LIMIT 1`))
+}
+
+// QuizCubePositionByID returns one cube-trainer row, including an inactive row.
+// A missing id returns nil.
+func (d *DB) QuizCubePositionByID(id int64) (*QuizCubePosition, error) {
+	if id <= 0 {
+		return nil, nil
+	}
+	return d.scanQuizCubePosition(d.sql.QueryRow(`
+SELECT id, xgid, prompt, active
+FROM quiz_cube_position WHERE id=?`, id))
+}
+
+// ActiveQuizCubePosition returns the active cube-trainer row for this xgid and
+// prompt, or nil when the answer is not from the cube bank.
+func (d *DB) ActiveQuizCubePosition(xgid, prompt string) (*QuizCubePosition, error) {
+	prompt, err := normalizeCubePrompt(prompt)
+	if err != nil {
+		return nil, err
+	}
+	return d.scanQuizCubePosition(d.sql.QueryRow(`
+SELECT id, xgid, prompt, active
+FROM quiz_cube_position
+WHERE active=1 AND xgid=? AND prompt=?`, xgid, prompt))
+}
+
+func (d *DB) scanQuizCubePosition(row *sql.Row) (*QuizCubePosition, error) {
+	var p QuizCubePosition
+	var active int
+	err := row.Scan(&p.ID, &p.XGID, &p.Prompt, &active)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.Active = active != 0
+	return &p, nil
+}
+
 func (d *DB) scanQuizPosition(row *sql.Row) (*QuizPosition, error) {
 	var p QuizPosition
 	var active int
@@ -330,10 +454,13 @@ func (d *DB) columnExists(table, column string) (bool, error) {
 	return false, rows.Err()
 }
 
-// RollbackQuiz is the down migration. It drops the attempt log, a quiz_rating
-// table from an earlier draft of this change, and the quiz_rating column.
-// It is safe to run more than once.
+// RollbackQuiz is the down migration. It drops the cube trainer bank, the
+// attempt log, a quiz_rating table from an earlier draft of this change, and
+// the quiz_rating column. It is safe to run more than once.
 func (d *DB) RollbackQuiz() error {
+	if _, err := d.sql.Exec(`DROP TABLE IF EXISTS quiz_cube_position`); err != nil {
+		return err
+	}
 	if _, err := d.sql.Exec(`DROP TABLE IF EXISTS quiz_attempt`); err != nil {
 		return err
 	}

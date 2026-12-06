@@ -98,6 +98,73 @@ export function quizNextPath(source: string = QUIZ_SOURCE, tier?: string): strin
 	return `${path}&tier=${tier}`;
 }
 
+/** Cube trainer next: GET /quiz/next?kind=cube (mode=cube is accepted by the server). */
+export const CUBE_QUIZ_KIND = 'cube';
+export const CUBE_QUIZ_ACTIONS = ['no-double', 'double', 'take', 'drop'] as const;
+export const CUBE_QUIZ_PROMPTS = ['double', 'take'] as const;
+
+export type CubeQuizAction = (typeof CUBE_QUIZ_ACTIONS)[number];
+export type CubeQuizPrompt = (typeof CUBE_QUIZ_PROMPTS)[number];
+
+export type CubeQuizPosition = {
+	id?: number;
+	xgid: string;
+	kind: typeof CUBE_QUIZ_KIND;
+	prompt: CubeQuizPrompt;
+};
+
+export type CubeQuizNextResult = { kind: 'position'; position: CubeQuizPosition } | { kind: 'empty' };
+
+export function cubeQuizNextPath(): string {
+	return '/api/v1/quiz/next?kind=cube';
+}
+
+export function cubeQuizPlayPrompt(position: CubeQuizPosition): string {
+	if (position.prompt === 'take') return 'Take or drop';
+	return 'Double or no double';
+}
+
+export function parseCubeQuizNext(status: number, body: unknown): CubeQuizNextResult {
+	if (status === 204) return { kind: 'empty' };
+	if (status !== 200) throw apiErrorFromStatus(status, body);
+	return { kind: 'position', position: readCubePosition(body) };
+}
+
+export function cubeQuizAnswerBody(position: CubeQuizPosition, action: CubeQuizAction) {
+	if (!(CUBE_QUIZ_ACTIONS as readonly string[]).includes(action)) {
+		throw new Error(`invalid cube action ${JSON.stringify(action)}: want no-double, double, take, or drop`);
+	}
+	const body: { id?: number; xgid: string; action: CubeQuizAction } = {
+		xgid: position.xgid,
+		action
+	};
+	if (position.id != null) body.id = position.id;
+	return body;
+}
+
+export async function fetchCubeQuizNext(fetchFn: FetchLike = fetch): Promise<CubeQuizNextResult> {
+	const path = cubeQuizNextPath();
+	const res = await callFetch(fetchFn, path, { headers: { 'Content-Type': 'application/json' } });
+	const body = await readBody(res, path);
+	return parseCubeQuizNext(res.status, body);
+}
+
+export async function submitCubeQuizAnswer(
+	position: CubeQuizPosition,
+	action: CubeQuizAction,
+	fetchFn: FetchLike = fetch
+): Promise<QuizGrade> {
+	const path = '/api/v1/quiz/answer';
+	const res = await callFetch(fetchFn, path, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(cubeQuizAnswerBody(position, action))
+	});
+	const body = await readBody(res, path);
+	if (!res.ok) throw apiErrorFromStatus(res.status, body, '', path, res.statusText);
+	return parseQuizGrade(body);
+}
+
 export function parseQuizNext(status: number, body: unknown): QuizNextResult {
 	if (status === 204) return { kind: 'empty' };
 	if (status !== 200) throw apiErrorFromStatus(status, body);
@@ -295,6 +362,25 @@ async function readBody(res: Response, path: string): Promise<unknown> {
 		if (!res.ok) throw apiErrorFromStatus(res.status, null, text, path, res.statusText);
 		throw new ApiError(`Invalid JSON from ${path}`, 'http');
 	}
+}
+
+function readCubePosition(body: unknown): CubeQuizPosition {
+	if (!body || typeof body !== 'object') throw new Error('invalid cube quiz position');
+	const rec = body as Record<string, unknown>;
+	for (const key of ['noDouble', 'doubleTake', 'doublePass', 'action', 'equityType'] as const) {
+		if (key in rec) throw new Error('invalid cube quiz position');
+	}
+	if (typeof rec.xgid !== 'string' || !rec.xgid.trim()) throw new Error('invalid cube quiz position');
+	if (rec.kind !== CUBE_QUIZ_KIND) throw new Error('invalid cube quiz position');
+	if (rec.prompt !== 'double' && rec.prompt !== 'take') throw new Error('invalid cube quiz position');
+	const position: CubeQuizPosition = { xgid: rec.xgid, kind: CUBE_QUIZ_KIND, prompt: rec.prompt };
+	if (rec.id != null) {
+		if (typeof rec.id !== 'number' || !Number.isInteger(rec.id) || rec.id < 1) {
+			throw new Error('invalid cube quiz position');
+		}
+		position.id = rec.id;
+	}
+	return position;
 }
 
 function readPosition(body: unknown): QuizPosition {

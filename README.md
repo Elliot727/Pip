@@ -30,6 +30,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - Drill mode using a browser-local blunder bank scheduled with FSRS-4.5, with a card list, tag filter, delete, and JSON backup
 - `go run ./cmd/seedquiz` keeps contact and two-sided races; one-sided bear-offs are dropped as trivia
 - **Openings** in the more menu (`/openings`) drills the 15 non-double money-play rolls. The book lives in Go (`GET /api/v1/trainer/opening`)
+- Cube trainer API: `GET /api/v1/quiz/next?kind=cube` then `POST /api/v1/quiz/answer` with `no-double` / `double` / `take` / `drop`. Next never returns the market. Beavers stay rejected
 
 **Bot practice**
 - Full games against a 14-rung bot ladder, from a random mover up to 3-ply search with Monte Carlo rollouts
@@ -218,21 +219,21 @@ All routes are registered in `backend/internal/api/server.go`.
 | GET | `/api/v1/bots` | The ladder with ratings |
 | GET | `/api/v1/config/grades` | Grade bands |
 | GET | `/api/v1/trainer/opening` | Money-play opening book: `index=0…14`, or `d1` and `d2` |
-| GET | `/api/v1/quiz/next` | Next quiz position (`source=ranked`, `mine`, `bot`, or `mixed`) |
-| POST | `/api/v1/quiz/answer` | Grade one played turn |
+| GET | `/api/v1/quiz/next` | Next quiz position (`source=ranked`, `mine`, `bot`, or `mixed`; `kind=cube` or `mode=cube` for the cube trainer) |
+| POST | `/api/v1/quiz/answer` | Grade one played turn, or a cube action (`no-double`, `double`, `take`, `drop`) |
 | GET | `/api/v1/quiz/rating` | Quiz rating and attempt history |
 | POST | `/api/v1/spectate` | Bot-vs-bot game as playback frames |
 
 ## Current limits
 
-- Live **Double** / **Roll** are shipped; there is no take/drop chrome when the bot offers the cube, and no cube-decision trainer
+- Live **Double** / **Roll** are shipped; there is no take/drop chrome when the bot offers the cube. The cube trainer API is `GET /quiz/next?kind=cube` plus `POST /quiz/answer` with `action`; beavers stay rejected
 - Checker search is still cubeless; the cube on the board is the live stake, not a cubeful search
 - Live play is Jacoby on, beavers off. Imported money XGID rules bits are honored
 - No user accounts. The blunder bank lives in the browser; game history and ratings live in the backend SQLite database
 
 ## Roadmap
 
-- Take/drop chrome for a bot double, and a cube decision trainer
+- Take/drop chrome for a bot double, and the cube decision trainer UI
 - Cubeful checker search
 - Bot styles such as passive priming or pure race
 - Match file import (`.mat` / XG) to extract quiz positions

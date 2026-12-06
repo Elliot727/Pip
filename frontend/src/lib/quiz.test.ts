@@ -11,6 +11,11 @@ import {
 	lastQuizChange,
 	parseQuizGrade,
 	parseQuizNext,
+	cubeQuizAnswerBody,
+	cubeQuizNextPath,
+	cubeQuizPlayPrompt,
+	fetchCubeQuizNext,
+	parseCubeQuizNext,
 	quizAnswerBody,
 	quizHudCopy,
 	quizMovesRequest,
@@ -20,7 +25,9 @@ import {
 	ratingForQuizGrade,
 	rememberMineAnswer,
 	scheduleMineCard,
+	submitCubeQuizAnswer,
 	submitQuizAnswer,
+	type CubeQuizPosition,
 	type QuizGrade,
 	type QuizPosition
 } from './quiz';
@@ -43,6 +50,29 @@ describe('quiz API', () => {
 		expect(quizNextPath('ranked', 'advanced')).toBe('/api/v1/quiz/next?source=ranked&tier=advanced');
 		expect(quizNextPath('ranked', '')).toBe('/api/v1/quiz/next?source=ranked');
 		expect(() => quizNextPath('ranked', 'expert')).toThrow(/want core or advanced/);
+		expect(cubeQuizNextPath()).toBe('/api/v1/quiz/next?kind=cube');
+	});
+
+	it('reads a cube trainer position and hides the market', () => {
+		const cube: CubeQuizPosition = {
+			id: 4,
+			xgid: 'XGID=abc',
+			kind: 'cube',
+			prompt: 'double'
+		};
+		expect(parseCubeQuizNext(200, cube)).toEqual({ kind: 'position', position: cube });
+		expect(parseCubeQuizNext(204, null)).toEqual({ kind: 'empty' });
+		expect(cubeQuizPlayPrompt(cube)).toBe('Double or no double');
+		expect(cubeQuizPlayPrompt({ ...cube, prompt: 'take' })).toBe('Take or drop');
+		expect(cubeQuizAnswerBody(cube, 'double')).toEqual({
+			id: 4,
+			xgid: 'XGID=abc',
+			action: 'double'
+		});
+		expect(() =>
+			parseCubeQuizNext(200, { ...cube, noDouble: 0.5, action: 'double-take' })
+		).toThrow(/position/);
+		expect(() => parseCubeQuizNext(200, { xgid: 'XGID=abc', dice: [3, 1] })).toThrow(/position/);
 	});
 
 	it('reads a position and treats 204 as an empty ranked bank', () => {
@@ -112,6 +142,38 @@ describe('quiz API', () => {
 			dice: [3, 1],
 			plays: [{ from: 8, to: 5 }]
 		});
+	});
+
+	it('fetches a cube trainer position and submits no-double or double', async () => {
+		const cube: CubeQuizPosition = {
+			id: 4,
+			xgid: 'XGID=abc',
+			kind: 'cube',
+			prompt: 'double'
+		};
+		const calls: { url: string; method: string; body?: unknown }[] = [];
+		const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+			calls.push({
+				url,
+				method: init?.method ?? 'GET',
+				body: init?.body ? JSON.parse(String(init.body)) : undefined
+			});
+			if (url.endsWith('/api/v1/quiz/next?kind=cube')) {
+				return jsonResponse(200, cube);
+			}
+			return jsonResponse(200, { rank: 1, loss: 0, grade: 'top', best: 'double' });
+		});
+
+		await expect(fetchCubeQuizNext(fetchFn)).resolves.toEqual({ kind: 'position', position: cube });
+		await expect(submitCubeQuizAnswer(cube, 'double', fetchFn)).resolves.toMatchObject({
+			rank: 1,
+			best: 'double'
+		});
+		expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+			'GET /api/v1/quiz/next?kind=cube',
+			'POST /api/v1/quiz/answer'
+		]);
+		expect(calls[1].body).toEqual({ id: 4, xgid: 'XGID=abc', action: 'double' });
 	});
 
 	it('treats 204 as no miss and surfaces the server error', async () => {

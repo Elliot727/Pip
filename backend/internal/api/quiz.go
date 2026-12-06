@@ -15,12 +15,15 @@ import (
 )
 
 // quizAnswerRequest is POST /api/v1/quiz/answer. Plays use the same shape as /apply.
-// ID, when set, is the quiz_position id from GET /quiz/next?source=ranked.
+// ID, when set, is the quiz_position id from GET /quiz/next?source=ranked,
+// or the quiz_cube_position id from GET /quiz/next?kind=cube.
+// Action is a cube trainer answer: no-double, double, take, or drop.
 type quizAnswerRequest struct {
-	ID    int64     `json:"id"`
-	XGID  string    `json:"xgid"`
-	Dice  *[2]int   `json:"dice"`
-	Plays []bg.Play `json:"plays"`
+	ID     int64     `json:"id"`
+	XGID   string    `json:"xgid"`
+	Dice   *[2]int   `json:"dice"`
+	Plays  []bg.Play `json:"plays"`
+	Action string    `json:"action"`
 }
 
 // quizAnswerResponse is where the played turn sits in the /analyze ranking.
@@ -43,6 +46,10 @@ func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 	var req quizAnswerRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if strings.TrimSpace(req.Action) != "" {
+		s.quizCubeAnswer(w, req)
 		return
 	}
 	board, rated, status, err := s.quizAnswerBoard(req)
@@ -142,15 +149,26 @@ type quizNextResponse struct {
 	Dice [2]int `json:"dice"`
 }
 
-// quizNext returns a random curated ranked-bank position, or a legacy saved
-// decision when source=mine, bot, or mixed is requested.
+// quizNext returns a random curated ranked-bank position, a cube-trainer
+// position when kind=cube or mode=cube, or a legacy saved decision when
+// source=mine, bot, or mixed is requested.
 // source=mine is a human decision, source=bot is a bot decision, and
 // source=mixed draws from both. An optional tag keeps decisions whose coach
 // tag matches. Ranked draws accept optional ?tier=core|advanced; omitted
-// tier uses the whole bank. The body is {xgid, dice} and never includes the
-// answer. No matching position is 204 with an empty body. Any other source
+// tier uses the whole bank. Checker bodies are {xgid, dice} and never include
+// the answer. Cube bodies are {id, xgid, kind, prompt} and never include the
+// market. No matching position is 204 with an empty body. Any other source
 // or an unknown tier is 400. Valid sources are mine, bot, mixed, and ranked.
 func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
+	kind := quizKind(r)
+	if kind == quizKindCube {
+		s.quizCubeNext(w)
+		return
+	}
+	if kind != "" {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid kind %q: want cube", kind))
+		return
+	}
 	source := strings.TrimSpace(r.URL.Query().Get("source"))
 	switch source {
 	case "ranked":

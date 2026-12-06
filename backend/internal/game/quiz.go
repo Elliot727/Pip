@@ -53,3 +53,27 @@ func (s *Store) ActiveQuizPosition(xgid string, dice [2]int) (*db.QuizPosition, 
 	}
 	return s.db.ActiveQuizPosition(xgid, dice)
 }
+
+// RandomQuizCubePosition returns a curated cube-trainer position.
+func (s *Store) RandomQuizCubePosition() (*db.QuizCubePosition, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("no database")
+	}
+	return s.db.RandomQuizCubePosition()
+}
+
+// QuizCubePositionByID returns one cube-trainer row, including an inactive row.
+func (s *Store) QuizCubePositionByID(id int64) (*db.QuizCubePosition, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("no database")
+	}
+	return s.db.QuizCubePositionByID(id)
+}
+
+// ActiveQuizCubePosition returns the active cube bank row for this xgid and prompt.
+func (s *Store) ActiveQuizCubePosition(xgid, prompt string) (*db.QuizCubePosition, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("no database")
+	}
+	return s.db.ActiveQuizCubePosition(xgid, prompt)
+}
