@@ -183,6 +183,14 @@ export function bankErrorRate(bank: BlunderBank) {
 	return recent.filter((r) => r.rating === 1).length / recent.length;
 }
 
+export function bankForGame(bank: BlunderBank, gameId: string): BlunderBank {
+	return {
+		version: 1,
+		cards: bank.cards.filter((c) => c.gameId === gameId),
+		harvested: bank.harvested
+	};
+}
+
 export function dueCards(bank: BlunderBank, now = Date.now()) {
 	return bank.cards
 		.filter((c) => c.fsrs.due <= now)

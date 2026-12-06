@@ -36,9 +36,10 @@
 		onClose: () => void;
 		onPlayPosition: (xgid: string) => void;
 		onStartDrill: (item: { gameId: string; eventIndex: number }) => void;
+		openGameId?: string | null;
 	};
 
-	let { open, onClose, onPlayPosition, onStartDrill }: Props = $props();
+	let { open, onClose, onPlayPosition, onStartDrill, openGameId = null }: Props = $props();
 	let panelEl: HTMLDivElement | undefined = $state();
 	let loading = $state(false);
 	let err = $state(null as string | null);
@@ -212,6 +213,11 @@
 	});
 
 	$effect(() => {
+		if (!open || !openGameId) return;
+		void openGame(openGameId);
+	});
+
+	$effect(() => {
 		if (!open || !panelEl) return;
 		return trapFocus(panelEl, onClose);
 	});
@@ -257,12 +263,14 @@
 		const gen = ++listGen;
 		loading = true;
 		err = null;
-		detail = null;
-		frames = [];
-		scrub = 0;
-		displayBoard = null;
-		selectedEventIndex = null;
-		cancelNav();
+		if (!openGameId) {
+			detail = null;
+			frames = [];
+			scrub = 0;
+			displayBoard = null;
+			selectedEventIndex = null;
+			cancelNav();
+		}
 		if (loadedFilterKey !== key) {
 			games = [];
 			nextCursor = '';
