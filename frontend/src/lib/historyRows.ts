@@ -1,0 +1,46 @@
+import type { HistorySummary } from './api';
+import { GRADE_BANDS, type GradeLabel } from './grades';
+
+const GRADE_LABELS: Record<GradeLabel, string> = {
+	top: 'Top',
+	good: 'Good',
+	doubtful: 'Doubtful',
+	error: 'Error',
+	blunder: 'Blunder'
+};
+
+export type GradeMixDot = { key: GradeLabel; label: string; count: number };
+
+/** List-row result: resigned is distinct from a played-out Bot won. */
+export function historyResultLabel(
+	game: Pick<HistorySummary, 'status' | 'winner' | 'result'>
+): string {
+	if (game.status === 'playing') return 'Current game';
+	if (game.status !== 'finished') return game.status;
+	if (game.result === 'resigned') return 'Resigned';
+	if (game.winner === 'white') return 'You won';
+	if (game.winner === 'black') return 'Bot won';
+	return 'Done';
+}
+
+/** Existing meta line plus opponent, so you can scan ply3 vs random. */
+export function historyRowMeta(game: Pick<HistorySummary, 'botName' | 'plyCount' | 'equity'>): string {
+	const plies = `${game.plyCount} plies · eq ${Number(game.equity).toFixed(2)}`;
+	const bot = game.botName?.trim();
+	return bot ? `vs ${bot} · ${plies}` : plies;
+}
+
+/** Bands that fired in this game, in the insights mix order. Empty when none. */
+export function gradeMixDots(counts?: HistorySummary['gradeCounts']): GradeMixDot[] {
+	if (!counts) return [];
+	const dots: GradeMixDot[] = [];
+	for (const band of GRADE_BANDS) {
+		const count = counts[band.label] ?? 0;
+		if (count > 0) dots.push({ key: band.label, label: GRADE_LABELS[band.label], count });
+	}
+	return dots;
+}
+
+export function gradeMixTitle(dots: GradeMixDot[]): string {
+	return dots.map((d) => `${d.label} ${d.count}`).join(' · ');
+}

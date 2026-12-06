@@ -25,6 +25,7 @@
 	import { summarizeSkills, tagGame, type SkillSummary, type TaggedDecision } from '$lib/coach';
 	import { careerFromDetails, mixPct, type CareerStats, type GradeBand } from '$lib/analytics';
 	import { gradeFromMilli } from '$lib/grades';
+	import { gradeMixDots, gradeMixTitle, historyResultLabel, historyRowMeta } from '$lib/historyRows';
 	import { extractBlunders, loadBank, mergeCards, saveBank } from '$lib/blunderBank';
 
 	type Props = {
@@ -984,19 +985,19 @@
 				{:else}
 				<ul class="list">
 					{#each games as g}
+						{@const mix = gradeMixDots(g.gradeCounts)}
 						<li>
 							<button type="button" class="row" onclick={() => openGame(g.id)}>
 								<span class="when">{fmtTime(g.createdAt)}</span>
-								<span class="res">
-									{#if g.status === 'finished'}
-										{g.winner === 'white' ? 'You won' : g.winner === 'black' ? 'Bot won' : 'Done'}
-									{:else if g.status === 'playing'}
-										Current game
-									{:else}
-										{g.status}
-									{/if}
-								</span>
-								<span class="meta">{g.plyCount} plies · eq {g.equity.toFixed(2)}</span>
+								<span class="res">{historyResultLabel(g)}</span>
+								<span class="meta">{historyRowMeta(g)}</span>
+								{#if mix.length}
+									<span class="row-mix" title={gradeMixTitle(mix)}>
+										{#each mix as band}
+											<i class={band.key} title="{band.label}: {band.count}"></i>
+										{/each}
+									</span>
+								{/if}
 							</button>
 						</li>
 					{/each}
@@ -1168,6 +1169,18 @@
 	.meta {
 		font-size: 0.75rem;
 		color: var(--muted, #a89888);
+	}
+	.row-mix {
+		display: flex;
+		align-items: center;
+		gap: 0.22rem;
+		margin-top: 0.12rem;
+	}
+	.row-mix i {
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 2px;
+		flex-shrink: 0;
 	}
 
 	/* —— Fullscreen replay —— */
