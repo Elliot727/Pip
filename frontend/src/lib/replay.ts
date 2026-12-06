@@ -22,7 +22,54 @@ export type ReplayFrame = {
   equity?: number;
   delta?: number;
   plays?: Play[];
+  cubeValue?: number;
+  cubeOwner?: string;
+  match?: HistoryDetail['match'];
 };
+
+const CUBELESS_EQUITY = 'Cubeless equity is (2W−1)+(G−g)+(BG−bg).';
+
+/** Shown when the log has no cube/match (gamelog is still v4). */
+export const CUBE_EXPORT_IGNORED = 'Pip currently ignores cube fields in this export.';
+
+type CubeMatchExport = {
+  cubeValue?: number;
+  cubeOwner?: string;
+  match?: HistoryDetail['match'];
+};
+
+function cubeOwnerPhrase(owner?: string): string {
+  if (owner === 'white') return 'on White';
+  if (owner === 'black') return 'on Black';
+  return 'centred';
+}
+
+/**
+ * Cube and match line for copied history. v4 logs have neither field, so this
+ * refuses the old "money game, no doubling cube" lie.
+ */
+export function formatCubeMatchExport(info: CubeMatchExport): string {
+  const match = info.match && info.match.length > 0 ? info.match : undefined;
+  const hasCube = info.cubeValue != null && info.cubeValue > 0;
+  if (!match && !hasCube) {
+    return `${CUBE_EXPORT_IGNORED} ${CUBELESS_EQUITY}`;
+  }
+  const bits: string[] = [];
+  if (match) {
+    let line = `${match.length}-point match ${match.scoreWhite}–${match.scoreBlack}`;
+    if (match.crawford) line += ', Crawford';
+    if (match.over) line += ', match over';
+    else if (match.game != null) line += `, game ${match.game}`;
+    bits.push(`${line}.`);
+  } else {
+    bits.push('Money game.');
+  }
+  if (hasCube) {
+    bits.push(`Cube ${info.cubeValue}, ${cubeOwnerPhrase(info.cubeOwner)}.`);
+  }
+  bits.push(CUBELESS_EQUITY);
+  return bits.join(' ');
+}
 
 /** One White cubeless-equity sample per replay frame (passes carry the last known value). */
 export type EquitySeries = {
@@ -112,6 +159,12 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
       ? [detail.openB || 0, detail.openW || 0]
       : [detail.openW || 0, detail.openB || 0];
 
+  const cubeMatch = {
+    cubeValue: detail.cubeValue,
+    cubeOwner: detail.cubeOwner,
+    match: detail.match
+  };
+
   frames.push({
     eventIndex: -1,
     step: 0,
@@ -119,7 +172,8 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
     dice: openDice[0] ? openDice : [0, 0],
     side: detail.first === 'black' ? 'black' : 'white',
     kind: 'start',
-    label: 'Opening position'
+    label: 'Opening position',
+    ...cubeMatch
   });
 
   let step = 0;
@@ -135,7 +189,8 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
         kind: 'end',
         label:
           ev.winner === 1 ? 'You win' : ev.winner === 2 ? 'Bot wins' : 'Game over',
-        equity: ev.equityMilli != null ? ev.equityMilli / 1000 : detail.equity
+        equity: ev.equityMilli != null ? ev.equityMilli / 1000 : detail.equity,
+        ...cubeMatch
       });
       continue;
     }
@@ -163,7 +218,8 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
       label: `${who} ${dice[0]}–${dice[1]}: ${plays}`,
       equity: ev.equityMilli != null ? ev.equityMilli / 1000 : undefined,
       delta: ev.deltaMilli != null ? ev.deltaMilli / 1000 : undefined,
-      plays: ev.plays
+      plays: ev.plays,
+      ...cubeMatch
     });
   }
 
@@ -185,6 +241,7 @@ export function formatGameMoves(detail: HistoryDetail): string {
   lines.push(
     `id ${detail.id} · first ${detail.first} · open ${detail.openW}–${detail.openB} · ${detail.plyCount} plies`
   );
+  lines.push(formatCubeMatchExport(detail));
   lines.push('');
 
   const events = detail.log?.events ?? [];
@@ -293,7 +350,7 @@ export function frameXGID(frame: ReplayFrame): string {
 export function formatPositionExport(frame: ReplayFrame, step: number, maxStep: number): string {
   const lines: string[] = [];
   lines.push(`Pip position · step ${step}/${maxStep} · ${frame.label}`);
-  lines.push('Money game, no doubling cube. Cubeless equity is (2W−1)+(G−g)+(BG−bg).');
+  lines.push(formatCubeMatchExport(frame));
   lines.push('You are White. White moves toward point 1. Black (the bot) moves toward point 24.');
   lines.push('Only occupied points are listed.');
   lines.push('');

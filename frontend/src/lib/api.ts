@@ -434,6 +434,10 @@ export type HistoryEvent = {
 };
 
 export type HistoryDetail = HistorySummary & {
+	/** Present once gamelog v5 records cube/match. Until then exports say they ignore cube fields. */
+	cubeValue?: number;
+	cubeOwner?: string;
+	match?: GameState['match'];
 	log: {
 		header: {
 			version: number;
