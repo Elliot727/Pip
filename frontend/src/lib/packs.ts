@@ -1,5 +1,5 @@
 /** Ranked-quiz position packs. Colour themes in ThemePicker are not packs. */
-export const PACK_IDS = ['', 'holding', 'backgame', 'prime'] as const;
+export const PACK_IDS = ['', 'holding', 'backgame', 'prime', 'blitz', 'race', 'opening'] as const;
 
 export type PackId = (typeof PACK_IDS)[number];
 
@@ -7,7 +7,10 @@ export const PACKS: { id: PackId; name: string }[] = [
 	{ id: '', name: 'All packs' },
 	{ id: 'holding', name: 'Holding' },
 	{ id: 'backgame', name: 'Backgame' },
-	{ id: 'prime', name: 'Prime' }
+	{ id: 'prime', name: 'Prime' },
+	{ id: 'blitz', name: 'Blitz' },
+	{ id: 'race', name: 'Race' },
+	{ id: 'opening', name: 'Opening' }
 ];
 
 const PACK_KEY = 'pip-quiz-pack-v1';

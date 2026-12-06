@@ -33,12 +33,34 @@ type QuizAnswer struct {
 	Choices    int
 }
 
+// QuizFamilies are the theme-pack tags on a researched ranked-bank row.
+// Self-play seedquiz rows leave Family empty.
+const (
+	QuizFamilyHolding  = "holding"
+	QuizFamilyBackgame = "backgame"
+	QuizFamilyPrime    = "prime"
+	QuizFamilyBlitz    = "blitz"
+	QuizFamilyRace     = "race"
+	QuizFamilyOpening  = "opening"
+)
+
+// QuizFamilyNames is the allowed set for quiz_position.family and ?family=.
+var QuizFamilyNames = []string{
+	QuizFamilyHolding,
+	QuizFamilyBackgame,
+	QuizFamilyPrime,
+	QuizFamilyBlitz,
+	QuizFamilyRace,
+	QuizFamilyOpening,
+}
+
 // QuizPosition is a curated position used by ranked quiz mode.
 type QuizPosition struct {
 	ID     int64
 	XGID   string
 	Dice   [2]int
 	Tier   string
+	Family string
 	Active bool
 }
 
@@ -105,6 +127,9 @@ CREATE INDEX IF NOT EXISTS idx_quiz_cube_position_active ON quiz_cube_position(a
 		return err
 	}
 	if err := d.ensureQuizPositionFamilyColumn(); err != nil {
+		return err
+	}
+	if _, err := d.sql.Exec(`CREATE INDEX IF NOT EXISTS idx_quiz_position_family ON quiz_position(active, turn, family, tier)`); err != nil {
 		return err
 	}
 	if err := d.ensureQuizCubePositionTable(); err != nil {
@@ -252,9 +277,11 @@ func (d *DB) AddCuratedQuizPosition(xgid string, dice [2]int, tier string) error
 	return err
 }
 
-// ImportQuizPosition inserts one researched ranked-quiz position. Duplicate
-// (xgid, dice) rows are ignored. source is required so seedquiz rows can be
-// deactivated later without touching imported ones.
+// ImportQuizPosition inserts one researched ranked-quiz position. source is
+// required so seedquiz rows can be deactivated later without touching
+// imported ones. A duplicate xgid+dice with a theme family updates family
+// and tier so import can tag a seedquiz row. A duplicate with an empty
+// family is skipped.
 func (d *DB) ImportQuizPosition(xgid string, dice [2]int, tier, family, source string) (inserted bool, err error) {
 	source = strings.TrimSpace(source)
 	if source == "" {
@@ -271,13 +298,34 @@ func (d *DB) insertQuizPosition(xgid string, dice [2]int, tier, family, source s
 	if tier != "core" && tier != "advanced" {
 		return 0, fmt.Errorf("invalid quiz tier %q", tier)
 	}
+	if err := ValidateQuizFamily(family, true); err != nil {
+		return 0, err
+	}
 	turn, err := quizTurnFromXGID(xgid)
 	if err != nil {
 		return 0, fmt.Errorf("invalid quiz position")
 	}
-	res, err := d.sql.Exec(`
+	if family == "" {
+		res, err := d.sql.Exec(`
 INSERT INTO quiz_position (xgid, die_one, die_two, tier, turn, family, source) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier, turn, family, source)
+		if err != nil {
+			return 0, err
+		}
+		return res.RowsAffected()
+	}
+	var id int64
+	err = d.sql.QueryRow(`SELECT id FROM quiz_position WHERE xgid=? AND die_one=? AND die_two=?`, xgid, dice[0], dice[1]).Scan(&id)
+	if err == nil {
+		_, err = d.sql.Exec(`UPDATE quiz_position SET family=?, tier=? WHERE id=?`, family, tier, id)
+		return 0, err
+	}
+	if err != sql.ErrNoRows {
+		return 0, err
+	}
+	res, err := d.sql.Exec(`
+INSERT INTO quiz_position (xgid, die_one, die_two, tier, turn, family, source) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		xgid, dice[0], dice[1], tier, turn, family, source)
 	if err != nil {
 		return 0, err
 	}
@@ -286,6 +334,9 @@ ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier, t
 
 // SetQuizPositionFamily tags a curated row with a position pack.
 func (d *DB) SetQuizPositionFamily(xgid string, dice [2]int, family string) error {
+	if err := ValidateQuizFamily(family, true); err != nil {
+		return err
+	}
 	_, err := d.sql.Exec(
 		`UPDATE quiz_position SET family=? WHERE xgid=? AND die_one=? AND die_two=?`,
 		family, xgid, dice[0], dice[1],
@@ -293,13 +344,34 @@ func (d *DB) SetQuizPositionFamily(xgid string, dice [2]int, family string) erro
 	return err
 }
 
+// ValidateQuizFamily reports whether family is a theme pack.
+// omitOK is true when an empty value means "any" or untagged.
+func ValidateQuizFamily(family string, omitOK bool) error {
+	if family == "" {
+		if omitOK {
+			return nil
+		}
+		return fmt.Errorf("invalid quiz family %q: want holding, backgame, prime, blitz, race, or opening", family)
+	}
+	for _, name := range QuizFamilyNames {
+		if family == name {
+			return nil
+		}
+	}
+	return fmt.Errorf("invalid quiz family %q: want holding, backgame, prime, blitz, race, or opening", family)
+}
+
+const quizPositionCols = `id, xgid, die_one, die_two, tier, family, active`
+
 // RandomQuizPosition returns one active curated position, or nil when the
 // ranked quiz bank has not been populated yet. An empty tier draws from the
-// whole bank. "core" and "advanced" keep only that difficulty. family, when
-// set, keeps only that position pack (holding, backgame, or prime).
+// whole bank. "core" and "advanced" keep only that difficulty. An empty
+// family draws any pack, including untagged seedquiz rows.
 func (d *DB) RandomQuizPosition(tier, family string) (*QuizPosition, error) {
-	q := `
-SELECT id, xgid, die_one, die_two, tier, active
+	if err := ValidateQuizFamily(family, true); err != nil {
+		return nil, err
+	}
+	q := `SELECT ` + quizPositionCols + `
 FROM quiz_position WHERE active=1 AND turn=1`
 	args := make([]any, 0, 2)
 	if tier != "" {
@@ -321,7 +393,7 @@ func (d *DB) QuizPositionByID(id int64) (*QuizPosition, error) {
 		return nil, nil
 	}
 	return d.scanQuizPosition(d.sql.QueryRow(`
-SELECT id, xgid, die_one, die_two, tier, active
+SELECT `+quizPositionCols+`
 FROM quiz_position WHERE id=?`, id))
 }
 
@@ -329,7 +401,7 @@ FROM quiz_position WHERE id=?`, id))
 // nil when the answer is not from the ranked bank.
 func (d *DB) ActiveQuizPosition(xgid string, dice [2]int) (*QuizPosition, error) {
 	return d.scanQuizPosition(d.sql.QueryRow(`
-SELECT id, xgid, die_one, die_two, tier, active
+SELECT `+quizPositionCols+`
 FROM quiz_position
 WHERE active=1 AND xgid=? AND die_one=? AND die_two=?`, xgid, dice[0], dice[1]))
 }
@@ -421,7 +493,7 @@ func (d *DB) scanQuizCubePosition(row *sql.Row) (*QuizCubePosition, error) {
 func (d *DB) scanQuizPosition(row *sql.Row) (*QuizPosition, error) {
 	var p QuizPosition
 	var active int
-	err := row.Scan(&p.ID, &p.XGID, &p.Dice[0], &p.Dice[1], &p.Tier, &active)
+	err := row.Scan(&p.ID, &p.XGID, &p.Dice[0], &p.Dice[1], &p.Tier, &p.Family, &active)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

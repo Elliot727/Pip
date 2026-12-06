@@ -30,8 +30,7 @@ func (s *Store) RecordQuizAnswer(a db.QuizAnswer, apply func(before float64) (fl
 }
 
 // RandomQuizPosition returns a curated position for ranked quiz mode.
-// An empty tier draws from the whole bank. family, when set, keeps only
-// that position pack.
+// An empty tier or family draws from the whole bank, including untagged rows.
 func (s *Store) RandomQuizPosition(tier, family string) (*db.QuizPosition, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("no database")

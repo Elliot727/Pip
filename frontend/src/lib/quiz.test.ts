@@ -27,6 +27,8 @@ import {
 	quizTagLabel,
 	parseQuizSource,
 	parseQuizTag,
+	emptyQuizBankCopy,
+	QUIZ_FAMILIES,
 	QUIZ_LOADING,
 	ratingForQuizGrade,
 	rememberMineAnswer,
@@ -69,6 +71,26 @@ describe('quiz API', () => {
 		expect(quizNextPath('ranked', {})).toBe('/api/v1/quiz/next?source=ranked');
 		expect(() => quizNextPath('tag')).toThrow(/want mine, bot, mixed, or ranked/);
 		expect(() => quizNextPath('ranked', { tier: 'expert' })).toThrow(/want core or advanced/);
+		expect(quizNextPath('ranked', 'core')).toBe('/api/v1/quiz/next?source=ranked&tier=core');
+		expect(quizNextPath('ranked', 'advanced')).toBe('/api/v1/quiz/next?source=ranked&tier=advanced');
+		expect(quizNextPath('ranked', '')).toBe('/api/v1/quiz/next?source=ranked');
+		expect(() => quizNextPath('ranked', 'expert')).toThrow(/want core or advanced/);
+		expect(quizNextPath('ranked', { family: 'opening' })).toBe(
+			'/api/v1/quiz/next?source=ranked&family=opening'
+		);
+		expect(quizNextPath('ranked', { tier: 'core', family: 'opening' })).toBe(
+			'/api/v1/quiz/next?source=ranked&tier=core&family=opening'
+		);
+		expect(() => quizNextPath('ranked', { family: 'theme' })).toThrow(
+			/want holding, backgame, prime, blitz, race, or opening/
+		);
+		expect(QUIZ_FAMILIES).toEqual(['holding', 'backgame', 'prime', 'blitz', 'race', 'opening']);
+		expect(emptyQuizBankCopy()).toMatch(/ranked quiz bank is empty/);
+		expect(emptyQuizBankCopy('core')).toBe('No core positions in the ranked quiz bank.');
+		expect(emptyQuizBankCopy('', 'holding')).toBe('No holding positions in the ranked quiz bank.');
+		expect(emptyQuizBankCopy('advanced', 'prime')).toBe(
+			'No advanced prime positions in the ranked quiz bank.'
+		);
 		expect(cubeQuizNextPath()).toBe('/api/v1/quiz/next?kind=cube');
 	});
 
@@ -296,6 +318,13 @@ describe('ranked quiz chrome', () => {
 		expect(quizNextPath()).toBe('/api/v1/quiz/next?source=ranked');
 		expect(quizNextPath('ranked', { tier: 'advanced' })).toBe(
 			'/api/v1/quiz/next?source=ranked&tier=advanced'
+		);
+		expect(quizNextPath('ranked', 'advanced')).toBe('/api/v1/quiz/next?source=ranked&tier=advanced');
+		expect(quizNextPath('ranked', { tier: 'core', family: 'holding' })).toBe(
+			'/api/v1/quiz/next?source=ranked&tier=core&family=holding'
+		);
+		expect(quizEmptyCopy('ranked', '', 'advanced', 'prime')).toBe(
+			'No advanced prime positions in the ranked quiz bank.'
 		);
 	});
 

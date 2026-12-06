@@ -12,6 +12,19 @@ export const QUIZ_TIERS = ['core', 'advanced'] as const;
 export type QuizTier = (typeof QUIZ_TIERS)[number];
 export type QuizNextOpts = { source?: string; tier?: string; tag?: string; family?: string };
 
+export const QUIZ_FAMILIES = ['holding', 'backgame', 'prime', 'blitz', 'race', 'opening'] as const;
+export type QuizFamily = (typeof QUIZ_FAMILIES)[number];
+
+export const QUIZ_FAMILY_OPTIONS: { id: '' | QuizFamily; label: string }[] = [
+	{ id: '', label: 'Any pack' },
+	{ id: 'holding', label: 'Holding' },
+	{ id: 'backgame', label: 'Backgame' },
+	{ id: 'prime', label: 'Prime' },
+	{ id: 'blitz', label: 'Blitz' },
+	{ id: 'race', label: 'Race' },
+	{ id: 'opening', label: 'Opening' }
+];
+
 export type QuizPosition = {
 	id?: number;
 	xgid: string;
@@ -48,10 +61,9 @@ export function parseQuizTag(value: string | null | undefined): string {
 	return '';
 }
 
-export function quizEmptyCopy(source: string, tag = '', tier = ''): string {
+export function quizEmptyCopy(source: string, tag = '', tier = '', family = ''): string {
 	if (source === 'ranked') {
-		if (tier) return `No ${tier} positions in the ranked quiz bank.`;
-		return 'The ranked quiz bank is empty. Curated positions will appear here once the bank is populated.';
+		return emptyQuizBankCopy(tier, family);
 	}
 	const tagged = tag.trim() ? ` tagged ${quizTagLabel(tag.trim())}` : '';
 	if (source === 'bot') return `No saved bot decisions${tagged} yet. Play a bot, then come back.`;
@@ -143,8 +155,25 @@ export function quizNextPath(
 	}
 	const t = (filter.tag ?? '').trim();
 	if (t && source !== 'ranked') q.set('tag', t);
-	if (filter.family && source === 'ranked') q.set('family', filter.family);
+	if (filter.family) {
+		if (!(QUIZ_FAMILIES as readonly string[]).includes(filter.family)) {
+			throw new Error(
+				`invalid family ${JSON.stringify(filter.family)}: want holding, backgame, prime, blitz, race, or opening`
+			);
+		}
+		if (source === 'ranked') q.set('family', filter.family);
+	}
 	return `/api/v1/quiz/next?${q.toString()}`;
+}
+
+export function emptyQuizBankCopy(tier = '', family = ''): string {
+	const pack = family
+		? (QUIZ_FAMILY_OPTIONS.find((item) => item.id === family)?.label.toLowerCase() ?? family)
+		: '';
+	if (tier && pack) return `No ${tier} ${pack} positions in the ranked quiz bank.`;
+	if (pack) return `No ${pack} positions in the ranked quiz bank.`;
+	if (tier) return `No ${tier} positions in the ranked quiz bank.`;
+	return 'The ranked quiz bank is empty. Curated positions will appear here once the bank is populated.';
 }
 
 /** Cube trainer next: GET /quiz/next?kind=cube (mode=cube is accepted by the server). */
