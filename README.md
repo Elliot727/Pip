@@ -1,5 +1,9 @@
 # Pip
 
+> **DESKTOP OPTIMISED ONLY — NOT DESIGNED OR SUPPORTED FOR MOBILE.**
+>
+> Pip is built exclusively for desktop screens. Mobile phones and tablets are not supported, and the interface is not optimised for mobile use.
+
 **A backgammon training tool.** SvelteKit frontend, Go backend.
 
 Pip is a deliberate-practice tool for intermediate and advanced players who already know the rules and want to close the gap between "I know what I should do" and the decisions they actually make at the board. It is not an online multiplayer client or a social platform. It is focused on analysis, quizzes, and bot practice.
@@ -22,7 +26,6 @@ The name comes from the pip count, the race metric every serious player lives by
 - Grade bands: top, good, doubtful, error, blunder
 - XGID paste and export so positions are shareable. Live **Copy** uses `POST /api/v1/xgid/encode` (cube and match), not the cubeless client string
 - Analyze and quiz trays label **YOU** on the side to move and **BOT** on the other, without rotating the board
-- On a narrow screen, Analyze has **Hide moves** / **Show moves** so the board keeps the space
 
 **Quiz and drills**
 - Ranked quiz drawn from a curated server-side position bank, with a persistent quiz rating
@@ -45,7 +48,6 @@ The name comes from the pip count, the race metric every serious player lives by
 - **Bot style** next to the bot picker: **Std**, **Prime**, **Race**, or **Contact**. Same ladder bot, different eval mix. Not a board theme
 - Theme picker caption: **Board colours, not bot personality.**
 - Bot-vs-bot spectator mode, with optional dice `seed` and the same **Money** / **7-pt** length as live play. Bots double, take, or drop using the cube market. Cube face on the spectator board is a later ticket
-- Phone layout: 44px chrome controls, more menu as a bottom sheet, HUD that leaves the board the remaining height
 - Chrome loads Inter from Google Fonts in `+layout.svelte`, so the declared stack is what you see
 
 **History and improvement**
