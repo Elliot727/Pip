@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	ApiError,
 	describeApiError,
+	fetchHumanRatingHistory,
 	historyListPath,
+	HUMAN_RATING_HISTORY_LIMIT,
+	humanRatingHistoryPath,
 	NETWORK_ERROR_MESSAGE,
 	startGame
 } from './api';
@@ -13,7 +16,52 @@ describe('historyListPath', () => {
 		expect(historyListPath({})).toBe('/api/v1/history');
 		expect(historyListPath({ bot: '', result: undefined })).toBe('/api/v1/history');
 	});
+});
 
+describe('humanRatingHistoryPath', () => {
+	it('omits limit unless asked', () => {
+		expect(humanRatingHistoryPath()).toBe('/api/v1/ratings/human/history');
+		expect(humanRatingHistoryPath(HUMAN_RATING_HISTORY_LIMIT)).toBe(
+			'/api/v1/ratings/human/history?limit=200'
+		);
+	});
+});
+
+describe('fetchHumanRatingHistory', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('reads the JSON array from GET /api/v1/ratings/human/history', async () => {
+		const row = {
+			gameId: 'g1',
+			playedAt: 1700000000,
+			bot: 'basic',
+			result: 'win',
+			rating: 1510.25,
+			rd: 300
+		};
+		vi.stubGlobal(
+			'fetch',
+			async (url: string) => {
+				expect(url).toBe('/api/v1/ratings/human/history?limit=200');
+				return new Response(JSON.stringify([row]), {
+					status: 200,
+					headers: { 'Content-Type': 'application/json' }
+				});
+			}
+		);
+		await expect(fetchHumanRatingHistory()).resolves.toEqual([row]);
+	});
+
+	it('treats a null body as an empty series', async () => {
+		vi.stubGlobal('fetch', async () => new Response('null', { status: 200 }));
+		await expect(fetchHumanRatingHistory()).resolves.toEqual([]);
+	});
+});
+
+describe('historyListPath filters', () => {
 	it('encodes bot, result, dates, minGrade, limit, and cursor', () => {
 		expect(
 			historyListPath({

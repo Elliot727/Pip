@@ -310,6 +310,29 @@ export function fetchBots() {
 	return req<LadderBot[]>('/api/v1/bots');
 }
 
+/** One human Glicko point after a finished rated game. Oldest first from the API. */
+export type HumanRatingPoint = {
+	gameId: string;
+	playedAt: number;
+	bot: string;
+	result: string;
+	rating: number;
+	rd: number;
+};
+
+/** Same page size as the game-history walk; the history endpoint caps at 10000. */
+export const HUMAN_RATING_HISTORY_LIMIT = 200;
+
+export function humanRatingHistoryPath(limit?: number): string {
+	if (limit == null) return '/api/v1/ratings/human/history';
+	return `/api/v1/ratings/human/history?limit=${limit}`;
+}
+
+export async function fetchHumanRatingHistory(limit = HUMAN_RATING_HISTORY_LIMIT) {
+	const rows = await req<HumanRatingPoint[] | null>(humanRatingHistoryPath(limit));
+	return rows ?? [];
+}
+
 export type HistoryResultFilter = 'win' | 'loss' | 'resigned';
 export type HistoryGradeFilter = 'top' | 'good' | 'doubtful' | 'error' | 'blunder';
 
