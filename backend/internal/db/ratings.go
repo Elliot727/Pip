@@ -120,22 +120,68 @@ CREATE TABLE IF NOT EXISTS rating_match (
 );
 CREATE INDEX IF NOT EXISTS idx_rating_match_at ON rating_match(played_at DESC);
 CREATE INDEX IF NOT EXISTS idx_rating_elo ON rating(rating DESC);
--- Human rating after each rated game. Existing rows are left alone; no backfill.
+-- Human rating after each rated game. Unique per session and match-game
+-- number so a match can keep more than one row. Existing rows are left
+-- alone; no backfill of missing games.
 CREATE TABLE IF NOT EXISTS rating_history (
-  id        INTEGER PRIMARY KEY AUTOINCREMENT,
-  game_id   TEXT NOT NULL UNIQUE,
-  played_at INTEGER NOT NULL,
-  bot       TEXT NOT NULL,
-  result    TEXT NOT NULL,
-  rating    REAL NOT NULL,
-  rd        REAL NOT NULL
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id     TEXT NOT NULL,
+  game_number INTEGER NOT NULL DEFAULT 1,
+  played_at   INTEGER NOT NULL,
+  bot         TEXT NOT NULL,
+  result      TEXT NOT NULL,
+  rating      REAL NOT NULL,
+  rd          REAL NOT NULL,
+  UNIQUE (game_id, game_number)
 );
 CREATE INDEX IF NOT EXISTS idx_rating_history_played ON rating_history(played_at, id);
 `)
 	if err != nil {
 		return err
 	}
+	if err := d.migrateRatingHistoryMatchKey(); err != nil {
+		return err
+	}
 	return d.ensurePlayers()
+}
+
+// migrateRatingHistoryMatchKey rebuilds rating_history created with a unique
+// game_id so match games that reuse the session id can store more than one row.
+func (d *DB) migrateRatingHistoryMatchKey() error {
+	found, err := d.columnExists("rating_history", "game_number")
+	if err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	tx, err := d.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`
+CREATE TABLE rating_history_v2 (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id     TEXT NOT NULL,
+  game_number INTEGER NOT NULL DEFAULT 1,
+  played_at   INTEGER NOT NULL,
+  bot         TEXT NOT NULL,
+  result      TEXT NOT NULL,
+  rating      REAL NOT NULL,
+  rd          REAL NOT NULL,
+  UNIQUE (game_id, game_number)
+);
+INSERT INTO rating_history_v2 (id, game_id, game_number, played_at, bot, result, rating, rd)
+SELECT id, game_id, 1, played_at, bot, result, rating, rd FROM rating_history;
+DROP TABLE rating_history;
+ALTER TABLE rating_history_v2 RENAME TO rating_history;
+CREATE INDEX IF NOT EXISTS idx_rating_history_played ON rating_history(played_at, id);
+`)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (d *DB) ensurePlayers() error {
@@ -461,25 +507,31 @@ ON CONFLICT(player_a, player_b) DO UPDATE SET
 
 // RatingHistory is the human rating and RD after one finished rated game.
 type RatingHistory struct {
-	GameID   string  `json:"gameId"`
-	PlayedAt int64   `json:"playedAt"`
-	Bot      string  `json:"bot"`
-	Result   string  `json:"result"` // win | loss | resigned
-	Rating   float64 `json:"rating"`
-	RD       float64 `json:"rd"`
+	GameID     string  `json:"gameId"`
+	GameNumber int     `json:"gameNumber"`
+	PlayedAt   int64   `json:"playedAt"`
+	Bot        string  `json:"bot"`
+	Result     string  `json:"result"` // win | loss | resigned
+	Rating     float64 `json:"rating"`
+	RD         float64 `json:"rd"`
 }
 
 // AppendRatingHistory stores the human rating after a rated game.
-// playedAt defaults to now. game_id is unique, so a game is recorded once.
+// playedAt defaults to now. GameNumber 0 is stored as 1. Rows are unique on
+// (game_id, game_number) so a match can keep one row per game.
 func (d *DB) AppendRatingHistory(h RatingHistory) error {
 	played := h.PlayedAt
 	if played == 0 {
 		played = time.Now().Unix()
 	}
+	n := h.GameNumber
+	if n <= 0 {
+		n = 1
+	}
 	_, err := d.sql.Exec(`
-INSERT INTO rating_history (game_id, played_at, bot, result, rating, rd)
-VALUES (?, ?, ?, ?, ?, ?)`,
-		h.GameID, played, h.Bot, h.Result, h.Rating, h.RD)
+INSERT INTO rating_history (game_id, game_number, played_at, bot, result, rating, rd)
+VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		h.GameID, n, played, h.Bot, h.Result, h.Rating, h.RD)
 	return err
 }
 
@@ -490,7 +542,7 @@ func (d *DB) ListHumanRatingHistory(limit int) ([]RatingHistory, error) {
 		limit = HistoryDefaultLimit
 	}
 	rows, err := d.sql.Query(`
-SELECT game_id, played_at, bot, result, rating, rd FROM (
+SELECT game_id, game_number, played_at, bot, result, rating, rd FROM (
   SELECT * FROM rating_history ORDER BY played_at DESC, id DESC LIMIT ?
 ) ORDER BY played_at ASC, id ASC`, limit)
 	if err != nil {
@@ -500,7 +552,7 @@ SELECT game_id, played_at, bot, result, rating, rd FROM (
 	var out []RatingHistory
 	for rows.Next() {
 		var h RatingHistory
-		if err := rows.Scan(&h.GameID, &h.PlayedAt, &h.Bot, &h.Result, &h.Rating, &h.RD); err != nil {
+		if err := rows.Scan(&h.GameID, &h.GameNumber, &h.PlayedAt, &h.Bot, &h.Result, &h.Rating, &h.RD); err != nil {
 			return nil, err
 		}
 		out = append(out, h)

@@ -188,7 +188,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each [...humanHistory].reverse().slice(0, 50) as point, i (point.gameId)}
+							{#each [...humanHistory].reverse().slice(0, 50) as point, i (`${point.gameId}-${point.gameNumber ?? 1}`)}
 								<tr>
 									<td>{ratingDate(point.playedAt)}</td>
 									<td>{point.bot}</td>

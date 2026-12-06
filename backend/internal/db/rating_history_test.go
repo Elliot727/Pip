@@ -83,9 +83,9 @@ func TestRatingHistory(t *testing.T) {
 	}
 
 	want := map[string]db.RatingHistory{
-		id1: {GameID: id1, Bot: bg.DiffBasic0.String(), Result: "resigned", Rating: r1.Rating, RD: r1.RD},
-		id2: {GameID: id2, Bot: bg.DiffAggressive0.String(), Result: "resigned", Rating: r2.Rating, RD: r2.RD},
-		id3: {GameID: id3, Bot: bg.DiffPly1Narrow.String(), Result: "resigned", Rating: r3.Rating, RD: r3.RD},
+		id1: {GameID: id1, GameNumber: 1, Bot: bg.DiffBasic0.String(), Result: "resigned", Rating: r1.Rating, RD: r1.RD},
+		id2: {GameID: id2, GameNumber: 1, Bot: bg.DiffAggressive0.String(), Result: "resigned", Rating: r2.Rating, RD: r2.RD},
+		id3: {GameID: id3, GameNumber: 1, Bot: bg.DiffPly1Narrow.String(), Result: "resigned", Rating: r3.Rating, RD: r3.RD},
 	}
 	tests := []struct {
 		name    string
@@ -116,7 +116,7 @@ func TestRatingHistory(t *testing.T) {
 			var prevAt int64
 			for i, id := range tc.wantIDs {
 				got, row := rows[i], want[id]
-				if got.GameID != row.GameID || got.Bot != row.Bot || got.Result != row.Result || got.Rating != row.Rating || got.RD != row.RD {
+				if got.GameID != row.GameID || got.GameNumber != row.GameNumber || got.Bot != row.Bot || got.Result != row.Result || got.Rating != row.Rating || got.RD != row.RD {
 					t.Fatalf("row %d = %+v want %+v", i, got, row)
 				}
 				if got.PlayedAt <= 0 || (i > 0 && got.PlayedAt < prevAt) {
@@ -134,6 +134,96 @@ func TestRatingHistory(t *testing.T) {
 	}
 	if human.Games != 10 || human.Wins != 4 || human.Losses != 6 {
 		t.Fatalf("human record after three games: %+v", human)
+	}
+}
+
+func TestAppendRatingHistorySameSessionId(t *testing.T) {
+	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("close db: %v", err)
+		}
+	})
+
+	const sessionID = "match-session"
+	first := db.RatingHistory{GameID: sessionID, GameNumber: 1, PlayedAt: 1700000001, Bot: "basic", Result: "win", Rating: 1510, RD: 300}
+	second := db.RatingHistory{GameID: sessionID, GameNumber: 2, PlayedAt: 1700000002, Bot: "basic", Result: "loss", Rating: 1495, RD: 280}
+	if err := database.AppendRatingHistory(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.AppendRatingHistory(second); err != nil {
+		t.Fatal(err)
+	}
+	got, err := database.ListHumanRatingHistory(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != first || got[1] != second {
+		t.Fatalf("got %+v", got)
+	}
+	if err := database.AppendRatingHistory(first); err == nil || !strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		t.Fatalf("duplicate (game_id, game_number): %v", err)
+	}
+}
+
+func TestRatingHistoryMatchKeyMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	seedLegacyRatingHistory(t, path)
+
+	database, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("close db: %v", err)
+		}
+	})
+
+	kept, err := database.ListHumanRatingHistory(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != 1 || kept[0].GameID != "sess-1" || kept[0].GameNumber != 1 || kept[0].Rating != 1510 {
+		t.Fatalf("migrated row %+v", kept)
+	}
+	next := db.RatingHistory{GameID: "sess-1", GameNumber: 2, PlayedAt: 1700000100, Bot: "basic", Result: "loss", Rating: 1490, RD: 290}
+	if err := database.AppendRatingHistory(next); err != nil {
+		t.Fatal(err)
+	}
+	got, err := database.ListHumanRatingHistory(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].GameNumber != 1 || got[1] != next {
+		t.Fatalf("after second game %+v", got)
+	}
+}
+
+func seedLegacyRatingHistory(t *testing.T, path string) {
+	t.Helper()
+	sqlDB, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+	_, err = sqlDB.Exec(`
+CREATE TABLE rating_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id TEXT NOT NULL UNIQUE,
+  played_at INTEGER NOT NULL,
+  bot TEXT NOT NULL,
+  result TEXT NOT NULL,
+  rating REAL NOT NULL,
+  rd REAL NOT NULL
+);
+INSERT INTO rating_history (game_id, played_at, bot, result, rating, rd)
+VALUES ('sess-1', 1700000000, 'basic', 'win', 1510, 300);`)
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
