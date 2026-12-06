@@ -13,6 +13,7 @@ import (
 	"github.com/Elliot727/pip-backend/internal/api"
 	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/game"
+	"github.com/Elliot727/pip-backend/internal/rating"
 )
 
 func main() {
@@ -26,6 +27,12 @@ func main() {
 		log.Fatalf("open db: %v", err)
 	}
 	defer database.Close()
+
+	if n, err := rating.ApplyInactivity(database, time.Now()); err != nil {
+		log.Fatalf("glicko inactivity: %v", err)
+	} else if n > 0 {
+		fmt.Printf("glicko inactivity: aged %d idle rating(s)\n", n)
+	}
 
 	store := game.NewStore(database)
 	go func() {

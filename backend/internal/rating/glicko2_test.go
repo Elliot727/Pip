@@ -24,6 +24,24 @@ func TestGlicko2ExamplePaperish(t *testing.T) {
 	}
 }
 
+func TestIdleUpdateIncreasesRD(t *testing.T) {
+	r := Rating{R: 2500, RD: 80, Vol: 0.06}
+	next := r.Update(nil)
+	if next.R != r.R {
+		t.Fatalf("idle update must keep rating: %.1f → %.1f", r.R, next.R)
+	}
+	if next.Vol != r.Vol {
+		t.Fatalf("idle update must keep volatility: %.4f → %.4f", r.Vol, next.Vol)
+	}
+	if next.RD <= r.RD {
+		t.Fatalf("idle update must increase RD: %.1f → %.1f", r.RD, next.RD)
+	}
+	capped := Rating{R: 1500, RD: DefaultRD, Vol: 0.06}.Update(nil)
+	if capped.RD > DefaultRD {
+		t.Fatalf("RD cap %v, got %.1f", DefaultRD, capped.RD)
+	}
+}
+
 func TestExpectedScoreSymmetric(t *testing.T) {
 	a := Rating{R: 1500, RD: 50, Vol: 0.06}
 	b := Rating{R: 1500, RD: 50, Vol: 0.06}
