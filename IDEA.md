@@ -91,7 +91,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 - **Checker PR** — average equity loss on your checker decisions, ×1000 (lower is better), from the saved log. Not a match PR
 - **Glicko-2** — one rating (rating, RD, volatility) for the human and for every ladder bot, in SQLite. A finished game, including a resign, updates both sides. `GET /api/v1/ratings` is the table plus head-to-head; `GET /api/v1/bots` is the ladder with ratings; `GET /api/v1/ratings/human/history` is the human rating after each rated game (`rating_history`). Human prior is 1500 / RD 350; bots start on ladder priors (RD 80) until calibrated
 - **`calibrate`** — `backend/cmd/calibrate` plays bot-vs-bot money games and writes those Glicko-2 ratings back to the same database
-- **Opening trainer** — `GET /api/v1/trainer/opening?d1=&d2=` returns legal moves from the start for a non-double opening roll. A curated money-play book of those 15 rolls (preferred play, a few alternatives, a one-line note) lives in `frontend/src/lib/openings.ts`. That book is not on the page yet
+- **Opening trainer** — **Openings** in the more menu (`/openings`) drills the 15 non-double money-play rolls. `GET /api/v1/trainer/opening` serves the book from Go (`index=0…14`, or `d1` and `d2`): legal moves, preferred play, alternatives, and a one-line note. The page grades the play against preferred / alternatives
 - **Match file import** (e.g. .mat / XG) → extract quiz positions and review (planned)
 - **Theme packs** — e.g. holding games, backgames (planned). The opening book above is the only pack that exists
 - **User accounts and cloud sync** (planned). Game history and ratings are already on the backend SQLite; the blunder bank is local to the browser. There are no accounts
