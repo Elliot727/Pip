@@ -228,21 +228,23 @@
 
 	.chrome {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		grid-template-areas: 'brand hud tools';
 		align-items: center;
-		gap: 1.25rem 2rem;
-		padding: 0.7rem clamp(1.25rem, 2.4vw, 2.5rem);
+		gap: 0.55rem 1.25rem;
+		padding: 0.55rem clamp(1.25rem, 2.4vw, 2.5rem) 0.65rem;
 		background: linear-gradient(180deg, var(--chrome-0), var(--chrome-1));
 		border-bottom: 1px solid var(--chrome-border);
 		flex-shrink: 0;
 		position: relative;
 		z-index: 50;
 		overflow: visible;
-		min-height: 4rem;
+		min-height: 0;
 		min-width: 0;
 		width: 100%;
 	}
 	.brand {
+		grid-area: brand;
 		display: flex;
 		align-items: center;
 		gap: 0.7rem;
@@ -263,6 +265,7 @@
 		white-space: nowrap;
 	}
 	.hud {
+		grid-area: hud;
 		justify-self: center;
 		min-width: 0;
 	}
@@ -287,6 +290,7 @@
 		font-weight: 750;
 	}
 	.actions {
+		grid-area: tools;
 		display: flex;
 		flex-wrap: nowrap;
 		gap: var(--ui-2);
@@ -420,23 +424,16 @@
 
 	@media (max-width: 1280px) {
 		.chrome {
-			display: flex;
-			flex-wrap: wrap;
-			align-items: center;
-			gap: 0.75rem 1rem;
-			padding: 0.5rem 1rem;
-			min-height: 3.4rem;
-		}
-		.hud {
-			order: 3;
-			flex: 1 1 100%;
-			width: 100%;
+			grid-template-columns: auto minmax(0, 1fr);
+			grid-template-areas:
+				'brand hud'
+				'tools tools';
+			gap: 0.45rem 0.85rem;
+			padding: 0.45rem 1rem 0.55rem;
 		}
 		.actions {
-			flex: 1 1 auto;
-			flex-wrap: nowrap;
-			margin-left: auto;
-			max-width: 100%;
+			justify-self: end;
+			flex-wrap: wrap;
 		}
 		.hud-card {
 			gap: 0.75rem;
@@ -449,14 +446,14 @@
 			padding-top: env(safe-area-inset-top, 0);
 		}
 		.chrome {
-			display: flex;
-			flex-wrap: wrap;
-			align-items: center;
+			grid-template-columns: auto minmax(0, 1fr);
+			grid-template-areas:
+				'brand hud'
+				'tools tools';
 			gap: 0.35rem 0.45rem;
-			padding: 0.35rem 0.55rem;
+			padding: 0.35rem 0.55rem 0.45rem;
 			padding-left: max(0.55rem, env(safe-area-inset-left));
 			padding-right: max(0.55rem, env(safe-area-inset-right));
-			min-height: 0;
 		}
 		.brand {
 			min-width: 0;
@@ -466,8 +463,7 @@
 			font-size: 1.05rem;
 		}
 		.hud {
-			order: 3;
-			flex: 1 1 100%;
+			justify-self: stretch;
 			width: 100%;
 			min-width: 0;
 		}
@@ -481,13 +477,10 @@
 			overflow: hidden;
 		}
 		.actions {
-			flex: 1 1 auto;
-			flex-wrap: nowrap;
+			justify-self: stretch;
+			flex-wrap: wrap;
 			justify-content: flex-end;
 			gap: 0.35rem;
-			margin-left: auto;
-			max-width: 100%;
-			min-width: 0;
 		}
 		.new,
 		.ghost {

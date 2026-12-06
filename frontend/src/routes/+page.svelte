@@ -10,13 +10,6 @@
 	import ThemePicker from '$lib/components/ThemePicker.svelte';
 	import { placeFixedMenu } from '$lib/placeMenu';
 	import {
-		chromeDensity,
-		chromeShowsColor,
-		chromeShowsMatch,
-		chromeShowsPlayExtras,
-		chromeShowsStyle
-	} from '$lib/chromeDensity';
-	import {
 		analyzeCube,
 		analyzePosition as rankPosition,
 		applyTurn,
@@ -207,12 +200,6 @@
 	let moreOpen = $state(false);
 	let moreBtn: HTMLButtonElement | undefined = $state();
 	let moreMenuStyle = $state('');
-	let viewportW = $state(1280);
-	const density = $derived(chromeDensity(viewportW));
-	const showMatch = $derived(chromeShowsMatch(density));
-	const showColor = $derived(chromeShowsColor(density));
-	const showStyle = $derived(chromeShowsStyle(density));
-	const showPlayExtras = $derived(chromeShowsPlayExtras(density));
 
 	function placeMoreMenu() {
 		if (!moreBtn) return;
@@ -1773,14 +1760,10 @@
 	}
 </script>
 
-<svelte:window
-	bind:innerWidth={viewportW}
-	onkeydown={onPlayKey}
-	onresize={() => moreOpen && placeMoreMenu()}
-/>
+<svelte:window onkeydown={onPlayKey} onresize={() => moreOpen && placeMoreMenu()} />
 
 <div class="app" class:analyze={analyzeOpen || (trainerOpen && bankListOpen)} data-theme={themeId} style={themeCss}>
-	<header class="chrome">
+	<header class="chrome" class:has-setup={!spectatorOpen && !trainerOpen && !analyzeOpen}>
 		<div class="brand">
 			<span class="logo">PIP</span>
 			{#if spectatorOpen}
@@ -1926,39 +1909,16 @@
 				>Continue</button>
 				<button type="button" class="ghost" onclick={closeAnalyze}>Exit</button>
 			{:else}
-			{#if showMatch}
-				<select
-					class="speed"
-					aria-label="Game type"
-					title="Money game or 7-point Crawford match"
-					value={String(matchLength)}
-					disabled={loading || animating}
-					onchange={(e) => {
-						const v = Number((e.currentTarget as HTMLSelectElement).value);
-						setMatchLength(v === 7 ? 7 : 0);
-					}}
-				>
-					<option value="0">Money</option>
-					<option value="7">7-pt</option>
-				</select>
-			{/if}
-			{#if showColor}
-				<ColorPicker value={humanColor} onChange={pickSeat} disabled={loading || animating} />
-			{/if}
-			<BotPicker value={difficulty} onChange={pickBot} disabled={loading || animating} />
-			{#if showStyle}
-				<StylePicker value={botStyle} onChange={pickStyle} disabled={loading || animating} />
-			{/if}
-			{#if showPlayExtras && partial.length && !animating}
+			{#if partial.length && !animating}
 				<button type="button" class="ghost" onclick={undoPartial}>Undo</button>
 			{/if}
-			{#if showPlayExtras && liveCanDouble}
+			{#if liveCanDouble}
 				<button type="button" class="ghost" onclick={offerDouble} disabled={loading || animating}>Double</button>
 			{/if}
-			{#if showPlayExtras && liveAwaitingRoll}
+			{#if liveAwaitingRoll}
 				<button type="button" class="ghost" onclick={rollNow} disabled={loading || animating}>Roll</button>
 			{/if}
-			{#if showPlayExtras && game && !game.gameOver}
+			{#if game && !game.gameOver}
 				{#if resignArmed}
 					<button type="button" class="ghost" onclick={() => (resignArmed = false)} disabled={loading || animating}>Cancel</button>
 					<button type="button" class="ghost" onclick={() => resign(1)} disabled={loading || animating}>Single</button>
@@ -1992,91 +1952,6 @@
 					></button>
 					<div class="more-pop" style={moreMenuStyle}>
 					<ul class="more-menu" role="menu">
-						{#if !showMatch}
-							<li class="more-chrome">
-								<span class="more-lab">Game</span>
-								<select
-									class="speed"
-									aria-label="Game type"
-									value={String(matchLength)}
-									disabled={loading || animating}
-									onchange={(e) => {
-										const v = Number((e.currentTarget as HTMLSelectElement).value);
-										setMatchLength(v === 7 ? 7 : 0);
-										moreOpen = false;
-									}}
-								>
-									<option value="0">Money</option>
-									<option value="7">7-pt</option>
-								</select>
-							</li>
-						{/if}
-						{#if !showColor}
-							<li class="more-chrome">
-								<span class="more-lab">Seat</span>
-								<ColorPicker
-									value={humanColor}
-									onChange={(id) => {
-										pickSeat(id);
-										moreOpen = false;
-									}}
-									disabled={loading || animating}
-								/>
-							</li>
-						{/if}
-						{#if !showStyle}
-							<li class="more-chrome">
-								<span class="more-lab">Style</span>
-								<StylePicker
-									value={botStyle}
-									onChange={(id) => {
-										pickStyle(id);
-										moreOpen = false;
-									}}
-									disabled={loading || animating}
-								/>
-							</li>
-						{/if}
-						{#if !showPlayExtras && partial.length && !animating}
-							<li>
-								<button type="button" role="menuitem" onclick={() => { moreOpen = false; undoPartial(); }}>Undo</button>
-							</li>
-						{/if}
-						{#if !showPlayExtras && liveCanDouble}
-							<li>
-								<button type="button" role="menuitem" disabled={loading || animating} onclick={() => { moreOpen = false; void offerDouble(); }}>Double</button>
-							</li>
-						{/if}
-						{#if !showPlayExtras && liveAwaitingRoll}
-							<li>
-								<button type="button" role="menuitem" disabled={loading || animating} onclick={() => { moreOpen = false; void rollNow(); }}>Roll</button>
-							</li>
-						{/if}
-						{#if !showPlayExtras && game && !game.gameOver}
-							{#if resignArmed}
-								<li>
-									<button type="button" role="menuitem" disabled={loading || animating} onclick={() => (resignArmed = false)}>Cancel resign</button>
-								</li>
-								<li>
-									<button type="button" role="menuitem" disabled={loading || animating} onclick={() => { moreOpen = false; void resign(1); }}>Resign single</button>
-								</li>
-								<li>
-									<button type="button" role="menuitem" disabled={loading || animating} onclick={() => { moreOpen = false; void resign(2); }}>Resign gammon</button>
-								</li>
-								<li>
-									<button
-										type="button"
-										role="menuitem"
-										disabled={loading || animating || !liveCanResignBackgammon}
-										onclick={() => { moreOpen = false; void resign(3); }}>Resign backgammon</button
-									>
-								</li>
-							{:else}
-								<li>
-									<button type="button" role="menuitem" disabled={loading || animating} onclick={() => (resignArmed = true)}>Resign</button>
-								</li>
-							{/if}
-						{/if}
 						<li><a href="/quiz" role="menuitem">Quiz</a></li>
 						<li><a href="/cube" role="menuitem">Cube</a></li>
 						<li><a href="/openings" role="menuitem">Openings</a></li>
@@ -2134,6 +2009,27 @@
 			</div>
 			{/if}
 		</div>
+		{#if !spectatorOpen && !trainerOpen && !analyzeOpen}
+			<div class="setup" aria-label="Game setup">
+				<select
+					class="speed"
+					aria-label="Game type"
+					title="Money game or 7-point Crawford match"
+					value={String(matchLength)}
+					disabled={loading || animating}
+					onchange={(e) => {
+						const v = Number((e.currentTarget as HTMLSelectElement).value);
+						setMatchLength(v === 7 ? 7 : 0);
+					}}
+				>
+					<option value="0">Money</option>
+					<option value="7">7-pt</option>
+				</select>
+				<ColorPicker value={humanColor} onChange={pickSeat} disabled={loading || animating} />
+				<BotPicker value={difficulty} onChange={pickBot} disabled={loading || animating} />
+				<StylePicker value={botStyle} onChange={pickStyle} disabled={loading || animating} />
+			</div>
+		{/if}
 	</header>
 
 	{#if analyzeOpen}
@@ -2511,24 +2407,30 @@
 
 	.chrome {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		grid-template-areas: 'brand hud tools';
 		align-items: center;
-		gap: 1.25rem 2rem;
-		padding: 0.7rem clamp(1.25rem, 2.4vw, 2.5rem);
+		gap: 0.55rem 1.25rem;
+		padding: 0.55rem clamp(1.25rem, 2.4vw, 2.5rem) 0.65rem;
 		background: linear-gradient(180deg, var(--chrome-0), var(--chrome-1));
 		border-bottom: 1px solid var(--chrome-border);
 		flex-shrink: 0;
 		position: relative;
 		z-index: 50;
 		overflow: visible;
-		min-height: 4rem;
+		min-height: 0;
 		min-width: 0;
 		width: 100%;
+	}
+	.chrome.has-setup {
+		grid-template-areas:
+			'brand hud tools'
+			'setup setup setup';
 	}
 	@media (min-width: 1800px) {
 		.chrome {
 			padding: 0.8rem 2.75rem;
-			min-height: 4.35rem;
+			min-height: 0;
 			gap: 1.5rem 2.5rem;
 		}
 		.race-bar {
@@ -2539,6 +2441,7 @@
 		}
 	}
 	.brand {
+		grid-area: brand;
 		display: flex;
 		align-items: center;
 		gap: 0.7rem;
@@ -2581,6 +2484,7 @@
 	}
 
 	.hud {
+		grid-area: hud;
 		justify-self: center;
 		min-width: 0;
 	}
@@ -2689,12 +2593,32 @@
 		white-space: nowrap;
 	}
 	.actions {
+		grid-area: tools;
 		display: flex;
 		flex-wrap: nowrap;
 		gap: var(--ui-2);
 		align-items: center;
 		justify-self: end;
 		justify-content: flex-end;
+		min-width: 0;
+		max-width: 100%;
+	}
+	.setup {
+		grid-area: setup;
+		display: flex;
+		flex-wrap: nowrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.4rem 0.55rem;
+		min-width: 0;
+		padding-top: 0.5rem;
+		border-top: 1px solid color-mix(in srgb, var(--chrome-border) 70%, transparent);
+		overflow-x: auto;
+		scrollbar-width: thin;
+	}
+	.setup .speed,
+	.setup :global(.picker) {
+		flex: 0 1 auto;
 		min-width: 0;
 		max-width: 100%;
 	}
@@ -2765,23 +2689,11 @@
 
 	@media (max-width: 1280px) {
 		.chrome {
-			display: flex;
-			flex-wrap: wrap;
-			align-items: center;
-			gap: 0.75rem 1rem;
-			padding: 0.5rem 1rem;
-			min-height: 3.4rem;
+			gap: 0.45rem 0.85rem;
+			padding: 0.45rem 1rem 0.55rem;
 		}
-		.hud {
-			order: 3;
-			flex: 1 1 100%;
-			width: 100%;
-		}
-		.actions {
-			flex: 1 1 auto;
-			flex-wrap: nowrap;
-			margin-left: auto;
-			max-width: 100%;
+		.setup {
+			justify-content: flex-start;
 		}
 		.race-mid {
 			display: none;
@@ -3247,19 +3159,6 @@
 	.more-menu a:hover {
 		background: color-mix(in srgb, var(--accent, #e8c57a) 18%, transparent);
 	}
-	.more-chrome {
-		display: flex;
-		flex-direction: column;
-		align-items: stretch;
-		gap: 0.35rem;
-		padding: var(--ui-2) var(--ui-3);
-		border-bottom: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 80%, transparent);
-	}
-	.more-chrome :global(.picker),
-	.more-chrome .speed {
-		width: 100%;
-		max-width: 100%;
-	}
 	.more-theme {
 		display: flex;
 		align-items: center;
@@ -3298,18 +3197,23 @@
 			grid-template-rows: auto auto auto minmax(0, 1fr);
 		}
 		.chrome {
-			display: flex;
-			flex-wrap: wrap;
-			align-items: center;
-			gap: 0.3rem 0.45rem;
-			padding: 0.35rem 0.55rem;
+			grid-template-columns: auto minmax(0, 1fr);
+			grid-template-areas:
+				'brand tools'
+				'hud hud';
+			gap: 0.4rem 0.45rem;
+			padding: 0.4rem 0.55rem 0.5rem;
 			padding-left: max(0.55rem, env(safe-area-inset-left));
 			padding-right: max(0.55rem, env(safe-area-inset-right));
 			min-height: 0;
 		}
-		.chrome > .brand,
-		.chrome > .actions {
-			flex-wrap: nowrap;
+		.chrome.has-setup {
+			grid-template-areas:
+				'brand tools'
+				'setup setup';
+		}
+		.chrome.has-setup .hud {
+			display: none;
 		}
 		.brand {
 			flex: 0 1 auto;
@@ -3324,10 +3228,8 @@
 			padding: 0.15rem 0.45rem;
 		}
 		.hud {
-			order: 3;
-			flex: 1 1 100%;
+			justify-self: stretch;
 			width: 100%;
-			min-width: 0;
 		}
 		.hud-card {
 			width: 100%;
@@ -3374,13 +3276,14 @@
 			gap: 0.25rem;
 		}
 		.actions {
-			flex: 1 1 auto;
 			flex-wrap: nowrap;
 			justify-content: flex-end;
 			gap: 0.35rem;
-			margin-left: auto;
-			max-width: 100%;
 			min-width: 0;
+		}
+		.setup {
+			justify-content: flex-start;
+			padding-top: 0.4rem;
 		}
 		.new,
 		.ghost,
