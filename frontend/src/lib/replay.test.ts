@@ -45,6 +45,32 @@ describe('frameXGID', () => {
 		expect(lines.at(-1)).toBe(frameXGID(opening));
 	});
 
+	it('writes cube and match from the frame, not a money 1-cube', () => {
+		const opening = frame({
+			kind: 'start',
+			cubeValue: 2,
+			cubeOwner: 'black',
+			match: {
+				length: 7,
+				scoreWhite: 3,
+				scoreBlack: 2,
+				crawford: true,
+				game: 6,
+				over: false
+			}
+		});
+		const id = frameXGID(opening);
+		expect(id).not.toBe(encodeXGID(startingBoard(), 'white', [3, 1]));
+		expect(id).toBe(
+			encodeXGID(startingBoard(), 'white', [3, 1], {
+				cubeValue: 2,
+				cubeOwner: 'black',
+				match: opening.match
+			})
+		);
+		expect(id).toMatch(/:1:-1:1:31:3:2:1:7:10$/);
+	});
+
 	it('encodes a mid-game board as-is', () => {
 		const board: LocalBoard = {
 			points: Array(25).fill(0),

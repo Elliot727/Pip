@@ -116,13 +116,63 @@ export function pipCount(b: LocalBoard, side: Side): number {
 	return pips;
 }
 
+/** Cube, score, and match for a session-less board (analyze, quiz, history). */
+export type XGIDFields = {
+	cubeValue?: number;
+	cubeOwner?: string;
+	match?: {
+		length: number;
+		scoreWhite: number;
+		scoreBlack: number;
+		crawford?: boolean;
+	} | null;
+};
+
+function xgidCubeMatch(fields?: XGIDFields): {
+	exp: number;
+	owner: number;
+	scoreWhite: number;
+	scoreBlack: number;
+	rules: number;
+	matchLength: number;
+} {
+	let value = fields?.cubeValue && fields.cubeValue > 0 ? fields.cubeValue : 1;
+	let exp = 0;
+	while (value > 1) {
+		value = Math.floor(value / 2);
+		exp++;
+	}
+	let owner = 0;
+	if (fields?.cubeOwner === 'white') owner = 1;
+	else if (fields?.cubeOwner === 'black') owner = -1;
+
+	const match = fields?.match && fields.match.length > 0 ? fields.match : undefined;
+	if (match) {
+		return {
+			exp,
+			owner,
+			scoreWhite: match.scoreWhite,
+			scoreBlack: match.scoreBlack,
+			rules: match.crawford ? 1 : 0,
+			matchLength: match.length
+		};
+	}
+	return { exp, owner, scoreWhite: 0, scoreBlack: 0, rules: 1, matchLength: 0 };
+}
+
 /**
  * eXtreme Gammon position id, same layout as backend EncodeXGID.
  * Index 0 is Black's bar (lowercase), indices 1–24 are points 1–24,
  * index 25 is White's bar (uppercase). Uppercase checkers are White.
  * Pass dice only when that side still has them to play; otherwise the id uses 00.
+ * Live games use POST /api/v1/xgid/encode instead. Omitted cube/match is Jacoby money.
  */
-export function encodeXGID(board: LocalBoard, turn: Side, dice?: [number, number] | null): string {
+export function encodeXGID(
+	board: LocalBoard,
+	turn: Side,
+	dice?: [number, number] | null,
+	fields?: XGIDFields
+): string {
 	const pos = Array<string>(26).fill('-');
 	for (let p = 1; p <= 24; p++) {
 		const v = board.points[p] ?? 0;
@@ -136,7 +186,8 @@ export function encodeXGID(board: LocalBoard, turn: Side, dice?: [number, number
 	const d1 = dice?.[0] ?? 0;
 	const d2 = dice?.[1] ?? 0;
 	const diceField = d1 >= 1 && d2 >= 1 ? `${d1}${d2}` : '00';
-	return `XGID=${pos.join('')}:0:0:${turnField}:${diceField}:0:0:1:0:10`;
+	const meta = xgidCubeMatch(fields);
+	return `XGID=${pos.join('')}:${meta.exp}:${meta.owner}:${turnField}:${diceField}:${meta.scoreWhite}:${meta.scoreBlack}:${meta.rules}:${meta.matchLength}:10`;
 }
 
 /**

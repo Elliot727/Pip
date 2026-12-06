@@ -375,6 +375,26 @@ export function getGame(id: string) {
 	return req<GameState>(`/api/v1/game/${id}`);
 }
 
+/** Server XGID for a live session: cube, score, and match, not the cubeless client string. */
+export function encodeGameXGID(id: string) {
+	return req<{ xgid: string }>('/api/v1/xgid/encode', {
+		method: 'POST',
+		body: JSON.stringify({ id })
+	});
+}
+
+/**
+ * Copy a live position from POST /api/v1/xgid/encode when the game has an id.
+ * Session-less boards keep the client encoder.
+ */
+export async function liveCopyXGID(game: { id?: string; xgid?: string } | null): Promise<string | null> {
+	if (game?.id) {
+		const { xgid } = await encodeGameXGID(game.id);
+		return xgid;
+	}
+	return game?.xgid ?? null;
+}
+
 export function submitMove(id: string, plays: Play[]) {
 	return req<GameState>(`/api/v1/game/${id}/move`, {
 		method: 'POST',

@@ -339,7 +339,11 @@ export function frameXGID(frame: ReplayFrame): string {
   } else if (frame.side && (frame.kind === 'turn' || frame.kind === 'pass')) {
     turn = otherSide(frame.side);
   }
-  return encodeXGID(frame.board, turn, dice);
+  return encodeXGID(frame.board, turn, dice, {
+    cubeValue: frame.cubeValue,
+    cubeOwner: frame.cubeOwner,
+    match: frame.match
+  });
 }
 
 /**
