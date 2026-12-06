@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { HistoryDetail, HistoryEvent, Play } from './api';
 import {
+	bankTags,
+	cardsMatchingTag,
+	deleteCard,
 	dueCards,
+	exportBankJson,
 	extractBlunders,
 	gradeAttempt,
 	harvestFailureNote,
 	harvestGames,
 	mergeCards,
+	parseBankJson,
 	pickCard,
 	positionKey,
 	type BlunderBank,
@@ -395,5 +400,36 @@ describe('harvestGames', () => {
 		expect(result.failedIds).toEqual([]);
 		expect(harvestFailureNote(0)).toBe('');
 		expect(harvestFailureNote(3)).toBe('Could not load 3 games into the blunder bank.');
+	});
+});
+
+describe('bank list helpers', () => {
+	it('filters by tag, lists unique tags, and deletes a card', () => {
+		const hit = card({ id: 'hit', tags: ['HIT'] });
+		const split = card({ id: 'split', tags: ['SPLIT', 'HIT'] });
+		const race = card({ id: 'race', tags: ['RACE'] });
+		const bank: BlunderBank = { version: 1, cards: [hit, split, race], harvested: ['g1'] };
+
+		expect(bankTags(bank)).toEqual(['HIT', 'RACE', 'SPLIT']);
+		expect(cardsMatchingTag(bank.cards, '').map((c) => c.id)).toEqual(['hit', 'split', 'race']);
+		expect(cardsMatchingTag(bank.cards, 'HIT').map((c) => c.id)).toEqual(['hit', 'split']);
+
+		const next = deleteCard(bank, 'split');
+		expect(next.cards.map((c) => c.id)).toEqual(['hit', 'race']);
+		expect(next.harvested).toEqual(['g1']);
+		expect(bank.cards).toHaveLength(3);
+	});
+
+	it('round-trips JSON and rejects junk', () => {
+		const bank: BlunderBank = {
+			version: 1,
+			cards: [card({ id: 'a', tags: ['HIT'] })],
+			harvested: ['g1']
+		};
+		const raw = exportBankJson(bank);
+		expect(parseBankJson(raw)).toEqual(bank);
+		expect(parseBankJson('{')).toBeNull();
+		expect(parseBankJson('{"version":2,"cards":[]}')).toBeNull();
+		expect(parseBankJson('{"version":1}')).toBeNull();
 	});
 });

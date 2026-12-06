@@ -3,6 +3,10 @@ import { bandMinMilli } from './grades';
 import { applyPlay, cloneBoard, startingBoard, type LocalBoard, type Side } from './boardLogic';
 
 export type CoachTag = 'ESCAPE' | 'MAKE A POINT' | 'HIT' | 'SPLIT' | 'BUILD' | 'RACE' | 'BEAR OFF' | 'DOUBLES' | 'ENTER FROM BAR' | 'ANCHOR' | 'PRIME' | 'SAFETY' | 'BREAK A POINT' | 'LEAVE A SHOT';
+
+export function prettyTag(tag: string) {
+	return tag.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+}
 export type TaggedDecision = { gameId: string; eventIndex: number; lossMilli: number; accurate: boolean; bestTags: CoachTag[]; playedTags: CoachTag[]; dice: [number, number] };
 export type SkillSummary = { tag: CoachTag; decisions: number; accurate: number; accuracy: number; averageLoss: number; missedFor: CoachTag[]; severity: 'possible' | 'developing' | 'consistent' };
 

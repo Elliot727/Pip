@@ -22,7 +22,7 @@
 	import { buildReplayFrames, equitySeries, formatGameMoves, formatPositionExport, frameXGID, type ReplayFrame } from '$lib/replay';
 	import Board from '$lib/components/Board.svelte';
 	import EquityGraph from '$lib/components/EquityGraph.svelte';
-	import { summarizeSkills, tagGame, type SkillSummary, type TaggedDecision } from '$lib/coach';
+	import { prettyTag, summarizeSkills, tagGame, type SkillSummary, type TaggedDecision } from '$lib/coach';
 	import { careerFromDetails, mixPct, type CareerStats, type GradeBand } from '$lib/analytics';
 	import { gradeFromMilli } from '$lib/grades';
 	import { gradeMixDots, gradeMixTitle, historyResultLabel, historyRowMeta } from '$lib/historyRows';
@@ -33,9 +33,10 @@
 		open: boolean;
 		onClose: () => void;
 		onPlayPosition: (xgid: string) => void;
+		onStartDrill: (item: { gameId: string; eventIndex: number }) => void;
 	};
 
-	let { open, onClose, onPlayPosition }: Props = $props();
+	let { open, onClose, onPlayPosition, onStartDrill }: Props = $props();
 	let panelEl: HTMLDivElement | undefined = $state();
 	let loading = $state(false);
 	let err = $state(null as string | null);
@@ -331,8 +332,6 @@
 		return value.replaceAll('|', '\\|').replaceAll('\n', ' ');
 	}
 
-	function prettyTag(tag: string) { return tag.toLowerCase().replaceAll(' ', ' ').replace(/(^|\s)\S/g, (c) => c.toUpperCase()); }
-
 	async function loadInsights() {
 		insightsOpen = true;
 		const stamp = `${filterKey}|${games[0]?.id ?? ''}|${nextCursor}`;
@@ -363,11 +362,6 @@
 		} finally {
 			insightsLoading = false;
 		}
-	}
-
-	async function openPractice(item: TaggedDecision) {
-		await openGame(item.gameId);
-		await jumpToEvent(item.eventIndex);
 	}
 
 	async function exportAllMarkdown() {
@@ -988,10 +982,10 @@
 
 							{#if practiceQueue.length}
 								<h4>Blunder bank</h4>
-								<p class="stat-line">Quiz is Drill mistakes (···) — FSRS repeats these positions until the miss rate drops. Open a game to review it.</p>
+								<p class="stat-line">Quiz is Drill mistakes (···) — FSRS repeats these positions until the miss rate drops. Open Drill to play them.</p>
 								<div class="practice-list">
 									{#each practiceQueue.slice(0, 10) as item}
-										<button onclick={() => openPractice(item)}>
+										<button type="button" onclick={() => onStartDrill(item)}>
 											<b>{item.bestTags.map(prettyTag).join(' · ') || 'Checker play'}</b>
 											<span>{item.dice[0]}–{item.dice[1]} · loss {(item.lossMilli / 1000).toFixed(3)}</span>
 										</button>

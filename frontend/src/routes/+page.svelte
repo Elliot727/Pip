@@ -76,18 +76,24 @@
 	import {
 		applyReview,
 		bankErrorRate,
+		bankTags,
+		cardsMatchingTag,
+		deleteCard,
 		dueCards,
+		exportBankJson,
 		gradeAttempt,
 		harvestFailureNote,
 		harvestGames,
 		loadBank,
 		nextDueAt,
+		parseBankJson,
 		pickCard,
 		saveBank,
 		updateCard,
 		type BlunderBank,
 		type BlunderCard
 	} from '$lib/blunderBank';
+	import { prettyTag } from '$lib/coach';
 	import {
 		getTheme,
 		loadThemeId,
@@ -132,6 +138,10 @@
 	let drillBank = $state(loadBank() as BlunderBank);
 	let drillCard = $state(null as BlunderCard | null);
 	let drillEmpty = $state('');
+	let bankListOpen = $state(false);
+	let drillTag = $state('');
+	let drillTarget = $state(null as null | { gameId: string; eventIndex: number });
+	let importInput: HTMLInputElement | undefined = $state();
 	let difficulty = $state('ply2-full' as Difficulty);
 	let humanColor = $state('white' as 'white' | 'black');
 	let matchLength = $state(0);
@@ -270,6 +280,8 @@
 	const drillDue = $derived(dueCards(drillBank).length);
 	const drillErr = $derived(bankErrorRate(drillBank));
 	const drillCardErr = $derived(drillCard ? drillCard.reviews.slice(-8).filter((r) => r.rating === 1).length / Math.max(1, drillCard.reviews.slice(-8).length) : 0);
+	const drillTagOptions = $derived(bankTags(drillBank));
+	const filteredBankCards = $derived(cardsMatchingTag(drillBank.cards, drillTag));
 
 	const pipW = $derived(local ? pipCount(local, 'white') : 0);
 	const pipB = $derived(local ? pipCount(local, 'black') : 0);
@@ -341,24 +353,28 @@
 		return plays.map((p) => formatPlay(p)).join(' · ');
 	}
 
-	async function harvestBlunders() {
-		const all = await listAllHistory();
+	async function harvestBlunders(games?: { id: string }[]) {
+		const all = games ?? (await listAllHistory());
 		const result = await harvestGames(loadBank(), all, getHistory);
 		saveBank(result.bank);
 		drillBank = result.bank;
 		return result;
 	}
 
-	async function startTrainer() {
+	async function startTrainer(target?: { gameId: string; eventIndex: number }) {
 		if (loading || animating) return;
 		if (local) trainerReturn = { board: cloneBoard(local), partial: [...partial], selected: selectedFrom, dice: [...displayDice], owner: diceOwner };
 		trainerOpen = true;
+		historyOpen = false;
+		moreOpen = false;
 		xgidOpen = false;
 		partial = [];
 		selectedFrom = null;
 		fly = null;
 		errMsg = null;
 		drillEmpty = '';
+		bankListOpen = false;
+		drillTarget = target ?? null;
 		await nextTrainer(true);
 	}
 
@@ -371,6 +387,9 @@
 		statusLine = '';
 		drillCard = null;
 		drillEmpty = '';
+		bankListOpen = false;
+		drillTag = '';
+		drillTarget = null;
 		if (trainerReturn) {
 			local = cloneBoard(trainerReturn.board);
 			partial = [...trainerReturn.partial];
@@ -385,7 +404,17 @@
 		trainerReturn = null;
 	}
 
-	async function nextTrainer(_initial = false) {
+	async function loadDrillCard(card: BlunderCard) {
+		drillCard = card;
+		trainerBoard = cloneBoard(card.board);
+		displayDice = [...card.dice];
+		diceOwner = 'you';
+		diceRollId += 1;
+		trainerMoves = (await fetchLegalMoves({ ...card.board, dice: card.dice, turn: 'white' })).legalMoves ?? [];
+		statusLine = '';
+	}
+
+	async function nextTrainer(initial = false) {
 		partial = [];
 		selectedFrom = null;
 		trainerResult = null;
@@ -393,31 +422,98 @@
 		loading = true;
 		errMsg = null;
 		try {
-			const { bank, failedIds } = await harvestBlunders();
-			const card = pickCard(bank, drillCard?.id);
+			let failedIds: string[] = [];
+			let bank = loadBank();
+			if (initial) {
+				const result = await harvestBlunders();
+				bank = result.bank;
+				failedIds = result.failedIds;
+			} else {
+				drillBank = bank;
+			}
+			const pool = { ...bank, cards: cardsMatchingTag(bank.cards, drillTag) };
+			const target = drillTarget;
+			drillTarget = null;
+			const card = target
+				? (bank.cards.find((c) => c.gameId === target.gameId && c.eventIndex === target.eventIndex) ??
+					pickCard(pool, drillCard?.id))
+				: pickCard(pool, drillCard?.id);
 			if (!card) {
 				drillCard = null;
 				trainerMoves = [];
-				const next = nextDueAt(bank);
+				const next = nextDueAt(pool);
 				const harvest = harvestFailureNote(failedIds.length);
-				drillEmpty = bank.cards.length
+				drillEmpty = pool.cards.length
 					? `Caught up. Next review ${next ? 'in ' + formatDue(next) : 'soon'}. Error rate ${(bankErrorRate(bank) * 100).toFixed(0)}%.${harvest ? ' ' + harvest : ''}`
-					: harvest ||
-						'No misses stored yet. Play a game — errors and blunders become your only quiz source.';
+					: bank.cards.length
+						? `No ${prettyTag(drillTag) || 'matching'} cards.${harvest ? ' ' + harvest : ''}`
+						: harvest ||
+							'No misses stored yet. Play a game — errors and blunders become your only quiz source.';
 				statusLine = drillEmpty;
 				return;
 			}
-			drillCard = card;
-			trainerBoard = cloneBoard(card.board);
-			displayDice = [...card.dice];
-			diceOwner = 'you';
-			diceRollId += 1;
-			trainerMoves = (await fetchLegalMoves({ ...card.board, dice: card.dice, turn: 'white' })).legalMoves ?? [];
-			statusLine = '';
+			await loadDrillCard(card);
 		} catch (e) {
 			errMsg = describeApiError(e);
 		} finally {
 			loading = false;
+		}
+	}
+
+	async function drillListedCard(card: BlunderCard) {
+		if (loading || animating) return;
+		bankListOpen = false;
+		partial = [];
+		selectedFrom = null;
+		trainerResult = null;
+		drillEmpty = '';
+		loading = true;
+		errMsg = null;
+		try {
+			await loadDrillCard(card);
+		} catch (e) {
+			errMsg = describeApiError(e);
+		} finally {
+			loading = false;
+		}
+	}
+
+	function removeBankCard(id: string) {
+		drillBank = deleteCard(drillBank, id);
+		saveBank(drillBank);
+		if (drillTag && !bankTags(drillBank).includes(drillTag)) drillTag = '';
+		if (drillCard?.id === id) void nextTrainer(false);
+	}
+
+	function exportBankFile() {
+		const blob = new Blob([exportBankJson(drillBank)], { type: 'application/json;charset=utf-8' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `pip-blunder-bank.json`;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	}
+
+	async function importBankFile(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		try {
+			const parsed = parseBankJson(await file.text());
+			if (!parsed) {
+				errMsg = 'That file is not a Pip blunder bank.';
+				return;
+			}
+			saveBank(parsed);
+			drillBank = parsed;
+			if (drillTag && !bankTags(parsed).includes(drillTag)) drillTag = '';
+			if (trainerOpen) await nextTrainer(false);
+		} catch {
+			errMsg = 'Could not read that file.';
 		}
 	}
 
@@ -667,7 +763,7 @@
 			equityTrail = [...equityTrail, fromYourSeat(g.equity ?? 0)];
 			if (g.gameOver) {
 				resultOpen = true;
-				void harvestBlunders();
+				void harvestBlunders([{ id: g.id }]);
 			}
 			revealGrade(g.lastGrade);
 
@@ -713,7 +809,7 @@
 			equityTrail = [...equityTrail, fromYourSeat(g.equity ?? 0)];
 			if (g.gameOver) {
 				resultOpen = true;
-				void harvestBlunders();
+				void harvestBlunders([{ id: g.id }]);
 			}
 			revealGrade(g.lastGrade);
 			if (nextMatchGame && (g.botTurns?.length || g.lastBotPlays?.length)) {
@@ -793,7 +889,7 @@
 			game = g;
 			local = fromGame(g);
 			resultOpen = true;
-			void harvestBlunders();
+			void harvestBlunders([{ id: g.id }]);
 		} catch (e) {
 			errMsg = describeApiError(e);
 		} finally {
@@ -1411,7 +1507,7 @@
 
 <svelte:window onkeydown={onPlayKey} />
 
-<div class="app" class:analyze={analyzeOpen} data-theme={themeId} style={themeCss}>
+<div class="app" class:analyze={analyzeOpen || (trainerOpen && bankListOpen)} data-theme={themeId} style={themeCss}>
 	<header class="chrome">
 		<div class="brand">
 			<span class="logo">PIP</span>
@@ -1497,6 +1593,20 @@
 				<select class="speed" bind:value={spectatorSpeed} aria-label="Playback speed"><option value={1200}>0.5×</option><option value={700}>1×</option><option value={320}>2×</option><option value={120}>4×</option></select>
 				<button type="button" class="new" aria-label="Exit spectator" onclick={closeSpectator}>Exit</button>
 			{:else if trainerOpen}
+				<select
+					class="speed"
+					aria-label="Filter by tag"
+					value={drillTag}
+					onchange={(e) => (drillTag = (e.currentTarget as HTMLSelectElement).value)}
+				>
+					<option value="">All tags</option>
+					{#each drillTagOptions as tag}
+						<option value={tag}>{prettyTag(tag)}</option>
+					{/each}
+				</select>
+				<button type="button" class="ghost" aria-label={bankListOpen ? 'Hide blunder bank' : 'Show blunder bank'} onclick={() => (bankListOpen = !bankListOpen)}>
+					{bankListOpen ? 'Hide bank' : 'Bank'}
+				</button>
 				{#if partial.length && !trainerResult}
 					<button type="button" class="ghost" aria-label="Undo last play" onclick={undoPartial} disabled={animating}>Undo</button>
 				{/if}
@@ -1728,9 +1838,42 @@
 				<span class="xgid-msg">{xgidMsg}</span>
 			{/if}
 		</div>
+	{:else if trainerOpen && bankListOpen}
+		<div class="xgid-bar bank-bar">
+			<span class="xgid-msg">{filteredBankCards.length}/{drillBank.cards.length} cards</span>
+			<button type="button" class="ghost" onclick={exportBankFile}>Export</button>
+			<button type="button" class="ghost" onclick={() => importInput?.click()}>Import</button>
+			<input
+				bind:this={importInput}
+				type="file"
+				accept="application/json,.json"
+				hidden
+				onchange={importBankFile}
+			/>
+			<div class="bank-list">
+				{#if filteredBankCards.length}
+					{#each filteredBankCards as card (card.id)}
+						<div class="bank-row">
+							<button type="button" class="bank-card" onclick={() => void drillListedCard(card)}>
+								<b>{card.tags.map(prettyTag).join(' · ') || 'Checker play'}</b>
+								<span>{card.dice[0]}–{card.dice[1]} · loss {(card.lossMilli / 1000).toFixed(3)}</span>
+							</button>
+							<button type="button" class="ghost" aria-label="Delete card" onclick={() => removeBankCard(card.id)}>Delete</button>
+						</div>
+					{/each}
+				{:else}
+					<p class="muted">No cards{drillTag ? ' with this tag' : ' yet'}.</p>
+				{/if}
+			</div>
+		</div>
 	{/if}
 
-	<HistoryPanel open={historyOpen} onClose={() => (historyOpen = false)} onPlayPosition={playFromHistory} />
+	<HistoryPanel
+		open={historyOpen}
+		onClose={() => (historyOpen = false)}
+		onPlayPosition={playFromHistory}
+		onStartDrill={(item) => void startTrainer(item)}
+	/>
 	<RatingsPanel open={ratingsOpen} onClose={() => (ratingsOpen = false)} />
 
 	{#if raceAlert}<div class="race-alert" role="status"><strong>Pure race</strong><span>Contact has ended — every pip counts now.</span></div>{/if}
@@ -2147,6 +2290,45 @@
 		font-size: 0.75rem;
 		color: var(--ui-to, #7dcea0);
 		font-weight: 600;
+	}
+	.bank-bar .muted {
+		color: var(--muted);
+		font-size: 0.85rem;
+		margin: 0;
+		flex: 1 1 100%;
+	}
+	.bank-list {
+		flex: 1 1 100%;
+		display: grid;
+		gap: 0.35rem;
+		max-height: 11rem;
+		overflow: auto;
+	}
+	.bank-row {
+		display: flex;
+		gap: 0.35rem;
+		align-items: stretch;
+	}
+	.bank-card {
+		flex: 1;
+		display: flex;
+		justify-content: space-between;
+		gap: 0.5rem;
+		text-align: left;
+		border: 1px solid var(--chrome-border);
+		border-radius: 8px;
+		padding: 0.5rem;
+		background: transparent;
+		color: var(--ink);
+		cursor: pointer;
+		font: inherit;
+	}
+	.bank-card:hover {
+		border-color: var(--accent);
+	}
+	.bank-card span {
+		color: var(--muted);
+		white-space: nowrap;
 	}
 
 	@media (max-width: 1280px) {
