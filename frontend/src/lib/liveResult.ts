@@ -47,3 +47,38 @@ export function resultShareTitle(game: {
 	if (humanWon(game)) return 'Victory';
 	return 'Game complete';
 }
+
+/** Stats lines on the export PNG. Same facts as the result card, including seed. */
+export function resultShareFacts(game: {
+	match?: { scoreWhite: number; scoreBlack: number; crawford?: boolean };
+	result?: GameResultField;
+	offWhite?: number;
+	offBlack?: number;
+	pipWhite?: number;
+	pipBlack?: number;
+	winPct?: number;
+	seed?: string;
+}): string[] {
+	const lines: string[] = [];
+	const matchLine = game.match
+		? `Match  ${game.match.scoreWhite}–${game.match.scoreBlack}${game.match.crawford ? '  Crawford' : ''}`
+		: '';
+	const stake =
+		game.result && typeof game.result === 'object' && game.result.points != null
+			? `${game.result.points} ${game.result.points === 1 ? 'point' : 'points'}`
+			: '';
+	if (matchLine || stake) lines.push([matchLine, stake].filter(Boolean).join('   ·   '));
+	if (game.offWhite != null && game.offBlack != null) {
+		lines.push(`Final bear-off  ${game.offWhite}–${game.offBlack}`);
+	}
+	let pips = '';
+	if (game.pipWhite != null && game.pipBlack != null) {
+		pips = `Pips  ${game.pipWhite}–${game.pipBlack}`;
+	}
+	if (game.seed != null && game.seed !== '') {
+		pips = pips ? `${pips}   ·   Seed  ${game.seed}` : `Seed  ${game.seed}`;
+	}
+	if (pips) lines.push(pips);
+	if (game.winPct != null) lines.push(`Win chance  ${game.winPct.toFixed(0)}%`);
+	return lines;
+}

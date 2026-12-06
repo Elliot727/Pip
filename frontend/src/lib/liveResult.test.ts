@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { isResignedResult, resultHeadline, resultShareTitle, resultStoryLead } from './liveResult';
+import {
+	isResignedResult,
+	resultHeadline,
+	resultShareFacts,
+	resultShareTitle,
+	resultStoryLead
+} from './liveResult';
 
 describe('resigned result copy', () => {
 	it('treats history result === resigned as a resign', () => {
@@ -29,5 +35,28 @@ describe('resigned result copy', () => {
 		expect(resultHeadline({ winner: 'black', humanColor: 'black', botName: 'Ply-2' })).toBe('You won');
 		expect(resultHeadline({ winner: 'white', humanColor: 'black', botName: 'Ply-2' })).toBe('Ply-2 won');
 		expect(resultShareTitle({ winner: 'black', humanColor: 'black' })).toBe('Victory');
+	});
+});
+
+describe('resultShareFacts', () => {
+	it('puts the seed on the pips line so a rematch can be replayed from the export', () => {
+		expect(
+			resultShareFacts({
+				offWhite: 15,
+				offBlack: 8,
+				pipWhite: 0,
+				pipBlack: 42,
+				winPct: 61.2,
+				seed: '42'
+			})
+		).toEqual([
+			'Final bear-off  15–8',
+			'Pips  0–42   ·   Seed  42',
+			'Win chance  61%'
+		]);
+	});
+
+	it('omits seed when the live session has none', () => {
+		expect(resultShareFacts({ pipWhite: 80, pipBlack: 90 })).toEqual(['Pips  80–90']);
 	});
 });
