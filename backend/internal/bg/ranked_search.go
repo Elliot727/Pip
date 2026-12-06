@@ -7,10 +7,11 @@ import (
 
 // RankedSearchMoves ranks legal checker plays with the given bot's search.
 // Candidates are best-first for the side to move, using the same ply, beam,
-// and leaf eval Choose uses. Equity, probs, and loss stay cubeless money of
-// the resulting position so GradeBands still apply. Random has no search and
-// falls back to RankedStaticMoves. Rollout depths score the underlying ply
-// search and skip Monte Carlo so the ranking stays deterministic.
+// and leaf eval Choose uses. In a match, or once the money cube is turned,
+// that leaf is CubefulEquity; money at 1 stays cubeless. Reported W/G/BG
+// stay cubeless. Random has no search and falls back to RankedStaticMoves.
+// Rollout depths score the underlying ply search and skip Monte Carlo so
+// the ranking stays deterministic.
 func RankedSearchMoves(ctx context.Context, b Board, d Difficulty) ([]CandidateAnalysis, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -33,7 +34,7 @@ func candidatesFromSearch(b Board, rs []rankedMove) []CandidateAnalysis {
 		}
 		nb := afterMove(b, r.m)
 		pr := EstimateProbs(&nb)
-		out = append(out, CandidateAnalysis{Move: r.m, Equity: pr.Equity(), Probs: pr})
+		out = append(out, CandidateAnalysis{Move: r.m, Equity: checkerEquity(&nb), Probs: pr})
 	}
 	if len(out) == 0 {
 		return out
@@ -50,93 +51,96 @@ func searchRankedMoves(ctx context.Context, b Board, d Difficulty) ([]rankedMove
 		return nil, err
 	}
 	fast := CalibrateMode()
+	basic := maybeCubeful(EvaluateBasic)
+	agg := maybeCubeful(EvaluateAggressive)
+	full := maybeCubeful(evaluateFull)
 	switch d {
 	case DiffBasic0:
-		return rankMoves(b, EvaluateBasic), nil
+		return rankMoves(b, basic), nil
 	case DiffAggressive0:
-		return rankMoves(b, EvaluateAggressive), nil
+		return rankMoves(b, agg), nil
 	case DiffPly1Narrow:
-		return scoreSearchPrefix(ctx, b, rankMoves(b, EvaluateBasic), 6, func(m Move) float64 {
-			return score1PlyCandidate(b, m, EvaluateBasic)
+		return scoreSearchPrefix(ctx, b, rankMoves(b, basic), 6, func(m Move) float64 {
+			return score1PlyCandidate(b, m, basic)
 		})
 	case DiffPly1Full:
-		rs := rankMoves(b, EvaluateBasic)
+		rs := rankMoves(b, basic)
 		return scoreSearchPrefix(ctx, b, rs, 0, func(m Move) float64 {
-			return score1PlyCandidate(b, m, EvaluateBasic)
+			return score1PlyCandidate(b, m, basic)
 		})
 	case DiffPly1Plus:
-		rs := rankMoves(b, evaluateFull)
+		rs := rankMoves(b, full)
 		return scoreSearchPrefix(ctx, b, rs, 0, func(m Move) float64 {
-			return score1PlyCandidate(b, m, evaluateFull)
+			return score1PlyCandidate(b, m, full)
 		})
 	case DiffPly2Narrow:
 		cand, opp := 3, 2
 		if fast {
 			cand, opp = 2, 2
 		}
-		return scoreSearchPrefix(ctx, b, rankMoves(b, evaluateFull), cand, func(m Move) float64 {
-			return score2PlyCandidate(b, m, opp, evaluateFull, true)
+		return scoreSearchPrefix(ctx, b, rankMoves(b, full), cand, func(m Move) float64 {
+			return score2PlyCandidate(b, m, opp, full, true)
 		})
 	case DiffPly2Full:
 		cand, opp := 4, 3
 		if fast {
 			cand, opp = 3, 2
 		}
-		return scoreSearchPrefix(ctx, b, rankMoves(b, evaluateFull), cand, func(m Move) float64 {
-			return score2PlyCandidate(b, m, opp, evaluateFull, true)
+		return scoreSearchPrefix(ctx, b, rankMoves(b, full), cand, func(m Move) float64 {
+			return score2PlyCandidate(b, m, opp, full, true)
 		})
 	case DiffPly2Wide:
 		cand, opp := 6, 4
 		if fast {
 			cand, opp = 4, 2
 		}
-		return scoreSearchPrefix(ctx, b, rankMoves(b, evaluateFull), cand, func(m Move) float64 {
-			return score2PlyCandidate(b, m, opp, evaluateFull, true)
+		return scoreSearchPrefix(ctx, b, rankMoves(b, full), cand, func(m Move) float64 {
+			return score2PlyCandidate(b, m, opp, full, true)
 		})
 	case DiffRollout:
 		cand, opp := 16, 12
 		if fast {
 			cand, opp = 12, 9
 		}
-		return scoreSearchPrefix(ctx, b, rankMoves(b, evaluateFull), cand, func(m Move) float64 {
-			return score2PlyCandidate(b, m, opp, evaluateFull, false)
+		return scoreSearchPrefix(ctx, b, rankMoves(b, full), cand, func(m Move) float64 {
+			return score2PlyCandidate(b, m, opp, full, false)
 		})
 	case DiffPly3Narrow:
 		root, opp, us := 3, 2, 2
 		if fast {
 			root, opp, us = 2, 2, 1
 		}
-		return scoreSearchPrefix(ctx, b, rankMoves(b, evaluateFull), root, func(m Move) float64 {
-			return scorePlyTreeCandidate(b, m, []int{opp, us}, true, evaluateFull)
+		return scoreSearchPrefix(ctx, b, rankMoves(b, full), root, func(m Move) float64 {
+			return scorePlyTreeCandidate(b, m, []int{opp, us}, true, full)
 		})
 	case DiffPly3Full:
 		root, opp, us := 4, 3, 2
 		if fast {
 			root, opp, us = 2, 2, 2
 		}
-		return scoreSearchPrefix(ctx, b, rankMoves(b, evaluateFull), root, func(m Move) float64 {
-			return scorePlyTreeCandidate(b, m, []int{opp, us}, true, evaluateFull)
+		return scoreSearchPrefix(ctx, b, rankMoves(b, full), root, func(m Move) float64 {
+			return scorePlyTreeCandidate(b, m, []int{opp, us}, true, full)
 		})
 	case DiffPly4Narrow:
 		root, opp, us, opp2 := 2, 2, 2, 2
 		if fast {
 			root, opp, us, opp2 = 2, 2, 1, 1
 		}
-		return scoreSearchPrefix(ctx, b, rankMoves(b, evaluateFull), root, func(m Move) float64 {
-			return scorePlyTreeCandidate(b, m, []int{opp, us, opp2}, false, evaluateFull)
+		return scoreSearchPrefix(ctx, b, rankMoves(b, full), root, func(m Move) float64 {
+			return scorePlyTreeCandidate(b, m, []int{opp, us, opp2}, false, full)
 		})
 	case DiffPly3Rollout:
 		if fast {
-			return scoreSearchPrefix(ctx, b, rankMoves(b, evaluateFull), 10, func(m Move) float64 {
-				return score2PlyCandidate(b, m, 8, evaluateFull, false)
+			return scoreSearchPrefix(ctx, b, rankMoves(b, full), 10, func(m Move) float64 {
+				return score2PlyCandidate(b, m, 8, full, false)
 			})
 		}
-		return scoreSearchPrefix(ctx, b, rankMoves(b, evaluateFull), 3, func(m Move) float64 {
-			return scorePlyTreeCandidate(b, m, []int{2, 2}, true, evaluateFull)
+		return scoreSearchPrefix(ctx, b, rankMoves(b, full), 3, func(m Move) float64 {
+			return scorePlyTreeCandidate(b, m, []int{2, 2}, true, full)
 		})
 	default:
-		return scoreSearchPrefix(ctx, b, rankMoves(b, evaluateFull), 4, func(m Move) float64 {
-			return score2PlyCandidate(b, m, 3, evaluateFull, true)
+		return scoreSearchPrefix(ctx, b, rankMoves(b, full), 4, func(m Move) float64 {
+			return score2PlyCandidate(b, m, 3, full, true)
 		})
 	}
 }
