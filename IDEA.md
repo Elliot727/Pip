@@ -80,7 +80,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 - **Bot styles** (optional themes such as passive priming or pure race) — (planned). Board colour themes in the UI are cosmetic, not bot styles
 - **Spectator** — bot vs bot. `POST /api/v1/spectate` plays the game and returns playback frames
 - **Post-game review** — history replay walks the binary log: equity graph, grades, coach tags, and a copyable XGID of any step. Play from here starts a live session from that frame; pasting the XGID does the same
-- **Seeded games** — `POST /api/v1/game/start` takes an optional `seed` that fixes the dice stream (same seed, same rolls, including the opening). Omitted or null picks a random seed. The seed stays on the live session; history does not store it
+- **Seeded games** — `POST /api/v1/game/start` takes an optional `seed` that fixes the dice stream (same seed, same rolls, including the opening). Omitted or null picks a random seed. The seed stays on the live session; history does not store it. Result card: seed in the stats row, **Copy seed**, **Rematch (same dice)**; the export PNG includes the seed. XGID bar: **Seed** and **Play seed**
 - **Resign** — ends the game as a loss for the human at single, gammon, or backgammon (cube × 1/2/3) and rates it. A backgammon is rejected if the human has no checker in the opponent's home or on the bar
 
 ### History and improvement

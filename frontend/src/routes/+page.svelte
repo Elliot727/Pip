@@ -105,7 +105,7 @@
 		type ThemeId
 	} from '$lib/themes';
 	import { playShortcut } from '$lib/keyboard';
-	import { resultHeadline, resultShareTitle, resultStoryLead } from '$lib/liveResult';
+	import { resultHeadline, resultShareFacts, resultShareTitle, resultStoryLead } from '$lib/liveResult';
 
 	let themeId = $state(loadThemeId() as ThemeId);
 	const themeCss = $derived(themeStyle(getTheme(themeId)));
@@ -967,16 +967,11 @@
 		x.fillStyle = '#f3ebe0'; x.font = '700 64px system-ui'; x.fillText(resultShareTitle(game), 72, 190);
 		x.font = '600 30px system-ui'; x.fillText(`You vs ${game.botName}`, 72, 250);
 		x.fillStyle = '#b9aa9b'; x.font = '26px system-ui';
-		const matchLine = game.match ? `Match  ${game.match.scoreWhite}–${game.match.scoreBlack}${game.match.crawford ? '  Crawford' : ''}` : '';
-		const stakeLine = game.result ? `${game.result.points} ${game.result.points === 1 ? 'point' : 'points'}` : '';
 		let y = 320;
-		if (matchLine || stakeLine) {
-			x.fillText([matchLine, stakeLine].filter(Boolean).join('   ·   '), 72, y);
+		for (const line of resultShareFacts({ ...game, winPct: game.winPct ?? liveWinPct })) {
+			x.fillText(line, 72, y);
 			y += 45;
 		}
-		x.fillText(`Final bear-off  ${game.offWhite}–${game.offBlack}`, 72, y); y += 45;
-		x.fillText(`Pips  ${game.pipWhite}–${game.pipBlack}`, 72, y); y += 45;
-		x.fillText(`Win chance  ${(game.winPct ?? liveWinPct).toFixed(0)}%`, 72, y);
 		x.fillStyle = '#f3ebe0'; x.font = '24px system-ui'; const story = gameStory(); x.fillText(story.slice(0, 78), 72, 495); x.fillText(story.slice(78, 156), 72, 530);
 		x.fillStyle = '#e8c57a'; x.font = '600 22px system-ui'; x.fillText('pip · backgammon', 72, 585);
 		const a = document.createElement('a'); a.download = `pip-result-${game.id}.png`; a.href = c.toDataURL('image/png'); a.click();
@@ -1864,6 +1859,7 @@
 			<button
 				type="button"
 				class="ghost"
+				aria-label="Play seed"
 				onclick={playSeed}
 				disabled={loading || animating || parseDiceSeed(seedInput) == null}
 				>Play seed</button
@@ -1935,13 +1931,13 @@
 				{#if game.seed != null && game.seed !== ''}<span><b>{game.seed}</b> seed</span>{/if}
 			</div>
 			<div class="result-actions">
-				<button type="button" class="ghost" onclick={() => resultDialog?.close()}>Close</button>
+				<button type="button" class="ghost" aria-label="Close result" onclick={() => resultDialog?.close()}>Close</button>
 				{#if game.seed != null && game.seed !== ''}
-					<button type="button" class="ghost" onclick={copySeed}>{seedCopied ? 'Copied' : 'Copy seed'}</button>
+					<button type="button" class="ghost" aria-label="Copy seed" onclick={copySeed}>{seedCopied ? 'Copied' : 'Copy seed'}</button>
 				{/if}
-				<button type="button" class="new" onclick={shareResult}>Export result card</button>
-				<button type="button" class="new" onclick={() => newGame()}>New game</button>
-				<button type="button" class="new" onclick={rematch} disabled={game.seed == null || game.seed === ''}>Rematch (same dice)</button>
+				<button type="button" class="new" aria-label="Export result card" onclick={shareResult}>Export result card</button>
+				<button type="button" class="new" aria-label="New game" onclick={() => newGame()}>New game</button>
+				<button type="button" class="new" aria-label="Rematch (same dice)" onclick={rematch} disabled={game.seed == null || game.seed === ''}>Rematch (same dice)</button>
 			</div>
 		</dialog>
 	{/if}

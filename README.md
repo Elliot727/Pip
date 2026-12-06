@@ -38,7 +38,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - **Double** and **Roll** ghost buttons when it is your turn to offer the cube or throw; the bot takes or drops a double immediately
 - Checkers move by click or drag; destinations still come from the server's legal list
 - **Resign** is a ghost button next to **New game**. One click arms **Cancel** / **Single** / **Gammon** / **Backgammon** in that same row (no native dialog). Backgammon is disabled unless you still have a checker in the opponent's home or on the bar. A resign is a rated loss at cube × that level
-- Result card: seed in the stats row, **Copy seed**, **Rematch (same dice)**. The XGID bar has a **Seed** field and **Play seed**. Seeds stay as decimal digits so int64 values are not rounded
+- Result card: seed in the stats row, **Copy seed**, **Rematch (same dice)**. **Export result card** includes the seed. The XGID bar has a **Seed** field and **Play seed**. Seeds stay as decimal digits so int64 values are not rounded
 - When the API is down, **New game** reads **Retry** (same on the loading overlay)
 - Bot picker shows live Glicko as `1670 ±80` from `GET /api/v1/bots`; ply labels stay until that answers
 - Theme picker caption: **Board colours, not bot personality.**
