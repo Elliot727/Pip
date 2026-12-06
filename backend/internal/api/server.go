@@ -44,6 +44,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/history", s.historyList)
 	mux.HandleFunc("GET /api/v1/history/{id}", s.historyGet)
 	mux.HandleFunc("POST /api/v1/import/xg", s.importXG)
+	mux.HandleFunc("POST /api/v1/import/mat", s.importMAT)
 	mux.HandleFunc("GET /api/v1/ratings", s.ratings)
 	mux.HandleFunc("GET /api/v1/ratings/human/history", s.humanRatingHistory)
 	mux.HandleFunc("GET /api/v1/bots", s.bots)

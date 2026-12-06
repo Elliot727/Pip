@@ -2,7 +2,9 @@
 	import {
 		describeApiError,
 		getHistory,
+		importMat,
 		importXG,
+		looksLikeMat,
 		listAllHistory,
 		listHistory,
 		type HistoryDetail,
@@ -138,11 +140,20 @@
 		importing = true;
 		err = null;
 		try {
-			const detail = await importXG(text);
-			importText = '';
-			importOpen = false;
-			await loadList(listOpts());
-			if (detail?.id) await openGame(detail.id);
+			if (looksLikeMat(text)) {
+				const res = await importMat(text);
+				importText = '';
+				importOpen = false;
+				await loadList(listOpts());
+				const first = res.games?.[0];
+				if (first?.id) await openGame(first.id);
+			} else {
+				const detail = await importXG(text);
+				importText = '';
+				importOpen = false;
+				await loadList(listOpts());
+				if (detail?.id) await openGame(detail.id);
+			}
 		} catch (e) {
 			err = describeApiError(e);
 		} finally {
@@ -705,25 +716,25 @@
 					<h2>Game history</h2>
 					<div class="ph-actions">
 						{#if exportProgress}<span class="muted">{exportProgress}</span>{/if}
-						<button type="button" class="ghost" onclick={() => (importOpen = !importOpen)} aria-expanded={importOpen} aria-controls="xg-import">{importOpen ? 'Hide import' : 'Import XGID'}</button>
+						<button type="button" class="ghost" onclick={() => (importOpen = !importOpen)} aria-expanded={importOpen} aria-controls="match-import">{importOpen ? 'Hide import' : 'Import match'}</button>
 						<button type="button" class="ghost" onclick={exportAllMarkdown} disabled={exporting || !games.length}>{exporting ? 'Exporting…' : 'Export all (.md)'}</button>
 						<button type="button" class="x" aria-label="Close history" onclick={onClose}>✕</button>
 					</div>
 				</header>
 				{#if importOpen}
-					<form id="xg-import" class="import-box" onsubmit={(e) => { e.preventDefault(); void submitImport(); }} aria-label="Import XGID dump">
+					<form id="match-import" class="import-box" onsubmit={(e) => { e.preventDefault(); void submitImport(); }} aria-label="Import match file">
 						<textarea
 							class="import-in"
 							bind:value={importText}
 							spellcheck="false"
-							placeholder="Paste XGID=… lines or an XG text dump"
-							aria-label="XGID dump"
+							placeholder="Paste a .mat file or XGID dump"
+							aria-label="Match file"
 						></textarea>
 						<div class="import-actions">
 							<input
 								bind:this={importFileEl}
 								type="file"
-								accept=".txt,.xgid,text/plain"
+								accept=".mat,.txt,.xgid,text/plain"
 								hidden
 								onchange={onImportFile}
 							/>

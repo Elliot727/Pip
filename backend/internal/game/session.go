@@ -27,7 +27,9 @@ type Session struct {
 	GameOver bool   `json:"gameOver"`
 	Winner   string `json:"winner,omitempty"` // white|black|none
 	// Result is "" for a normal finish and "resigned" when the human resigns.
-	Result  string    `json:"-"`
+	Result string `json:"-"`
+	// Source is "" for live games, "import" for match-file imports (unrated).
+	Source  string    `json:"-"`
 	LastBot []bg.Play `json:"lastBotPlays,omitempty"`
 	// LastBotDice is the roll the bot actually played (or passed on) this half-turn.
 	// Separate from Board.Dice, which is always the side currently to move.

@@ -6,8 +6,10 @@ import {
 	historyListPath,
 	HUMAN_RATING_HISTORY_LIMIT,
 	humanRatingHistoryPath,
+	importMat,
 	importXG,
 	liveCopyXGID,
+	looksLikeMat,
 	NETWORK_ERROR_MESSAGE,
 	parseDiceSeed,
 	readJsonSeed,
@@ -349,5 +351,32 @@ describe('importXG', () => {
 			}
 		);
 		await expect(importXG('XGID=abc')).resolves.toMatchObject({ id: 'imp1', botName: 'XG import' });
+	});
+});
+
+describe('importMat', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('POSTs the .mat text to /api/v1/import/mat', async () => {
+		vi.stubGlobal(
+			'fetch',
+			async (url: string, init?: RequestInit) => {
+				expect(url).toBe('/api/v1/import/mat');
+				expect(init?.method).toBe('POST');
+				expect(init?.body).toBe(JSON.stringify({ text: '1 point match' }));
+				return jsonResponse(200, { games: [{ id: 'm1', source: 'import', botName: 'Black' }] });
+			}
+		);
+		await expect(importMat('1 point match')).resolves.toMatchObject({
+			games: [{ id: 'm1', source: 'import' }]
+		});
+	});
+
+	it('detects GNU .mat text', () => {
+		expect(looksLikeMat(' 1 point match\n\n Game 1')).toBe(true);
+		expect(looksLikeMat('XGID=-b----E-C---eE---c-e----B-:0:0:1:31:0:0:1:0:10')).toBe(false);
 	});
 });

@@ -107,7 +107,7 @@ func (d *DB) scanHistory(q HistoryQuery, hasCursor bool, curAt int64, curID stri
 
 func historySQL(q HistoryQuery, hasCursor bool, curAt int64, curID string, batch int) (string, []any) {
 	var b strings.Builder
-	b.WriteString(`SELECT id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, ply_count, equity, open_w, open_b, result, moves
+	b.WriteString(`SELECT id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, ply_count, equity, open_w, open_b, result, source, moves
 FROM game
 WHERE status IN ('finished', 'playing')`)
 	args := make([]any, 0, 8)
@@ -153,7 +153,7 @@ func scanHistoryRow(rows *sql.Rows) (GameSummary, error) {
 	var first, winner int
 	var blob []byte
 	if err := rows.Scan(&g.ID, &g.CreatedAt, &ended, &g.Status, &g.BotName, &g.BotLevel,
-		&first, &winner, &g.PlyCount, &g.Equity, &g.OpenW, &g.OpenB, &g.Result, &blob); err != nil {
+		&first, &winner, &g.PlyCount, &g.Equity, &g.OpenW, &g.OpenB, &g.Result, &g.Source, &blob); err != nil {
 		return GameSummary{}, err
 	}
 	if ended.Valid {

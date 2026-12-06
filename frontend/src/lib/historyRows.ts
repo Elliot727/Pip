@@ -24,10 +24,13 @@ export function historyResultLabel(
 }
 
 /** Existing meta line plus opponent, so you can scan ply3 vs random. */
-export function historyRowMeta(game: Pick<HistorySummary, 'botName' | 'plyCount' | 'equity'>): string {
+export function historyRowMeta(
+	game: Pick<HistorySummary, 'botName' | 'plyCount' | 'equity' | 'source'>
+): string {
 	const plies = `${game.plyCount} plies · eq ${Number(game.equity).toFixed(2)}`;
 	const bot = game.botName?.trim();
-	return bot ? `vs ${bot} · ${plies}` : plies;
+	const vs = bot ? `vs ${bot} · ${plies}` : plies;
+	return game.source === 'import' ? `Imported · ${vs}` : vs;
 }
 
 /** Bands that fired in this game, in the insights mix order. Empty when none. */

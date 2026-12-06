@@ -472,6 +472,7 @@ export type HistorySummary = {
 	openW: number;
 	openB: number;
 	result?: string;
+	source?: string;
 	gradeCounts?: {
 		top: number;
 		good: number;
@@ -594,6 +595,20 @@ export function importXG(text: string) {
 		method: 'POST',
 		body: JSON.stringify({ text })
 	});
+}
+
+export type ImportMatResponse = { games: HistorySummary[] };
+
+/** GNU/Jellyfish .mat text. Player 1 is White. Unrated. */
+export function importMat(text: string) {
+	return req<ImportMatResponse>('/api/v1/import/mat', {
+		method: 'POST',
+		body: JSON.stringify({ text })
+	});
+}
+
+export function looksLikeMat(text: string): boolean {
+	return /^\s*\d+\s+points?\s+match/im.test(text) || /^\s*Game\s+\d+/m.test(text);
 }
 
 export type OpeningTrainer = {

@@ -219,6 +219,7 @@ func (s *Store) persist(sess *Session, status string) error {
 		winner,
 		eq,
 		sess.Result,
+		sess.Source,
 	); err != nil {
 		log.Printf("persist game: game %s: %v", sess.ID, err)
 		return fmt.Errorf("%w: game %s: %v", ErrPersist, sess.ID, err)

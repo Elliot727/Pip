@@ -41,7 +41,7 @@ func TestQuizHistoryIndexedOnPersist(t *testing.T) {
 		OpenW:    3,
 		OpenB:    1,
 	}
-	if err := database.UpsertGame("blunder", time.Unix(1, 0).UTC(), bg.DiffBasic0.Label(), h, events, "finished", gamelog.SideWhite, 0, ""); err != nil {
+	if err := database.UpsertGame("blunder", time.Unix(1, 0).UTC(), bg.DiffBasic0.Label(), h, events, "finished", gamelog.SideWhite, 0, "", ""); err != nil {
 		t.Fatal(err)
 	}
 
