@@ -129,7 +129,7 @@ export type GameState = {
 	botElo?: number;
 	botRd?: number;
 	deltaElo?: number;
-	/** After-move grade for your last checker decision */
+	/** After-move grade for your last checker or cube decision */
 	lastGrade?: {
 		label: 'top' | 'good' | 'doubtful' | 'error' | 'blunder';
 		loss: number;
@@ -143,6 +143,9 @@ export type GameState = {
 		bestWin?: number;
 		bestGammon?: number;
 		bestBg?: number;
+		kind?: 'cube' | string;
+		cubeAction?: string;
+		bestAction?: string;
 	};
 };
 
@@ -523,10 +526,15 @@ export type HistoryEvent = {
 	loseGammonMilli?: number;
 	loseBgMilli?: number;
 	winner?: number;
+	cubeAction?: string;
+	bestAction?: string;
+	noDoubleMilli?: number;
+	doubleTakeMilli?: number;
+	doublePassMilli?: number;
 };
 
 export type HistoryDetail = HistorySummary & {
-	/** Present once gamelog v5 records cube/match. Until then exports say they ignore cube fields. */
+	/** Cube/match on the saved row when present. Gamelog v6 records cube grades on v5 cube/match events. */
 	cubeValue?: number;
 	cubeOwner?: string;
 	match?: GameState['match'];

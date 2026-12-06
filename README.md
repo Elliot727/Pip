@@ -18,7 +18,7 @@ The name comes from the pip count, the race metric every serious player lives by
 
 **Analysis**
 - Ranked checker plays with cubeless money equity, loss versus best, and win / gammon / backgammon probabilities
-- Live move grading after every real human decision
+- Live move grading after every real human checker or cube decision
 - Grade bands: top, good, doubtful, error, blunder
 - XGID paste and export so positions are shareable. Live **Copy** uses `POST /api/v1/xgid/encode` (cube and match), not the cubeless client string
 - Analyze and quiz trays label **YOU** on the side to move and **BOT** on the other, without rotating the board
@@ -35,7 +35,7 @@ The name comes from the pip count, the race metric every serious player lives by
 **Bot practice**
 - Full games against a 14-rung bot ladder, from a random mover up to 3-ply search with Monte Carlo rollouts
 - **Game type** in the chrome: **Money** or **7-pt** (Crawford match)
-- **Double** and **Roll** ghost buttons when it is your turn to offer the cube or throw; the bot takes or drops a double immediately
+- **Double** and **Roll** ghost buttons when it is your turn to offer the cube or throw; the bot takes or drops a double immediately. The same grade bands as checker play score your double, take, drop, and no-double (rolling when you could have offered)
 - Checkers move by click or drag; destinations still come from the server's legal list
 - **Resign** is a ghost button next to **New game**. One click arms **Cancel** / **Single** / **Gammon** / **Backgammon** in that same row (no native dialog). Backgammon is disabled unless you still have a checker in the opponent's home or on the bar. A resign is a rated loss at cube × that level
 - Result card: seed in the stats row, **Copy seed**, **Rematch (same dice)**. **Export result card** includes the seed. The XGID bar has a **Seed** field and **Play seed**. Seeds stay as decimal digits so int64 values are not rounded
@@ -48,8 +48,8 @@ The name comes from the pip count, the race metric every serious player lives by
 - Chrome loads Inter from Google Fonts in `+layout.svelte`, so the declared stack is what you see
 
 **History and improvement**
-- Every game is stored as a compact binary log in SQLite
-- Post-game review with an equity graph, grades, coach skill tags (hit, prime, race, bear off, anchor and so on), a copyable XGID for any step, and Play from here to start a live game from that replay position
+- Every game is stored as a compact binary log in SQLite (gamelog v6 records cube grades on top of v5 cube/match events)
+- Post-game review with an equity graph, grades (checker and cube), coach skill tags (hit, prime, race, bear off, anchor and so on), a copyable XGID for any step, and Play from here to start a live game from that replay position
 - History Analytics blunder bank opens Drill on a missed position
 - **Copy position**, **Copy moves**, and **Export all (.md)** print cube and match when those fields exist. They do not say "no doubling cube"
 - Filter history by bot, result, date, and minimum grade
@@ -87,7 +87,7 @@ Narrow, standard, and wide are wider beams at the same depth, not different eval
 
 ## Move grades
 
-Based on equity loss for the side that moved. `GET /api/v1/config/grades` serves this table.
+Based on equity loss for the side that moved. Cube actions use the same bands: loss is the mover's market equity versus the best of no-double, double, take, or drop (money equity, or match-winning chance). `GET /api/v1/config/grades` serves this table.
 
 | Class | Equity loss |
 |-------|-------------|

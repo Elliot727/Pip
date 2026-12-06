@@ -17,7 +17,7 @@ export type ReplayFrame = {
   board: LocalBoard;
   dice: [number, number];
   side: Side | null;
-  kind: 'start' | 'turn' | 'pass' | 'end';
+  kind: 'start' | 'turn' | 'pass' | 'end' | 'cube';
   label: string;
   equity?: number;
   delta?: number;
@@ -126,9 +126,26 @@ export function equitySeries(frames: ReplayFrame[]): EquitySeries {
   };
 }
 
-const KIND_TURN = 1;
-const KIND_PASS = 2;
-const KIND_END = 3;
+export const KIND_TURN = 1;
+export const KIND_PASS = 2;
+export const KIND_END = 3;
+export const KIND_DOUBLE = 4;
+export const KIND_TAKE = 5;
+export const KIND_DROP = 6;
+export const KIND_NO_DOUBLE = 7;
+
+export function isCubeKind(kind: number): boolean {
+  return kind === KIND_DOUBLE || kind === KIND_TAKE || kind === KIND_DROP || kind === KIND_NO_DOUBLE;
+}
+
+export function cubeEventLabel(kind: number, cubeAction?: string): string {
+  if (cubeAction) return cubeAction;
+  if (kind === KIND_DOUBLE) return 'double';
+  if (kind === KIND_TAKE) return 'take';
+  if (kind === KIND_DROP) return 'drop';
+  if (kind === KIND_NO_DOUBLE) return 'no double';
+  return `k${kind}`;
+}
 
 function sideOf(ev: HistoryEvent): Side {
   return ev.side === 2 ? 'black' : 'white';
@@ -190,6 +207,26 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
         label:
           ev.winner === 1 ? 'You win' : ev.winner === 2 ? 'Bot wins' : 'Game over',
         equity: ev.equityMilli != null ? ev.equityMilli / 1000 : detail.equity,
+        ...cubeMatch
+      });
+      continue;
+    }
+
+    if (isCubeKind(ev.kind)) {
+      step++;
+      const side = sideOf(ev);
+      const who = side === 'white' ? 'You' : 'Bot';
+      const action = cubeEventLabel(ev.kind, ev.cubeAction);
+      const best =
+        ev.bestAction && ev.bestAction !== action ? ` · best ${ev.bestAction}` : '';
+      frames.push({
+        eventIndex: i,
+        step,
+        board: cloneBoard(board),
+        dice: [0, 0],
+        side,
+        kind: 'cube',
+        label: `${who} ${action}${best}`,
         ...cubeMatch
       });
       continue;
@@ -267,6 +304,17 @@ export function formatGameMoves(detail: HistoryDetail): string {
       continue;
     }
 
+    if (isCubeKind(ev.kind)) {
+      n++;
+      const who = ev.side === 2 ? 'Bot' : 'You';
+      const action = cubeEventLabel(ev.kind, ev.cubeAction);
+      const best =
+        ev.bestAction && ev.bestAction !== action ? ` · best ${ev.bestAction}` : '';
+      const loss = ev.decision ? ` · loss ${((ev.lossMilli ?? 0) / 1000).toFixed(3)}` : '';
+      lines.push(`${n}. ${who} ${action}${best}${loss}`);
+      continue;
+    }
+
     if (ev.kind !== KIND_TURN && ev.kind !== KIND_PASS) continue;
 
     n++;
@@ -336,6 +384,8 @@ export function frameXGID(frame: ReplayFrame): string {
   if (frame.kind === 'start' && frame.side) {
     turn = frame.side;
     dice = frame.dice[0] ? frame.dice : null;
+  } else if (frame.kind === 'cube' && frame.side) {
+    turn = frame.side;
   } else if (frame.side && (frame.kind === 'turn' || frame.kind === 'pass')) {
     turn = otherSide(frame.side);
   }
@@ -364,6 +414,8 @@ export function formatPositionExport(frame: ReplayFrame, step: number, maxStep: 
     lines.push(`${sideName(frame.side)} to play. Dice ${dice}.`);
   } else if (frame.kind === 'end') {
     lines.push(`${frame.label}. No side to play.`);
+  } else if (frame.kind === 'cube' && frame.side) {
+    lines.push(`${sideName(frame.side)} cube: ${frame.label}.`);
   } else if (frame.side && (frame.kind === 'turn' || frame.kind === 'pass')) {
     const next = otherSide(frame.side);
     const dice = `${frame.dice[0]}–${frame.dice[1]}`;

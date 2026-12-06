@@ -15,7 +15,7 @@ func TestDoubleTakeIsLoggedAndRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sess.LogHeader.Version != gamelog.VersionV5 {
+	if sess.LogHeader.Version != gamelog.VersionV6 {
 		t.Fatalf("new log version %d", sess.LogHeader.Version)
 	}
 
@@ -49,7 +49,7 @@ func TestDoubleTakeIsLoggedAndRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if log.Header.Version != gamelog.VersionV5 || len(log.Events) != 3 ||
+	if log.Header.Version != gamelog.VersionV6 || len(log.Events) != 3 ||
 		log.Events[0].Kind != gamelog.KindDouble || log.Events[1].Kind != gamelog.KindTake ||
 		log.Events[2].Kind != gamelog.KindTurn || log.Events[2].Plays[0].From != 8 {
 		t.Fatalf("round-trip %+v", log)
@@ -63,7 +63,7 @@ func TestMatchLogHeaderFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := sess.LogHeader
-	if h.Version != gamelog.VersionV5 || h.Flags != gamelog.FlagMatch || h.MatchLength != 7 ||
+	if h.Version != gamelog.VersionV6 || h.Flags != gamelog.FlagMatch || h.MatchLength != 7 ||
 		h.ScoreWhite != 0 || h.ScoreBlack != 0 {
 		t.Fatalf("match header %+v", h)
 	}

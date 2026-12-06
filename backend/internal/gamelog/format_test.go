@@ -187,3 +187,57 @@ func TestV4BlobStillDecodesAfterV5(t *testing.T) {
 		t.Fatalf("v4 %+v", log)
 	}
 }
+
+func TestV6CubeGradeRoundTrip(t *testing.T) {
+	h := Header{Version: VersionV6, First: SideWhite, OpenW: 3, OpenB: 1, Analysis: 1}
+	events := []Event{
+		{
+			Kind: KindDouble, Side: SideWhite, Cube: 1, Owner: 0, Decision: true,
+			BestAction: "no double", BestEquityMilli: 40, PlayedEquityMilli: -20, LossMilli: 60,
+			NoDoubleMilli: 40, DoubleTakeMilli: -20, DoublePassMilli: 1000,
+		},
+		{Kind: KindNoDouble, Side: SideWhite, Cube: 1, Owner: 0, Decision: true, BestAction: "no double"},
+		{Kind: KindTurn, Side: SideWhite, D1: 3, D2: 1, Plays: []Play{{From: 8, To: 5}}, EquityMilli: 12},
+		{Kind: KindEnd, Winner: SideWhite, EquityMilli: 1000, Points: 1, Cube: 1, Owner: 0},
+	}
+	b, err := Encode(h, events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := log.Events[0]
+	if log.Header.Version != VersionV6 || got.Kind != KindDouble || !got.Decision ||
+		got.CubeAction != "double" || got.BestAction != "no double" ||
+		got.LossMilli != 60 || got.NoDoubleMilli != 40 || got.DoublePassMilli != 1000 || got.Cube != 1 {
+		t.Fatalf("v6 cube did not round trip: %#v", got)
+	}
+	if log.Events[1].Kind != KindNoDouble || log.Events[1].CubeAction != "no double" {
+		t.Fatalf("no-double %+v", log.Events[1])
+	}
+}
+
+func TestV5CubeStillDecodesAfterV6(t *testing.T) {
+	h := Header{Version: VersionV5, First: SideWhite, OpenW: 6, OpenB: 5}
+	raw, err := Encode(h, []Event{{Kind: KindDouble, Side: SideWhite, Cube: 1, Owner: 0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log.Header.Version != VersionV5 || log.Events[0].Kind != KindDouble || log.Events[0].Cube != 1 {
+		t.Fatalf("v5 %+v", log)
+	}
+}
+
+func TestV4RejectsCubeKind(t *testing.T) {
+	h := Header{Version: VersionV4, First: SideWhite, OpenW: 3, OpenB: 1}
+	_, err := Encode(h, []Event{{Kind: KindDouble, Side: SideWhite, Decision: true}})
+	if err == nil {
+		t.Fatal("v4 should refuse a cube event")
+	}
+}
