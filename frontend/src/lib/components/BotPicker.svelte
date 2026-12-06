@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { fetchBots, type Difficulty } from '$lib/api';
 	import { BOTS, formatBotRating, mergeBotRatings, type BotOption } from '$lib/bots';
+	import { placeFixedMenu } from '$lib/placeMenu';
 
 	type Props = {
 		value: Difficulty;
@@ -73,19 +74,8 @@
 
 	function placeMenu() {
 		if (!triggerEl) return;
-		const r = triggerEl.getBoundingClientRect();
-		const vw = window.innerWidth;
-		const vh = window.innerHeight;
-		const pad = 8;
-		const mobile = vw <= 720;
-		const top = Math.round(r.bottom + 6);
-		const spaceBelow = vh - top - pad;
-		const maxH = Math.max(200, Math.floor(spaceBelow));
-		const menuW = mobile ? Math.min(vw - pad * 2, 340) : 328;
-		let left = r.left;
-		if (left + menuW > vw - pad) left = Math.max(pad, vw - pad - menuW);
-		if (left < pad) left = pad;
-		menuStyle = `top:${top}px;left:${Math.round(left)}px;right:auto;width:${menuW}px;max-height:${maxH}px;`;
+		const mobile = window.innerWidth <= 720;
+		menuStyle = placeFixedMenu(triggerEl, { width: mobile ? 340 : 328, minHeight: 200 });
 	}
 
 	function toggle() {
@@ -229,7 +219,9 @@
 <style>
 	.picker {
 		position: relative;
-		flex-shrink: 0;
+		flex-shrink: 1;
+		min-width: 0;
+		max-width: 100%;
 	}
 	.trigger {
 		display: inline-flex;
@@ -247,6 +239,7 @@
 		font-weight: 600;
 		line-height: 1.15;
 		white-space: nowrap;
+		max-width: 100%;
 	}
 	.trigger:hover:not(:disabled) {
 		border-color: var(--accent, #e8c57a);
@@ -332,7 +325,10 @@
 		border-radius: 12px;
 		box-shadow: 0 16px 40px #000c;
 		font-family: inherit;
+		min-height: 0;
 		overflow: hidden;
+		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 	.tabs {
 		display: flex;
@@ -376,6 +372,8 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
+		min-height: 0;
+		overflow-y: auto;
 	}
 	.opt {
 		display: flex;
@@ -449,7 +447,7 @@
 			min-height: 44px;
 			padding: 0.2rem 0.4rem 0.2rem 0.25rem;
 			gap: 0.35rem;
-			max-width: min(42vw, 8.5rem);
+			max-width: 100%;
 		}
 		.trigger .ply {
 			display: none;
@@ -460,7 +458,7 @@
 		.trigger .name {
 			overflow: hidden;
 			text-overflow: ellipsis;
-			max-width: 7.2rem;
+			max-width: 12rem;
 		}
 		.trigger .label {
 			min-width: 0;

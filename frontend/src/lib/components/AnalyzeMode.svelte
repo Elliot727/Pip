@@ -39,9 +39,10 @@
 	.picker {
 		display: inline-flex;
 		align-items: stretch;
-		flex-shrink: 0;
+		flex-shrink: 1;
 		gap: 2px;
 		min-height: var(--control-h, 2.125rem);
+		max-width: 100%;
 		padding: 2px;
 		border-radius: var(--control-radius, 0.5625rem);
 		border: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 100%, transparent);
