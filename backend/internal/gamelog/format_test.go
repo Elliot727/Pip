@@ -99,3 +99,91 @@ func TestV4WGBRoundTrip(t *testing.T) {
 		t.Fatalf("v4 W/G/BG did not round trip: %#v", got)
 	}
 }
+
+func TestV5DoubleTakeThenTurn(t *testing.T) {
+	h := Header{
+		Version: VersionV5, Flags: FlagMatch, First: SideWhite, BotLevel: 2,
+		OpenW: 3, OpenB: 1, Analysis: 1, MatchLength: 7, ScoreWhite: 2, ScoreBlack: 1,
+	}
+	events := []Event{
+		{Kind: KindDouble, Side: SideWhite, Cube: 1, Owner: 0},
+		{Kind: KindTake, Side: SideBlack, Cube: 2, Owner: SideBlack},
+		{Kind: KindTurn, Side: SideWhite, D1: 3, D2: 1, Decision: true,
+			Plays: []Play{{From: 8, To: 5}, {From: 6, To: 5}}, EquityMilli: 40,
+			BestEquityMilli: 40, PlayedEquityMilli: 40,
+			WinMilli: 520, GammonMilli: 140, BgMilli: 12, LoseGammonMilli: 130, LoseBgMilli: 11,
+			Candidates: []Candidate{
+				{Plays: []Play{{From: 8, To: 5}, {From: 6, To: 5}}, EquityMilli: 40, WinMilli: 520, GammonMilli: 140, BgMilli: 12, LoseGammonMilli: 130, LoseBgMilli: 11},
+			}},
+		{Kind: KindEnd, Winner: SideWhite, EquityMilli: 200, Points: 2, Cube: 2, Owner: SideBlack},
+	}
+	raw, err := Encode(h, events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log.Header.Version != VersionV5 || log.Header.Flags != FlagMatch ||
+		log.Header.MatchLength != 7 || log.Header.ScoreWhite != 2 || log.Header.ScoreBlack != 1 {
+		t.Fatalf("header %+v", log.Header)
+	}
+	if len(log.Events) != 4 {
+		t.Fatalf("events %d", len(log.Events))
+	}
+	d, take, turn, end := log.Events[0], log.Events[1], log.Events[2], log.Events[3]
+	if d.Kind != KindDouble || d.Side != SideWhite || d.Cube != 1 || d.Owner != 0 {
+		t.Fatalf("double %+v", d)
+	}
+	if take.Kind != KindTake || take.Side != SideBlack || take.Cube != 2 || take.Owner != SideBlack {
+		t.Fatalf("take %+v", take)
+	}
+	if turn.Kind != KindTurn || turn.D1 != 3 || turn.Plays[0].From != 8 || turn.WinMilli != 520 {
+		t.Fatalf("turn %+v", turn)
+	}
+	if end.Kind != KindEnd || end.Points != 2 || end.Cube != 2 || end.Owner != SideBlack {
+		t.Fatalf("end %+v", end)
+	}
+}
+
+func TestV5DropRoundTrip(t *testing.T) {
+	h := Header{Version: VersionV5, First: SideWhite, OpenW: 6, OpenB: 5}
+	events := []Event{
+		{Kind: KindDouble, Side: SideBlack, Cube: 2, Owner: SideBlack},
+		{Kind: KindDrop, Side: SideWhite, Cube: 2, Owner: SideBlack, Points: 2},
+		{Kind: KindEnd, Winner: SideBlack, EquityMilli: -1000, Points: 2, Cube: 2, Owner: SideBlack},
+	}
+	raw, err := Encode(h, events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drop := log.Events[1]
+	if drop.Kind != KindDrop || drop.Side != SideWhite || drop.Cube != 2 || drop.Points != 2 {
+		t.Fatalf("drop %+v", drop)
+	}
+}
+
+func TestV4BlobStillDecodesAfterV5(t *testing.T) {
+	h := Header{Version: VersionV4, First: SideWhite, OpenW: 3, OpenB: 1, Analysis: 1}
+	raw, err := Encode(h, []Event{{
+		Kind: KindTurn, Side: SideWhite, D1: 3, D2: 1,
+		Plays: []Play{{From: 8, To: 5}, {From: 6, To: 5}}, EquityMilli: 15,
+		WinMilli: 500, GammonMilli: 100, BgMilli: 10, LoseGammonMilli: 80, LoseBgMilli: 5,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log.Header.Version != VersionV4 || log.Header.MatchLength != 0 ||
+		len(log.Events) != 1 || log.Events[0].WinMilli != 500 {
+		t.Fatalf("v4 %+v", log)
+	}
+}
