@@ -54,7 +54,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 - **Drill mistakes** — the on-board trainer uses only the browser-local blunder bank and FSRS schedule. It is personal practice and never changes the ranked quiz rating
 - **Quiz bank seeding** — `go run ./cmd/seedquiz` adds a reproducible initial bank (500 core and 500 advanced by default) from legal self-play positions scored by the same static evaluator used for grading. Only White-to-move positions are stored. Re-running is safe. Researched positions load with `go run ./cmd/importquiz file.jsonl` (`xgid`, `dice`, `family`, `source`; optional `best`, `tier`). `source` is stored so seedquiz rows can be deactivated later
 - **Blunder classification** — top / good / doubtful / error / blunder (thresholds in §5, served by `GET /api/v1/config/grades`)
-- **Cube decision trainer** — double / take / drop / beaver (planned)
+- **Cube decision trainer** — `GET /api/v1/quiz/next?kind=cube` (also `mode=cube`) returns a pre-roll `{id, xgid, kind, prompt}` from `quiz_cube_position` and never includes the market. `POST /api/v1/quiz/answer` with `action` (`no-double`, `double`, `take`, `drop`) returns rank, loss, grade, and best. Beavers are rejected. Empty bank is 204. UI is a later ticket
 
 ### Bot practice
 
@@ -233,11 +233,12 @@ Routes as registered in `backend/internal/api/server.go`.
 | GET    | `/api/v1/trainer/opening` | Legal moves for a non-double opening roll (`d1`, `d2`) |
 | POST   | `/api/v1/moves` | Legal moves for a position |
 | POST   | `/api/v1/analyze` | Ranked cubeless-money moves, losses, and grades. Omitted `depth` is static; a ladder id ranks with that bot's search |
-| POST   | `/api/v1/quiz/answer` | Grade one played turn. The persistent rating changes only for an active bank position |
+| POST   | `/api/v1/quiz/answer` | Grade one played turn, or a cube action. Checker rating changes only for an active checker bank position |
 | GET    | `/api/v1/quiz/next?source=mine` | A saved human decision from history |
 | GET    | `/api/v1/quiz/next?source=bot` | A saved bot decision from history |
 | GET    | `/api/v1/quiz/next?source=mixed` | A saved human or bot decision from history |
 | GET    | `/api/v1/quiz/next?source=ranked` | A curated ranked-quiz position from the database |
+| GET    | `/api/v1/quiz/next?kind=cube` | A curated cube-trainer position (`mode=cube` is the same). The body hides the market |
 | GET    | `/api/v1/quiz/rating` | Current quiz rating and chronological attempt history |
 | POST   | `/api/v1/spectate` | Bot-vs-bot game, as playback frames |
 
