@@ -245,6 +245,36 @@ export function updateCard(bank: BlunderBank, card: BlunderCard): BlunderBank {
 	return { ...bank, cards: bank.cards.map((c) => (c.id === card.id ? card : c)) };
 }
 
+export function deleteCard(bank: BlunderBank, id: string): BlunderBank {
+	return { ...bank, cards: bank.cards.filter((c) => c.id !== id) };
+}
+
+export function cardsMatchingTag(cards: BlunderCard[], tag: string): BlunderCard[] {
+	if (!tag) return cards;
+	return cards.filter((c) => c.tags.includes(tag as BlunderCard['tags'][number]));
+}
+
+export function bankTags(bank: BlunderBank): string[] {
+	return [...new Set(bank.cards.flatMap((c) => c.tags))].sort();
+}
+
+export function exportBankJson(bank: BlunderBank): string {
+	return JSON.stringify(bank);
+}
+
+export function parseBankJson(raw: string): BlunderBank | null {
+	try {
+		const parsed = JSON.parse(raw) as BlunderBank;
+		if (parsed?.version !== 1 || !Array.isArray(parsed.cards)) return null;
+		const harvested = Array.isArray(parsed.harvested)
+			? parsed.harvested.filter((id): id is string => typeof id === 'string')
+			: [];
+		return { version: 1, cards: parsed.cards, harvested };
+	} catch {
+		return null;
+	}
+}
+
 export function cardRetrievability(card: BlunderCard, now = Date.now()) {
 	if (card.fsrs.stability <= 0) return 0;
 	const elapsed = card.fsrs.lastReview ? (now - card.fsrs.lastReview) / 86400000 : 0;

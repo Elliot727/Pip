@@ -27,7 +27,7 @@ The name comes from the pip count, the race metric every serious player lives by
 **Quiz and drills**
 - Ranked quiz drawn from a curated server-side position bank, with a persistent quiz rating
 - Saved-game quiz from your own or the bots' past decisions
-- Drill mode using a browser-local blunder bank scheduled with FSRS-4.5
+- Drill mode using a browser-local blunder bank scheduled with FSRS-4.5, with a card list, tag filter, delete, and JSON backup
 - `go run ./cmd/seedquiz` keeps contact and two-sided races; one-sided bear-offs are dropped as trivia
 - **Openings** in the more menu (`/openings`) drills the 15 non-double money-play rolls. The book lives in Go (`GET /api/v1/trainer/opening`)
 
@@ -48,6 +48,7 @@ The name comes from the pip count, the race metric every serious player lives by
 **History and improvement**
 - Every game is stored as a compact binary log in SQLite
 - Post-game review with an equity graph, grades, coach skill tags (hit, prime, race, bear off, anchor and so on), a copyable XGID for any step, and Play from here to start a live game from that replay position
+- History Analytics blunder bank opens Drill on a missed position
 - **Copy position**, **Copy moves**, and **Export all (.md)** print cube and match when those fields exist. They do not say "no doubling cube"
 - Filter history by bot, result, date, and minimum grade
 - Checker PR (average equity loss on your checker decisions, x1000)

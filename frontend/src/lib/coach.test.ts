@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyMove, isRace } from './coach';
+import { classifyMove, isRace, prettyTag } from './coach';
 import { startingBoard, type LocalBoard } from './boardLogic';
 
 function board(
@@ -20,6 +20,13 @@ describe('isRace', () => {
 		['a separated position with black on the bar', board({ 4: 1, 20: -1 }, { barBlack: 1 }), false]
 	])('%s', (_name, position, race) => {
 		expect(isRace(position)).toBe(race);
+	});
+});
+
+describe('prettyTag', () => {
+	it('title-cases coach tags', () => {
+		expect(prettyTag('HIT')).toBe('Hit');
+		expect(prettyTag('MAKE A POINT')).toBe('Make A Point');
 	});
 });
 
