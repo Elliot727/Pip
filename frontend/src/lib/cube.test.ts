@@ -3,6 +3,7 @@ import {
 	awaitingRoll,
 	canOfferDouble,
 	cubeFaceLabel,
+	cubeFromXgid,
 	cubeOwnerOf,
 	diceRolled,
 	matchHudLine,
@@ -35,6 +36,16 @@ describe('cube helpers', () => {
 		expect(cubeOwnerOf('centre')).toBe('centre');
 		expect(cubeOwnerOf(undefined)).toBe('centre');
 		expect(cubeOwnerOf('other')).toBe('centre');
+	});
+
+	it('reads cube value and owner from an XGID', () => {
+		const pos = '-'.repeat(26);
+		expect(cubeFromXgid(`XGID=${pos}:0:0:1:31:0:0:0:0:10`)).toEqual({ value: 1, owner: 'centre' });
+		expect(cubeFromXgid(`${pos}:1:-1:1:31:0:0:0:0:10`)).toEqual({ value: 2, owner: 'black' });
+		expect(cubeFromXgid(`XGID=${pos}:3:1:1:00:0:0:0:0:10`)).toEqual({ value: 8, owner: 'white' });
+		expect(cubeFromXgid(`XGID=${pos}:0:1:1:31:0:0:0:0:10`)).toEqual({ value: 1, owner: 'centre' });
+		expect(cubeFromXgid('not an xgid')).toBeNull();
+		expect(cubeFromXgid(`XGID=${pos}:7:0:1:31:0:0:0:0:10`)).toBeNull();
 	});
 
 	it('detects a live roll vs empty dice', () => {

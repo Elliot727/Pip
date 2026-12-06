@@ -31,6 +31,7 @@
 	import {
 		awaitingRoll,
 		canOfferDouble,
+		cubeFromXgid,
 		diceRolled,
 		humanSide,
 		matchHudLine,
@@ -267,6 +268,32 @@
 	const shownBoard = $derived(
 		spectatorOpen ? spectatorBoard : analyzeOpen ? analyzeBoard : trainerOpen ? trainerBoard : local
 	);
+	/** Same Board face in live, analyze, spectator, and trainer. Spectate/openings never double. */
+	const boardCube = $derived.by(() => {
+		if (analyzeOpen) {
+			if (analyzePosition?.cubeValue != null) {
+				return {
+					value: analyzePosition.cubeValue,
+					owner: analyzePosition.cubeOwner ?? 'centre',
+					pending: ''
+				};
+			}
+			const parsed = cubeFromXgid(analyzeXgidLoaded || analyzeXgid);
+			return {
+				value: parsed?.value ?? 1,
+				owner: parsed?.owner ?? 'centre',
+				pending: ''
+			};
+		}
+		if (trainerOpen || spectatorOpen) {
+			return { value: 1, owner: 'centre', pending: '' };
+		}
+		return {
+			value: game?.cubeValue,
+			owner: game?.cubeOwner ?? 'centre',
+			pending: game?.pendingDouble ?? ''
+		};
+	});
 	const drillDue = $derived(dueCards(drillBank).length);
 	const drillErr = $derived(bankErrorRate(drillBank));
 	const drillCardErr = $derived(drillCard ? drillCard.reviews.slice(-8).filter((r) => r.rating === 1).length / Math.max(1, drillCard.reviews.slice(-8).length) : 0);
@@ -1832,9 +1859,9 @@
 				statusLine={boardStatusLine}
 				{onFlyEnd}
 				onPoint={onPoint}
-				cubeValue={analyzeOpen || trainerOpen || spectatorOpen ? 1 : game?.cubeValue}
-				cubeOwner={analyzeOpen || trainerOpen || spectatorOpen ? 'centre' : (game?.cubeOwner ?? 'centre')}
-				pendingDouble={analyzeOpen || trainerOpen || spectatorOpen ? '' : (game?.pendingDouble ?? '')}
+				cubeValue={boardCube.value}
+				cubeOwner={boardCube.owner}
+				pendingDouble={boardCube.pending}
 			/>
 			{#if analyzeOpen}
 				<aside class="cand-pane" class:collapsed={analyzeListCollapsed} aria-label="Ranked moves">

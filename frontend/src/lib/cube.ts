@@ -39,6 +39,25 @@ export function cubeOwnerOf(owner?: string): CubeOwner {
 	return 'centre';
 }
 
+/**
+ * Cube value and owner from an XGID (`:exp:owner:` after the 26-char position).
+ * Exponent 0–6 is 1…64. Owner 0 centre, 1 White, −1 Black. A 1-cube is centred.
+ */
+export function cubeFromXgid(xgid: string): { value: number; owner: CubeOwner } | null {
+	const raw = xgid.trim().replace(/^XGID=/i, '');
+	const fields = raw.split(':');
+	if (fields.length < 3 || fields[0].length !== 26) return null;
+	const exp = Number(fields[1]);
+	const ownerField = Number(fields[2]);
+	if (!Number.isInteger(exp) || exp < 0 || exp > 6) return null;
+	if (ownerField !== 0 && ownerField !== 1 && ownerField !== -1) return null;
+	if (exp === 0) return { value: 1, owner: 'centre' };
+	return {
+		value: 1 << exp,
+		owner: ownerField === 1 ? 'white' : ownerField === -1 ? 'black' : 'centre'
+	};
+}
+
 export function diceRolled(dice?: number[]): boolean {
 	return !!dice && dice[0] >= 1 && dice[1] >= 1;
 }

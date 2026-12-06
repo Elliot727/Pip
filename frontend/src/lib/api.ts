@@ -585,6 +585,8 @@ export type Position = {
 	offBlack: number;
 	turn: string;
 	dice: [number, number];
+	cubeValue?: number;
+	cubeOwner?: string;
 };
 
 export type AnalyzeCandidate = {
