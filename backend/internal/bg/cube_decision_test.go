@@ -9,7 +9,6 @@ func TestJanowskiMoneyWindows(t *testing.T) {
 	tests := []struct {
 		name   string
 		p      Probs
-		owned  bool
 		jacoby bool
 		want   string
 	}{
@@ -31,7 +30,7 @@ func TestJanowskiMoneyWindows(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := moneyMarket(tc.p, tc.owned, tc.jacoby)
+			got := moneyMarket(tc.p, cubeCentered, tc.jacoby)
 			if got.Action != tc.want {
 				t.Fatalf("action %s, want %s (nd %.3f dt %.3f dp %.3f)", got.Action, tc.want, got.NoDouble, got.DoubleTake, got.DoublePass)
 			}
@@ -251,10 +250,10 @@ func TestDoublePassEqualsNormalisedCube(t *testing.T) {
 	for p := 0.0; p <= 1.0001; p += 0.05 {
 		for _, g := range []float64{0, 0.15, 0.5} {
 			pr := Probs{Win: p, Gammon: math.Min(g, p)}
-			for _, owned := range []bool{false, true} {
+			for _, access := range []cubeAccess{cubeCentered, cubePlayerOwned, cubeOppOwned} {
 				for _, jacoby := range []bool{false, true} {
-					if moneyMarket(pr, owned, jacoby).DoublePass != 1 {
-						t.Fatalf("p=%v g=%v owned %v jacoby %v", p, g, owned, jacoby)
+					if moneyMarket(pr, access, jacoby).DoublePass != 1 {
+						t.Fatalf("p=%v g=%v access %v jacoby %v", p, g, access, jacoby)
 					}
 				}
 			}
@@ -299,6 +298,110 @@ func closeRace() Board {
 	b.CubeValue = 1
 	b.CubeOwner = CubeCentre
 	return b
+}
+
+func TestNoDoubleEquityByCubeOwner(t *testing.T) {
+	p := Probs{Win: 0.72, Gammon: 0.12, LoseGammon: 0.08}
+	np, nW, nL := winLoss(p, false)
+	player, center, opp := janowski(np, nW, nL, JanowskiCubeLife)
+	if !(opp < center && center < player) {
+		t.Fatalf("expected opp < center < player: %.6f %.6f %.6f", opp, center, player)
+	}
+
+	money := []struct {
+		name   string
+		access cubeAccess
+		want   float64
+	}{
+		{name: "centred", access: cubeCentered, want: center},
+		{name: "player", access: cubePlayerOwned, want: player},
+		{name: "opponent", access: cubeOppOwned, want: opp},
+	}
+	for _, tc := range money {
+		t.Run("money/"+tc.name, func(t *testing.T) {
+			got := moneyMarket(p, tc.access, false)
+			if math.Abs(got.NoDouble-tc.want) > 1e-12 {
+				t.Fatalf("noDouble %v, want %v", got.NoDouble, tc.want)
+			}
+			if got.DoublePass != 1 {
+				t.Fatalf("doublePass %v, want 1", got.DoublePass)
+			}
+		})
+	}
+
+	pAway, oAway, stake := 5, 5, 2
+	prob, W, L, hi, lo := matchNorm(p, pAway, oAway, stake, false, false)
+	mPlayer, mCenter, mOpp := janowski(prob, W, L, cubeLife(pAway, oAway, stake, false))
+	match := []struct {
+		name   string
+		access cubeAccess
+		want   float64
+	}{
+		{name: "centred", access: cubeCentered, want: toMWC(mCenter, hi, lo)},
+		{name: "player", access: cubePlayerOwned, want: toMWC(mPlayer, hi, lo)},
+		{name: "opponent", access: cubeOppOwned, want: toMWC(mOpp, hi, lo)},
+	}
+	for _, tc := range match {
+		t.Run("match/"+tc.name, func(t *testing.T) {
+			got, pass := cubefulOwn(p, pAway, oAway, stake, tc.access, false, false)
+			if math.Abs(got-tc.want) > 1e-12 {
+				t.Fatalf("noDouble %v, want %v", got, tc.want)
+			}
+			if math.Abs(pass-hi) > 1e-12 {
+				t.Fatalf("pass %v, want %v", pass, hi)
+			}
+		})
+	}
+
+	owners := []struct {
+		name  string
+		owner CubeOwner
+		turn  Color
+		want  cubeAccess
+	}{
+		{name: "centred", owner: CubeCentre, turn: White, want: cubeCentered},
+		{name: "player", owner: CubeWhite, turn: White, want: cubePlayerOwned},
+		{name: "opponent", owner: CubeBlack, turn: White, want: cubeOppOwned},
+		{name: "centred-black", owner: CubeCentre, turn: Black, want: cubeCentered},
+		{name: "player-black", owner: CubeBlack, turn: Black, want: cubePlayerOwned},
+		{name: "opponent-black", owner: CubeWhite, turn: Black, want: cubeOppOwned},
+	}
+	for _, kind := range []string{"money", "match"} {
+		for _, tc := range owners {
+			t.Run("eval/"+kind+"/"+tc.name, func(t *testing.T) {
+				b := NewStartingBoard()
+				b.Turn = tc.turn
+				b.Dice = [2]int8{}
+				b.Remaining = nil
+				b.CubeValue = 2
+				b.CubeOwner = tc.owner
+				if kind == "match" {
+					b.MatchLength = 7
+					b.ScoreWhite = 2
+					b.ScoreBlack = 2
+				}
+				if cubeAccessOf(&b) != tc.want {
+					t.Fatalf("access %v, want %v", cubeAccessOf(&b), tc.want)
+				}
+				got := EvaluateCube(&b)
+				probs := sideProbs(&b)
+				var want float64
+				if kind == "money" {
+					want = moneyMarket(probs, tc.want, false).NoDouble
+				} else {
+					pa, oa := playerAways(&b)
+					crawford, post := cubePhase(&b)
+					want, _ = cubefulOwn(probs, pa, oa, 2, tc.want, crawford, post)
+				}
+				if math.Abs(got.NoDouble-want) > 1e-12 {
+					t.Fatalf("noDouble %v, want %v", got.NoDouble, want)
+				}
+				if tc.want == cubeOppOwned && got.Action != ActionNoDouble {
+					t.Fatalf("action %s, want no double", got.Action)
+				}
+			})
+		}
+	}
 }
 
 func closeout() Board {
