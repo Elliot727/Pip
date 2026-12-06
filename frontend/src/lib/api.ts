@@ -755,6 +755,7 @@ export function analyzePosition(body: {
 	dice: [number, number];
 	played?: { plays: Play[] };
 	ranked?: boolean;
+	depth?: string;
 }) {
 	return req<AnalyzeResult>('/api/v1/analyze', {
 		method: 'POST',

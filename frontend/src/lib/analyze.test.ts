@@ -62,6 +62,15 @@ describe('analyze helpers', () => {
 			dice: [0, 0],
 			mode: 'cube'
 		});
+		expect(analyzePayload('XGID=abc', [5, 4], null, false, undefined, 'ply1-full')).toEqual({
+			xgid: 'XGID=abc',
+			dice: [5, 4],
+			depth: 'ply1-full'
+		});
+		expect(analyzePayload('XGID=abc', [5, 4], null, false, undefined, '  ')).toEqual({
+			xgid: 'XGID=abc',
+			dice: [5, 4]
+		});
 	});
 
 	it('formats cube-mode market rows', () => {

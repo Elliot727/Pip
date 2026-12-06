@@ -69,6 +69,7 @@ export type AnalyzeBody = {
 	played?: { plays: Play[] };
 	ranked?: boolean;
 	mode?: 'cube';
+	depth?: string;
 };
 
 export type CubeAnalyzeBody = {
@@ -89,14 +90,17 @@ export function analyzePayload(
 	xgid: string,
 	dice: [number, number],
 	played?: Play[] | null | undefined,
-	ranked?: boolean
+	ranked?: boolean,
+	mode?: 'cube',
+	depth?: string
 ): AnalyzeBody;
 export function analyzePayload(
 	xgid: string,
 	dice: [number, number],
 	played?: Play[] | null | undefined,
 	ranked = false,
-	mode?: 'cube'
+	mode?: 'cube',
+	depth?: string
 ): AnalyzeBody | CubeAnalyzeBody {
 	if (mode === 'cube') {
 		return { xgid: xgid.trim(), dice: [0, 0], mode: 'cube' };
@@ -109,6 +113,8 @@ export function analyzePayload(
 		body.played = { plays: played.map((p) => ({ from: p.from, to: p.to })) };
 	}
 	if (ranked) body.ranked = true;
+	const id = depth?.trim();
+	if (id) body.depth = id;
 	return body;
 }
 
