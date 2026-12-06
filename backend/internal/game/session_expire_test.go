@@ -29,7 +29,7 @@ func startQuiet(t *testing.T, store *Store) *Session {
 	board := bg.NewStartingBoard()
 	board.Turn = bg.White
 	board.SetDice(3, 1)
-	sess, err := store.LoadXGID(bg.EncodeXGID(&board), bg.DiffRandom)
+	sess, err := store.LoadXGID(bg.EncodeXGID(&board), bg.DiffRandom, bg.White)
 	if err != nil {
 		t.Fatal(err)
 	}

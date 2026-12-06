@@ -57,6 +57,13 @@ describe('canOfferDouble', () => {
 		expect(canOfferDouble(view({ gameOver: true }))).toBe(false);
 	});
 
+	it('allows a Black seat to double on Black’s empty-dice turn', () => {
+		expect(canOfferDouble(view({ turn: 'black', humanColor: 'black' }))).toBe(true);
+		expect(canOfferDouble(view({ turn: 'white', humanColor: 'black' }))).toBe(false);
+		expect(canOfferDouble(view({ turn: 'black', humanColor: 'black', cubeOwner: 'black', cubeValue: 2 }))).toBe(true);
+		expect(canOfferDouble(view({ turn: 'black', humanColor: 'black', cubeOwner: 'white', cubeValue: 2 }))).toBe(false);
+	});
+
 	it('blocks Crawford, a maxed cube, Black’s cube, and a live offer', () => {
 		expect(canOfferDouble(view({ match: { length: 7, scoreWhite: 6, scoreBlack: 2, crawford: true, game: 5, over: false } }))).toBe(
 			false
@@ -106,6 +113,11 @@ describe('awaitingRoll', () => {
 		expect(awaitingRoll(view())).toBe(true);
 		expect(awaitingRoll(view({ dice: [2, 1] }))).toBe(false);
 		expect(awaitingRoll(view({ turn: 'black' }))).toBe(false);
+	});
+
+	it('is true on Black’s empty-dice turn when sitting as Black', () => {
+		expect(awaitingRoll(view({ turn: 'black', humanColor: 'black' }))).toBe(true);
+		expect(awaitingRoll(view({ turn: 'white', humanColor: 'black' }))).toBe(false);
 	});
 });
 

@@ -6,14 +6,20 @@ export function isResignedResult(result?: GameResultField, message?: string): bo
 	return typeof message === 'string' && message.startsWith('You resigned');
 }
 
+function humanWon(game: { winner?: string; humanColor?: string }): boolean {
+	const you = game.humanColor === 'black' ? 'black' : 'white';
+	return game.winner === you;
+}
+
 export function resultHeadline(game: {
 	result?: GameResultField;
 	message?: string;
 	winner?: string;
 	botName?: string;
+	humanColor?: string;
 }): string {
 	if (isResignedResult(game.result, game.message)) return 'You resigned';
-	if (game.winner === 'white') return 'You won';
+	if (humanWon(game)) return 'You won';
 	if (game.botName) return `${game.botName} won`;
 	return 'Bot won';
 }
@@ -23,9 +29,10 @@ export function resultStoryLead(game: {
 	message?: string;
 	winner?: string;
 	botName?: string;
+	humanColor?: string;
 }): string {
 	if (isResignedResult(game.result, game.message)) return 'You resigned.';
-	if (game.winner === 'white') return 'You converted the position for the win.';
+	if (humanWon(game)) return 'You converted the position for the win.';
 	if (game.botName) return `${game.botName} took the game.`;
 	return 'The bot took the game.';
 }
@@ -34,8 +41,9 @@ export function resultShareTitle(game: {
 	result?: GameResultField;
 	message?: string;
 	winner?: string;
+	humanColor?: string;
 }): string {
 	if (isResignedResult(game.result, game.message)) return 'Resigned';
-	if (game.winner === 'white') return 'Victory';
+	if (humanWon(game)) return 'Victory';
 	return 'Game complete';
 }

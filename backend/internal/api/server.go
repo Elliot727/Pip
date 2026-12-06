@@ -170,6 +170,8 @@ type startReq struct {
 	// of that length (1–25, the MET table). 7 is the usual length to send.
 	// Crawford is on.
 	MatchLength *int `json:"matchLength"`
+	// HumanColor is white (default) or black.
+	HumanColor string `json:"humanColor"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -190,7 +192,12 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "matchLength must be 0 or 1–25")
 		return
 	}
-	sess, err := s.Store.Start(diff, req.Seed, matchLength)
+	human, err := game.ParseHumanColor(req.HumanColor)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sess, err := s.Store.Start(diff, req.Seed, matchLength, human)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -294,6 +301,8 @@ func (s *Server) resign(w http.ResponseWriter, r *http.Request) {
 type xgidReq struct {
 	XGID       string `json:"xgid"`
 	Difficulty string `json:"difficulty"`
+	// HumanColor is white (default) or black.
+	HumanColor string `json:"humanColor"`
 }
 
 func (s *Server) loadXGID(w http.ResponseWriter, r *http.Request) {
@@ -307,7 +316,12 @@ func (s *Server) loadXGID(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	sess, err := s.Store.LoadXGID(req.XGID, diff)
+	human, err := game.ParseHumanColor(req.HumanColor)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sess, err := s.Store.LoadXGID(req.XGID, diff, human)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, game.ErrPersist) {

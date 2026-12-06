@@ -142,7 +142,7 @@ Elliot’s call for a later session. Not in the code yet. Until then, play and a
 ### C. Play a bot
 
 1. Choose bot strength. Money game only; match length is (planned)  
-2. Play a full cubeless game. You are White. Dice follow the session seed  
+2. Play a full cubeless game. Sit as White or Black. Dice follow the session seed  
 3. Bot replies with a legal move from its ladder policy  
 4. Game ends → result, cubeless equity, rating delta. Grade counts live on the saved game  
 5. Review any move, drill it from the blunder bank, or load the position again  
@@ -204,7 +204,7 @@ Rating     — Glicko-2 rating, RD, volatility for the human and for each ladder
 - Rules engine: legal moves, apply move, XGID parse/serialize (cube and match fields ignored)
 - In-house engine in `internal/bg`: static eval (basic, aggressive, full), cubeless W/G/BG and money equity, 0–4 ply search, Monte Carlo rollouts. Bots use the search. Grades use the static cubeless ranking
 - Bot player: the 14-level ladder (`bot_levels.go`)
-- Game session is server-side (`internal/game`). Human is White. Optional dice seed
+- Game session is server-side (`internal/game`). Human is White by default, or Black via `humanColor`. Optional dice seed
 - SQLite (`internal/db`): games, Glicko-2 ratings, pair stats, `rating_history`. `cmd/calibrate` fills bot ratings from bot-vs-bot games
 
 ### API surface
@@ -214,11 +214,11 @@ Routes as registered in `backend/internal/api/server.go`.
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET    | `/health` | Liveness |
-| POST   | `/api/v1/game/start` | Start a money game vs a ladder bot; optional dice `seed` |
+| POST   | `/api/v1/game/start` | Start a money game vs a ladder bot; optional dice `seed` and `humanColor` |
 | GET    | `/api/v1/game/{id}` | Current game state |
-| POST   | `/api/v1/game/{id}/move` | Human (White) move; server answers with the bot |
+| POST   | `/api/v1/game/{id}/move` | Human move; server answers with the bot |
 | POST   | `/api/v1/game/{id}/resign` | Resign; recorded as a rated loss |
-| POST   | `/api/v1/game/xgid` | Start a session from an XGID; you are White |
+| POST   | `/api/v1/game/xgid` | Start a session from an XGID; optional `humanColor` |
 | POST   | `/api/v1/xgid/encode` | XGID for a live game id |
 | POST   | `/api/v1/position/parse` | XGID → position and pip counts; no session |
 | POST   | `/api/v1/position/encode` | Position → XGID; no session |

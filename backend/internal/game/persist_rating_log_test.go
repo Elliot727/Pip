@@ -197,7 +197,7 @@ func TestStartPersistErrorDropsSession(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
 	store := NewStore(database)
-	_, err = store.Start(bg.DiffBasic0, nil, 0)
+	_, err = store.Start(bg.DiffBasic0, nil, 0, bg.White)
 	if !errors.Is(err, ErrPersist) {
 		t.Fatalf("err %v", err)
 	}

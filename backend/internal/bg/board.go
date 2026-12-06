@@ -6,7 +6,7 @@ import (
 )
 
 // White moves 24→1 (home 1–6). Black moves 1→24 (home 19–24).
-// Human is White; bot is Black by default.
+// Human is White by default; a session may sit as Black.
 
 type Color int8
 

@@ -186,15 +186,15 @@ All routes are registered in `backend/internal/api/server.go`.
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/health` | Liveness |
-| POST | `/api/v1/game/start` | Start a game vs a ladder bot. Optional dice `seed` (JSON number, int64 digits) and `matchLength` (7 for Crawford) |
+| POST | `/api/v1/game/start` | Start a game vs a ladder bot. Optional dice `seed` (JSON number, int64 digits), `matchLength` (7 for Crawford), and `humanColor` |
 | GET | `/api/v1/game/{id}` | Current game state |
-| POST | `/api/v1/game/{id}/move` | Human (White) move; server answers with the bot |
+| POST | `/api/v1/game/{id}/move` | Human move; server answers with the bot |
 | POST | `/api/v1/game/{id}/double` | Offer the cube before rolling; the bot takes or drops |
 | POST | `/api/v1/game/{id}/roll` | Roll after a cube decision |
 | POST | `/api/v1/game/{id}/take` | Take a bot double |
 | POST | `/api/v1/game/{id}/drop` | Drop a bot double |
 | POST | `/api/v1/game/{id}/resign` | Resign, recorded as a rated loss |
-| POST | `/api/v1/game/xgid` | Start a session from an XGID |
+| POST | `/api/v1/game/xgid` | Start a session from an XGID; optional `humanColor` |
 | POST | `/api/v1/xgid/encode` | XGID for a live game |
 | POST | `/api/v1/position/parse` | XGID to position and pip counts |
 | POST | `/api/v1/position/encode` | Position to XGID |
@@ -215,7 +215,6 @@ All routes are registered in `backend/internal/api/server.go`.
 
 ## Current limits
 
-- The human always plays White
 - Live **Double** / **Roll** are shipped; there is no take/drop chrome when the bot offers the cube, and no cube-decision trainer
 - Checker search is still cubeless; the cube on the board is the live stake, not a cubeful search
 - Live play is Jacoby on, beavers off. Imported money XGID rules bits are honored

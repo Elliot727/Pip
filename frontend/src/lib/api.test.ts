@@ -171,6 +171,12 @@ describe('startGame payload', () => {
 		expect(startGameBody('random', { seed: -11 })).toEqual({ difficulty: 'random', seed: '-11' });
 		expect(JSON.parse(startGamePayload('ply2-full'))).toEqual({ difficulty: 'ply2-full' });
 		expect(startGamePayload('random', { seed: -11 })).toBe('{"difficulty":"random","seed":-11}');
+		expect(startGamePayload('random', { humanColor: 'black' })).toBe(
+			'{"difficulty":"random","humanColor":"black"}'
+		);
+		expect(startGamePayload('ply2-full', { seed: 7, matchLength: 7, humanColor: 'black' })).toBe(
+			'{"difficulty":"ply2-full","seed":7,"matchLength":7,"humanColor":"black"}'
+		);
 	});
 
 	it('emits an int64 seed as a JSON number, not a rounded JS number', () => {
