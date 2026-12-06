@@ -728,7 +728,7 @@
 			class="tray bot-tray"
 			class:glow={botOffPoint !== null}
 			data-slot={botOffSlot}
-			aria-label={trayAriaLabel('bot', botOffN)}
+			aria-label={trayAriaLabel(blackLab === 'YOU' ? 'you' : 'bot', botOffN)}
 			onclick={(e) => {
 				if (ignoreNextClick) {
 					ignoreNextClick = false;
@@ -776,7 +776,7 @@
 			class:glow={youOffPoint !== null}
 			class:off-locked={youOffPoint === null}
 			data-slot={youOffSlot}
-			aria-label={trayAriaLabel('you', youOff)}
+			aria-label={trayAriaLabel(whiteLab === 'YOU' ? 'you' : 'bot', youOff)}
 			onclick={(e) => {
 				if (ignoreNextClick) {
 					ignoreNextClick = false;

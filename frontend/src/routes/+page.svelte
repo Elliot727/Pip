@@ -1969,6 +1969,7 @@
 				analysisPlayedPoints={analyzeOpen ? analysisPlayedPoints : []}
 				turn={boardTurn}
 				humanColor={boardHuman}
+				youOnRoll={analyzeOpen}
 				gameOver={spectatorOpen ? spectatorIndex === (spectator?.frames.length ?? 1) - 1 : analyzeOpen ? analyzeGameOver : trainerOpen ? false : !!game?.gameOver}
 				disabled={spectatorOpen || !yourTurn || liveAwaitingRoll}
 				{fly}
