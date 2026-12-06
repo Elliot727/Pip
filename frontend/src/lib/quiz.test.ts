@@ -56,11 +56,19 @@ describe('quiz API', () => {
 			'/api/v1/quiz/next?source=bot&tag=MAKE+A+POINT'
 		);
 		expect(quizNextPath('ranked', { tag: 'HIT' })).toBe('/api/v1/quiz/next?source=ranked');
+		expect(quizNextPath('ranked', { family: 'holding' })).toBe(
+			'/api/v1/quiz/next?source=ranked&family=holding'
+		);
+		expect(quizNextPath('ranked', { tier: 'core' })).toBe('/api/v1/quiz/next?source=ranked&tier=core');
+		expect(quizNextPath('ranked', { tier: 'advanced' })).toBe(
+			'/api/v1/quiz/next?source=ranked&tier=advanced'
+		);
+		expect(quizNextPath('ranked', { tier: 'core', family: 'holding' })).toBe(
+			'/api/v1/quiz/next?source=ranked&tier=core&family=holding'
+		);
+		expect(quizNextPath('ranked', {})).toBe('/api/v1/quiz/next?source=ranked');
 		expect(() => quizNextPath('tag')).toThrow(/want mine, bot, mixed, or ranked/);
-		expect(quizNextPath('ranked', 'core')).toBe('/api/v1/quiz/next?source=ranked&tier=core');
-		expect(quizNextPath('ranked', 'advanced')).toBe('/api/v1/quiz/next?source=ranked&tier=advanced');
-		expect(quizNextPath('ranked', '')).toBe('/api/v1/quiz/next?source=ranked');
-		expect(() => quizNextPath('ranked', 'expert')).toThrow(/want core or advanced/);
+		expect(() => quizNextPath('ranked', { tier: 'expert' })).toThrow(/want core or advanced/);
 		expect(cubeQuizNextPath()).toBe('/api/v1/quiz/next?kind=cube');
 	});
 
@@ -192,6 +200,24 @@ describe('quiz API', () => {
 		expect(calls[1].body).toEqual({ id: 4, xgid: 'XGID=abc', action: 'double' });
 	});
 
+	it('asks ranked next for a position pack', async () => {
+		const ranked = { ...position, id: 7 };
+		const fetchFn = vi.fn(async (url: string) => {
+			if (url.endsWith('/api/v1/quiz/next?source=ranked&family=holding')) {
+				return jsonResponse(200, ranked);
+			}
+			return jsonResponse(204, null);
+		});
+		await expect(fetchQuizNext(fetchFn, { family: 'holding' })).resolves.toEqual({
+			kind: 'position',
+			position: ranked
+		});
+		expect(fetchFn).toHaveBeenCalledWith(
+			'/api/v1/quiz/next?source=ranked&family=holding',
+			expect.objectContaining({ headers: { 'Content-Type': 'application/json' } })
+		);
+	});
+
 	it('treats 204 as no miss and surfaces the server error', async () => {
 		await expect(fetchQuizNext(async () => new Response(null, { status: 204 }))).resolves.toEqual({
 			kind: 'empty'
@@ -268,7 +294,9 @@ describe('ranked quiz chrome', () => {
 		expect(QUIZ_LOADING).toBe('Loading a ranked position…');
 		expect(`${quizPlayPrompt(position)} ${QUIZ_LOADING}`).not.toMatch(/missed/i);
 		expect(quizNextPath()).toBe('/api/v1/quiz/next?source=ranked');
-		expect(quizNextPath('ranked', 'advanced')).toBe('/api/v1/quiz/next?source=ranked&tier=advanced');
+		expect(quizNextPath('ranked', { tier: 'advanced' })).toBe(
+			'/api/v1/quiz/next?source=ranked&tier=advanced'
+		);
 	});
 
 	it('maps source and tag onto the existing chrome copy', () => {

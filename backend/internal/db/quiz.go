@@ -284,17 +284,31 @@ ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier, t
 	return res.RowsAffected()
 }
 
+// SetQuizPositionFamily tags a curated row with a position pack.
+func (d *DB) SetQuizPositionFamily(xgid string, dice [2]int, family string) error {
+	_, err := d.sql.Exec(
+		`UPDATE quiz_position SET family=? WHERE xgid=? AND die_one=? AND die_two=?`,
+		family, xgid, dice[0], dice[1],
+	)
+	return err
+}
+
 // RandomQuizPosition returns one active curated position, or nil when the
 // ranked quiz bank has not been populated yet. An empty tier draws from the
-// whole bank. "core" and "advanced" keep only that difficulty.
-func (d *DB) RandomQuizPosition(tier string) (*QuizPosition, error) {
+// whole bank. "core" and "advanced" keep only that difficulty. family, when
+// set, keeps only that position pack (holding, backgame, or prime).
+func (d *DB) RandomQuizPosition(tier, family string) (*QuizPosition, error) {
 	q := `
 SELECT id, xgid, die_one, die_two, tier, active
 FROM quiz_position WHERE active=1 AND turn=1`
-	args := make([]any, 0, 1)
+	args := make([]any, 0, 2)
 	if tier != "" {
 		q += ` AND tier=?`
 		args = append(args, tier)
+	}
+	if family != "" {
+		q += ` AND family=?`
+		args = append(args, family)
 	}
 	q += ` ORDER BY RANDOM() LIMIT 1`
 	return d.scanQuizPosition(d.sql.QueryRow(q, args...))
