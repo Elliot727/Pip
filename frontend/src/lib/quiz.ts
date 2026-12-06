@@ -172,11 +172,24 @@ export function quizMovesRequest(position: ParsedPosition, dice: [number, number
 	};
 }
 
-export async function fetchQuizNext(fetchFn: FetchLike = fetch): Promise<QuizNextResult> {
-	const path = quizNextPath();
+export async function fetchQuizNext(
+	fetchFn: FetchLike = fetch,
+	source: string = QUIZ_SOURCE
+): Promise<QuizNextResult> {
+	const path = quizNextPath(source);
 	const res = await callFetch(fetchFn, path, { headers: { 'Content-Type': 'application/json' } });
 	const body = await readBody(res, path);
 	return parseQuizNext(res.status, body);
+}
+
+/** Mine source keeps the local FSRS schedule; ranked/bot/mixed do not. */
+export function afterQuizAnswer(
+	source: string,
+	position: QuizPosition,
+	grade: QuizGrade,
+	now = Date.now()
+) {
+	if (source === 'mine') rememberMineAnswer(position, grade, now);
 }
 
 export async function submitQuizAnswer(

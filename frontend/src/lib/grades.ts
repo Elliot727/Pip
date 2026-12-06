@@ -18,6 +18,22 @@ export function gradeFromLoss(loss: number): GradeLabel {
 	return 'blunder';
 }
 
+/** Capitalized label for the analyze / quiz candidate list. */
+export function gradeWord(label: string): string {
+	switch (label) {
+		case 'top':
+			return 'Top';
+		case 'good':
+			return 'Good';
+		case 'doubtful':
+			return 'Doubtful';
+		case 'error':
+			return 'Error';
+		default:
+			return 'Blunder';
+	}
+}
+
 /** lossMilli is equity loss ×1000, the unit stored on history events. */
 export function gradeFromMilli(lossMilli: number): GradeLabel {
 	return gradeFromLoss(lossMilli / 1000);
