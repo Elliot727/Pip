@@ -298,6 +298,18 @@ export function fetchRatings() {
 	return req<RatingsResponse>('/api/v1/ratings');
 }
 
+/** Live Glicko for each ladder bot from GET /api/v1/bots. */
+export type LadderBot = {
+	id: string;
+	label: string;
+	rating: number;
+	rd: number;
+};
+
+export function fetchBots() {
+	return req<LadderBot[]>('/api/v1/bots');
+}
+
 export type HistoryResultFilter = 'win' | 'loss' | 'resigned';
 export type HistoryGradeFilter = 'top' | 'good' | 'doubtful' | 'error' | 'blunder';
 
