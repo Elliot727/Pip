@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { encodeXGID, startingBoard, type LocalBoard } from './boardLogic';
-import { frameXGID, formatPositionExport, type ReplayFrame } from './replay';
+import {
+	CUBE_EXPORT_IGNORED,
+	formatCubeMatchExport,
+	formatGameMoves,
+	formatPositionExport,
+	frameXGID,
+	type ReplayFrame
+} from './replay';
+import type { HistoryDetail } from './api';
 
 function frame(partial: Partial<ReplayFrame> & Pick<ReplayFrame, 'kind'>): ReplayFrame {
 	return {
@@ -48,5 +56,111 @@ describe('frameXGID', () => {
 		board.points[6] = 5;
 		const mid = frame({ kind: 'turn', side: 'black', board, dice: [6, 5] });
 		expect(frameXGID(mid)).toBe(encodeXGID(board, 'white', null));
+	});
+});
+
+describe('formatCubeMatchExport', () => {
+	it('does not claim a money game with no cube when the log has neither field', () => {
+		const line = formatCubeMatchExport({});
+		expect(line).toContain(CUBE_EXPORT_IGNORED);
+		expect(line).toContain('Cubeless equity is (2W−1)+(G−g)+(BG−bg).');
+		expect(line).not.toMatch(/no doubling cube/i);
+		expect(line).not.toMatch(/Money game, no doubling cube/i);
+	});
+
+	it('prints match score and cube when those fields are present', () => {
+		expect(
+			formatCubeMatchExport({
+				cubeValue: 2,
+				cubeOwner: 'black',
+				match: {
+					length: 7,
+					scoreWhite: 3,
+					scoreBlack: 2,
+					crawford: true,
+					game: 6,
+					over: false
+				}
+			})
+		).toBe(
+			'7-point match 3–2, Crawford, game 6. Cube 2, on Black. Cubeless equity is (2W−1)+(G−g)+(BG−bg).'
+		);
+	});
+
+	it('prints a money-game cube when there is no match length', () => {
+		expect(formatCubeMatchExport({ cubeValue: 4, cubeOwner: 'white' })).toBe(
+			'Money game. Cube 4, on White. Cubeless equity is (2W−1)+(G−g)+(BG−bg).'
+		);
+	});
+});
+
+describe('history export copy', () => {
+	function detail(over: Partial<HistoryDetail> = {}): HistoryDetail {
+		return {
+			id: 'g1',
+			createdAt: 0,
+			status: 'finished',
+			botName: 'Ply-2',
+			botLevel: 2,
+			first: 'white',
+			plyCount: 1,
+			equity: 0,
+			openW: 3,
+			openB: 1,
+			log: { header: { version: 4, first: 1, botLevel: 2, openW: 3, openB: 1 }, events: [] },
+			...over
+		};
+	}
+
+	it('replaces the false no-cube sentence in a position card', () => {
+		const text = formatPositionExport(frame({ kind: 'start', label: 'Opening position' }), 0, 4);
+		expect(text).toContain(CUBE_EXPORT_IGNORED);
+		expect(text).not.toContain('Money game, no doubling cube');
+	});
+
+	it('puts cube and match on a position card when the frame has them', () => {
+		const text = formatPositionExport(
+			frame({
+				kind: 'start',
+				label: 'Opening position',
+				cubeValue: 1,
+				cubeOwner: 'centre',
+				match: {
+					length: 7,
+					scoreWhite: 0,
+					scoreBlack: 0,
+					crawford: false,
+					game: 1,
+					over: false
+				}
+			}),
+			0,
+			4
+		);
+		expect(text).toContain('7-point match 0–0, game 1.');
+		expect(text).toContain('Cube 1, centred.');
+		expect(text).not.toContain(CUBE_EXPORT_IGNORED);
+	});
+
+	it('puts the same cube/match line on a move-list export', () => {
+		const ignored = formatGameMoves(detail());
+		expect(ignored).toContain(CUBE_EXPORT_IGNORED);
+		expect(ignored).not.toContain('Money game, no doubling cube');
+
+		const withMatch = formatGameMoves(
+			detail({
+				cubeValue: 2,
+				cubeOwner: 'white',
+				match: {
+					length: 7,
+					scoreWhite: 7,
+					scoreBlack: 4,
+					crawford: false,
+					game: 8,
+					over: true
+				}
+			})
+		);
+		expect(withMatch).toContain('7-point match 7–4, match over. Cube 2, on White.');
 	});
 });
