@@ -9,7 +9,7 @@ The name comes from the pip count, the race metric every serious player lives by
 ## The core loop
 
 1. See a position
-2. Choose a move
+2. Choose a move or cube action
 3. Get instant equity feedback and a ranking
 4. Play full games against bots at the strength you choose
 5. Track your errors and patterns over time
@@ -21,24 +21,42 @@ The name comes from the pip count, the race metric every serious player lives by
 - Live move grading after every real human decision
 - Grade bands: top, good, doubtful, error, blunder
 - XGID paste and export so positions are shareable
+- Analyze and quiz trays label **YOU** on the side to move and **BOT** on the other, without rotating the board
+- On a narrow screen, Analyze has **Hide moves** / **Show moves** so the board keeps the space
 
 **Quiz and drills**
 - Ranked quiz drawn from a curated server-side position bank, with a persistent quiz rating
 - Saved-game quiz from your own or the bots' past decisions
 - Drill mode using a browser-local blunder bank scheduled with FSRS-4.5
+- `go run ./cmd/seedquiz` keeps contact and two-sided races; one-sided bear-offs are dropped as trivia
+- **Openings** in the more menu (`/openings`) drills the 15 non-double money-play rolls. The book lives in Go (`GET /api/v1/trainer/opening`)
 
 **Bot practice**
-- Full cubeless money games against a 14-rung bot ladder, from a random mover up to 3-ply search with Monte Carlo rollouts
-- Seeded games for reproducible dice
+- Full games against a 14-rung bot ladder, from a random mover up to 3-ply search with Monte Carlo rollouts
+- **Game type** in the chrome: **Money** or **7-pt** (Crawford match)
+- **Double** and **Roll** ghost buttons when it is your turn to offer the cube or throw; the bot takes or drops a double immediately
+- Checkers move by click or drag; destinations still come from the server's legal list
+- **Resign** is a ghost button next to **New game**. One click arms **Cancel** / **Confirm resign** in that same row (no native dialog). A resign is a rated loss
+- Result card: seed in the stats row, **Copy seed**, **Rematch (same dice)**. The XGID bar has a **Seed** field and **Play seed**. Seeds stay as decimal digits so int64 values are not rounded
+- When the API is down, **New game** reads **Retry** (same on the loading overlay)
+- Bot picker shows live Glicko as `1670 ±80` from `GET /api/v1/bots`; ply labels stay until that answers
+- Theme picker caption: **Board colours, not bot personality.**
 - Bot-vs-bot spectator mode
-- Resign, which is recorded as a rated loss
+- Phone layout: 44px chrome controls, more menu as a bottom sheet, HUD that leaves the board the remaining height
+- Chrome loads Inter from Google Fonts in `+layout.svelte`, so the declared stack is what you see
 
 **History and improvement**
 - Every game is stored as a compact binary log in SQLite
 - Post-game review with an equity graph, grades, coach skill tags (hit, prime, race, bear off, anchor and so on), and a copyable XGID for any step
+- **Copy position**, **Copy moves**, and **Export all (.md)** print cube and match when those fields exist. They do not say "no doubling cube"
 - Filter history by bot, result, date, and minimum grade
 - Checker PR (average equity loss on your checker decisions, x1000)
-- Glicko-2 ratings for you and every bot on the ladder
+- Glicko-2 ratings for you and every bot on the ladder, updated once per money game or finished match
+- Ratings → **You** plots **Your Glicko rating over time**
+- Idle ratings age RD on backend start (seven-day Glicko periods, RD capped at 350)
+- Keyboard: Escape deselects, `u` / `z` undo a partial play, spectator arrows step replay. Ignored while typing in a field
+- Replay chrome is named (**Previous turn**, **Pause replay** / **Play replay**, **Next turn**, **Exit spectator**). Result and ratings dialogs trap focus; board points have labels
+- Vitest coverage includes BotPicker, ThemePicker, and EquityGraph plus the API, keyboard, and a11y helpers
 
 ## Bot ladder
 
@@ -82,13 +100,13 @@ Doubtful or worse goes into the blunder bank.
 ```
 ┌──────────────────────┐        HTTP / JSON         ┌──────────────────────┐
 │  SvelteKit frontend  │ ←────────────────────────→ │  Go API (backend)    │
-│  board UI, drill,    │                            │  rules, cubeless eval│
-│  spectator, history  │                            │  0-4 ply, rollouts   │
-│  blunder bank (local)│                            │  sessions, SQLite    │
+│  board, openings,    │                            │  rules, cube, match  │
+│  spectator, history  │                            │  cubeless eval       │
+│  blunder bank (local)│                            │  0-4 ply, SQLite     │
 └──────────────────────┘                            └──────────────────────┘
 ```
 
-The frontend is deliberately thin. Rules, search, analysis, and bot play all live in Go, and the board only highlights destinations from the legal move list the server returns. The in-house engine in `backend/internal/bg` provides static evaluation, cubeless W/G/BG and money equity, 0 to 4 ply search, and Monte Carlo rollouts.
+The frontend is deliberately thin. Rules, search, analysis, bot play, the opening book, and ratings all live in Go. The board only highlights destinations from the legal move list the server returns. The in-house engine in `backend/internal/bg` provides static evaluation, cubeless W/G/BG and money equity, 0 to 4 ply search, and Monte Carlo rollouts. Production is a static SvelteKit build plus the Go binary behind Caddy on one origin.
 
 ```
 Pip/
@@ -116,9 +134,25 @@ make backend
 make frontend
 ```
 
-The frontend is served at http://localhost:5173.
+The frontend is served at http://localhost:5173. Vite proxies `/api` and `/health` to the Go process on `:8080`. Leave `VITE_API_URL` unset in development.
 
 Game history and ratings are stored in SQLite at `~/.pip/pip.db`. Set `PIP_DB` to use a different path.
+
+```bash
+# Frontend tests
+cd frontend && npm test
+
+# Backend tests
+cd backend && go test ./...
+```
+
+Same-origin Docker (UI and API on http://localhost:8080, SQLite in a volume):
+
+```bash
+docker compose up --build
+```
+
+Do not set `VITE_API_URL` for that recipe. Details are in `frontend/README.md`.
 
 ### Other make targets
 
@@ -139,7 +173,7 @@ cd backend
 go run ./cmd/seedquiz
 ```
 
-This adds a reproducible starting bank (500 core and 500 advanced positions by default) from legal self-play positions scored by the same static evaluator used for grading. It is safe to re-run.
+This adds a reproducible starting bank (500 core and 500 advanced positions by default) from legal self-play positions scored by the same static evaluator used for grading. Only contact and two-sided races are kept. It is safe to re-run.
 
 ### Calibrating bot ratings
 
@@ -152,9 +186,13 @@ All routes are registered in `backend/internal/api/server.go`.
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/health` | Liveness |
-| POST | `/api/v1/game/start` | Start a money game vs a ladder bot, with optional dice `seed` |
+| POST | `/api/v1/game/start` | Start a game vs a ladder bot. Optional dice `seed` (JSON number, int64 digits) and `matchLength` (7 for Crawford) |
 | GET | `/api/v1/game/{id}` | Current game state |
 | POST | `/api/v1/game/{id}/move` | Human (White) move; server answers with the bot |
+| POST | `/api/v1/game/{id}/double` | Offer the cube before rolling; the bot takes or drops |
+| POST | `/api/v1/game/{id}/roll` | Roll after a cube decision |
+| POST | `/api/v1/game/{id}/take` | Take a bot double |
+| POST | `/api/v1/game/{id}/drop` | Drop a bot double |
 | POST | `/api/v1/game/{id}/resign` | Resign, recorded as a rated loss |
 | POST | `/api/v1/game/xgid` | Start a session from an XGID |
 | POST | `/api/v1/xgid/encode` | XGID for a live game |
@@ -169,7 +207,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | GET | `/api/v1/ratings/human/history` | Human rating after each rated game |
 | GET | `/api/v1/bots` | The ladder with ratings |
 | GET | `/api/v1/config/grades` | Grade bands |
-| GET | `/api/v1/trainer/opening` | Legal moves for a non-double opening roll (`d1`, `d2`) |
+| GET | `/api/v1/trainer/opening` | Money-play opening book: `index=0…14`, or `d1` and `d2` |
 | GET | `/api/v1/quiz/next` | Next quiz position (`source=ranked`, `mine`, `bot`, or `mixed`) |
 | POST | `/api/v1/quiz/answer` | Grade one played turn |
 | GET | `/api/v1/quiz/rating` | Quiz rating and attempt history |
@@ -177,15 +215,16 @@ All routes are registered in `backend/internal/api/server.go`.
 
 ## Current limits
 
-- Cubeless money play only. There is no doubling cube and no match score
-- No match play
 - The human always plays White
+- Live **Double** / **Roll** are shipped; there is no take/drop chrome when the bot offers the cube, and no cube-decision trainer
+- Checker search is still cubeless; the cube on the board is the live stake, not a cubeful search
+- Live play is Jacoby on, beavers off. Imported money XGID rules bits are honored
 - No user accounts. The blunder bank lives in the browser; game history and ratings live in the backend SQLite database
 
 ## Roadmap
 
-- Doubling cube and cube decision trainer
-- 7-point Crawford matches (opt-in), with Jacoby on and beavers off for live play. Imported money XGID rules bits are honored.
+- Take/drop chrome for a bot double, and a cube decision trainer
+- Cubeful checker search
 - Bot styles such as passive priming or pure race
 - Match file import (`.mat` / XG) to extract quiz positions
 - Theme packs such as holding games and backgames
