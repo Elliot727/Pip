@@ -786,6 +786,7 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 				}
 				if s.botDoubles(sess) {
 					sess.PendingDouble = sess.botColor()
+					sess.appendDouble(sess.botColor())
 					sess.HumanTurn = true
 					sess.Message += " Bot doubles."
 					return

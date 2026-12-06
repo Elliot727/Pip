@@ -10,15 +10,33 @@ import (
 )
 
 func (s *Session) initLog(openW, openB int8, first bg.Color) {
+	flags := uint8(0)
+	if s.MatchLength > 0 {
+		flags = gamelog.FlagMatch
+	}
 	s.LogHeader = gamelog.Header{
-		Version:  gamelog.VersionV4,
-		Analysis: 1,
-		First:    gamelog.SideFromColor(first),
-		BotLevel: 2,
-		OpenW:    uint8(openW),
-		OpenB:    uint8(openB),
+		Version:     gamelog.VersionV5,
+		Flags:       flags,
+		Analysis:    1,
+		First:       gamelog.SideFromColor(first),
+		BotLevel:    2,
+		OpenW:       uint8(openW),
+		OpenB:       uint8(openB),
+		MatchLength: u8(s.MatchLength),
+		ScoreWhite:  u8(s.ScoreWhite),
+		ScoreBlack:  u8(s.ScoreBlack),
 	}
 	s.LogEvents = nil
+}
+
+func u8(n int) uint8 {
+	if n < 0 {
+		return 0
+	}
+	if n > 255 {
+		return 255
+	}
+	return uint8(n)
 }
 
 func (s *Session) appendTurn(side bg.Color, d1, d2 int8, plays []bg.Play, before float64, decision bool, analysis *bg.MoveAnalysis) {
@@ -88,6 +106,37 @@ func (s *Session) appendEnd() {
 		Kind:        gamelog.KindEnd,
 		Winner:      w,
 		EquityMilli: gamelog.EquityMilli(eq),
+		Points:      u8(s.Points),
+		Cube:        u8(s.Board.CubeStake()),
+		Owner:       gamelog.OwnerFromCube(s.Board.CubeOwner),
+	})
+}
+
+func (s *Session) appendDouble(by bg.Color) {
+	s.LogEvents = append(s.LogEvents, gamelog.Event{
+		Kind:  gamelog.KindDouble,
+		Side:  gamelog.SideFromColor(by),
+		Cube:  u8(s.Board.CubeStake()),
+		Owner: gamelog.OwnerFromCube(s.Board.CubeOwner),
+	})
+}
+
+func (s *Session) appendTake(taker bg.Color) {
+	s.LogEvents = append(s.LogEvents, gamelog.Event{
+		Kind:  gamelog.KindTake,
+		Side:  gamelog.SideFromColor(taker),
+		Cube:  u8(s.Board.CubeStake()),
+		Owner: gamelog.OwnerFromCube(s.Board.CubeOwner),
+	})
+}
+
+func (s *Session) appendDrop(dropper bg.Color, points int) {
+	s.LogEvents = append(s.LogEvents, gamelog.Event{
+		Kind:   gamelog.KindDrop,
+		Side:   gamelog.SideFromColor(dropper),
+		Cube:   u8(s.Board.CubeStake()),
+		Owner:  gamelog.OwnerFromCube(s.Board.CubeOwner),
+		Points: u8(points),
 	})
 }
 

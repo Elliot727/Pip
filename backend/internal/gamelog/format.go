@@ -10,7 +10,7 @@
 //	  botLvl u8    = 2 → 2-ply hard
 //	  openW  u8    = opening die white (1-6)
 //	  openB  u8    = opening die black (1-6)
-//	  reserved[6]
+//	  reserved[6]  v5: analysis, matchLen, scoreW, scoreB, 0, 0
 //
 //	Then zero or more events:
 //	  kind u8
@@ -19,6 +19,10 @@
 //	        and the same 5×u16 after each candidate's loss.
 //	    2 = pass: side u8, d1 u8, d2 u8
 //	    3 = end:  winner u8 (1/2/0), equity_milli i16 LE
+//	        v5 also: points u8, cube u8, owner u8 (0 centre, 1 white, 2 black)
+//	    4 = double (v5): side u8, cube u8 (value before take), owner u8
+//	    5 = take   (v5): side u8 (taker), cube u8 (new value), owner u8
+//	    6 = drop   (v5): side u8 (dropper), cube u8, owner u8, points u8
 //
 // from/to: 0 = bar (from) or off (to), 1-24 = points. Same as the live API.
 package gamelog
@@ -38,23 +42,33 @@ const (
 	VersionV2 = 2
 	VersionV3 = 3
 	VersionV4 = 4
+	VersionV5 = 5
 
-	KindTurn = 1
-	KindPass = 2
-	KindEnd  = 3
+	KindTurn   = 1
+	KindPass   = 2
+	KindEnd    = 3
+	KindDouble = 4
+	KindTake   = 5
+	KindDrop   = 6
 
 	SideWhite = 1
 	SideBlack = 2
+
+	// FlagMatch is header flags bit0: 0 money, 1 match.
+	FlagMatch = 1
 )
 
 type Header struct {
-	Version  uint8 `json:"version"`
-	Flags    uint8 `json:"flags"`
-	First    uint8 `json:"first"` // who moved first
-	BotLevel uint8 `json:"botLevel"`
-	OpenW    uint8 `json:"openW"`
-	OpenB    uint8 `json:"openB"`
-	Analysis uint8 `json:"analysis,omitempty"` // 1 = full static checker analysis v1
+	Version     uint8 `json:"version"`
+	Flags       uint8 `json:"flags"`
+	First       uint8 `json:"first"` // who moved first
+	BotLevel    uint8 `json:"botLevel"`
+	OpenW       uint8 `json:"openW"`
+	OpenB       uint8 `json:"openB"`
+	Analysis    uint8 `json:"analysis,omitempty"` // 1 = full static checker analysis v1
+	MatchLength uint8 `json:"matchLength,omitempty"`
+	ScoreWhite  uint8 `json:"scoreWhite,omitempty"`
+	ScoreBlack  uint8 `json:"scoreBlack,omitempty"`
 }
 
 type Play struct {
@@ -74,7 +88,7 @@ type Candidate struct {
 }
 
 type Event struct {
-	Kind              uint8       `json:"kind"` // 1 turn 2 pass 3 end
+	Kind              uint8       `json:"kind"` // 1 turn 2 pass 3 end 4 double 5 take 6 drop
 	Side              uint8       `json:"side,omitempty"`
 	D1                uint8       `json:"d1,omitempty"`
 	D2                uint8       `json:"d2,omitempty"`
@@ -94,6 +108,25 @@ type Event struct {
 	LoseBgMilli       uint16      `json:"loseBgMilli,omitempty"`
 	Candidates        []Candidate `json:"candidates,omitempty"`
 	Winner            uint8       `json:"winner,omitempty"`
+	Cube              uint8       `json:"cube,omitempty"`   // 1–64
+	Owner             uint8       `json:"owner,omitempty"`  // 0 centre, 1 white, 2 black
+	Points            uint8       `json:"points,omitempty"` // match/money points for drop or end
+}
+
+func knownVersion(v uint8) bool {
+	return v >= VersionV1 && v <= VersionV5
+}
+
+// OwnerFromCube maps a live cube owner onto the log's 0/1/2 byte.
+func OwnerFromCube(o bg.CubeOwner) uint8 {
+	switch o {
+	case bg.CubeWhite:
+		return SideWhite
+	case bg.CubeBlack:
+		return SideBlack
+	default:
+		return 0
+	}
 }
 
 type Log struct {
@@ -196,8 +229,8 @@ func PlaysFromBG(ps []bg.Play) []Play {
 }
 
 func Encode(h Header, events []Event) ([]byte, error) {
-	if h.Version != VersionV1 && h.Version != VersionV2 && h.Version != VersionV3 && h.Version != VersionV4 {
-		h.Version = VersionV4
+	if !knownVersion(h.Version) {
+		h.Version = VersionV5
 	}
 	buf := bytes.NewBuffer(make([]byte, 0, 16+len(events)*12))
 	buf.WriteString(Magic)
@@ -207,7 +240,13 @@ func Encode(h Header, events []Event) ([]byte, error) {
 	_ = buf.WriteByte(h.BotLevel)
 	_ = buf.WriteByte(h.OpenW)
 	_ = buf.WriteByte(h.OpenB)
-	buf.Write([]byte{h.Analysis, 0, 0, 0, 0, 0}) // reserved to 16 bytes total
+	pad := []byte{h.Analysis, 0, 0, 0, 0, 0}
+	if h.Version >= VersionV5 {
+		pad[1] = h.MatchLength
+		pad[2] = h.ScoreWhite
+		pad[3] = h.ScoreBlack
+	}
+	buf.Write(pad) // reserved to 16 bytes total
 
 	for _, e := range events {
 		if err := writeEvent(buf, e, h.Version); err != nil {
@@ -292,6 +331,26 @@ func writeEvent(w *bytes.Buffer, e Event, version uint8) error {
 		var em [2]byte
 		binary.LittleEndian.PutUint16(em[:], uint16(e.EquityMilli))
 		_, _ = w.Write(em[:])
+		if version >= VersionV5 {
+			_ = w.WriteByte(e.Points)
+			_ = w.WriteByte(e.Cube)
+			_ = w.WriteByte(e.Owner)
+		}
+	case KindDouble, KindTake:
+		if version < VersionV5 {
+			return fmt.Errorf("cube event kind %d requires v5", e.Kind)
+		}
+		_ = w.WriteByte(e.Side)
+		_ = w.WriteByte(e.Cube)
+		_ = w.WriteByte(e.Owner)
+	case KindDrop:
+		if version < VersionV5 {
+			return fmt.Errorf("cube event kind %d requires v5", e.Kind)
+		}
+		_ = w.WriteByte(e.Side)
+		_ = w.WriteByte(e.Cube)
+		_ = w.WriteByte(e.Owner)
+		_ = w.WriteByte(e.Points)
 	default:
 		return fmt.Errorf("unknown event kind %d", e.Kind)
 	}
@@ -314,8 +373,13 @@ func Decode(data []byte) (*Log, error) {
 		OpenB:    data[9],
 		Analysis: data[10],
 	}
-	if h.Version != VersionV1 && h.Version != VersionV2 && h.Version != VersionV3 && h.Version != VersionV4 {
+	if !knownVersion(h.Version) {
 		return nil, fmt.Errorf("unsupported version %d", h.Version)
+	}
+	if h.Version >= VersionV5 {
+		h.MatchLength = data[11]
+		h.ScoreWhite = data[12]
+		h.ScoreBlack = data[13]
 	}
 	r := bytes.NewReader(data[16:])
 	var events []Event
@@ -452,6 +516,46 @@ func readEvent(r *bytes.Reader, version uint8) (Event, error) {
 			return Event{}, err
 		}
 		e.EquityMilli = int16(binary.LittleEndian.Uint16(em[:]))
+		if version >= VersionV5 {
+			if e.Points, err = r.ReadByte(); err != nil {
+				return Event{}, err
+			}
+			if e.Cube, err = r.ReadByte(); err != nil {
+				return Event{}, err
+			}
+			if e.Owner, err = r.ReadByte(); err != nil {
+				return Event{}, err
+			}
+		}
+	case KindDouble, KindTake:
+		if version < VersionV5 {
+			return Event{}, fmt.Errorf("unknown kind %d", kind)
+		}
+		if e.Side, err = r.ReadByte(); err != nil {
+			return Event{}, err
+		}
+		if e.Cube, err = r.ReadByte(); err != nil {
+			return Event{}, err
+		}
+		if e.Owner, err = r.ReadByte(); err != nil {
+			return Event{}, err
+		}
+	case KindDrop:
+		if version < VersionV5 {
+			return Event{}, fmt.Errorf("unknown kind %d", kind)
+		}
+		if e.Side, err = r.ReadByte(); err != nil {
+			return Event{}, err
+		}
+		if e.Cube, err = r.ReadByte(); err != nil {
+			return Event{}, err
+		}
+		if e.Owner, err = r.ReadByte(); err != nil {
+			return Event{}, err
+		}
+		if e.Points, err = r.ReadByte(); err != nil {
+			return Event{}, err
+		}
 	default:
 		return Event{}, fmt.Errorf("unknown kind %d", kind)
 	}

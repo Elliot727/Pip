@@ -49,12 +49,14 @@ func (s *Store) Double(id string) (*Session, error) {
 	if err := sess.Board.OfferDouble(sess.human(), sess.PendingDouble); err != nil {
 		return nil, err
 	}
+	sess.appendDouble(sess.human())
 	view := sess.cubeView()
 	market := bg.EvaluateCube(&view)
 	if market.DoubleTake <= market.DoublePass {
 		if err := sess.Board.TakeDouble(sess.human()); err != nil {
 			return nil, err
 		}
+		sess.appendTake(sess.botColor())
 		sess.PendingDouble = bg.None
 		sess.HumanTurn = true
 		sess.Message = "You double. Bot takes."
@@ -65,6 +67,7 @@ func (s *Store) Double(id string) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	sess.appendDrop(sess.botColor(), points)
 	sess.PendingDouble = bg.None
 	sess.GameOver = true
 	sess.HumanTurn = false
@@ -140,6 +143,7 @@ func (s *Store) Take(id string) (*Session, error) {
 	if err := sess.Board.TakeDouble(sess.botColor()); err != nil {
 		return nil, err
 	}
+	sess.appendTake(sess.human())
 	sess.PendingDouble = bg.None
 	sess.BotTurns = nil
 	sess.pendingWhitePass = nil
@@ -173,6 +177,7 @@ func (s *Store) Drop(id string) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	sess.appendDrop(sess.human(), points)
 	sess.PendingDouble = bg.None
 	sess.GameOver = true
 	sess.HumanTurn = false
