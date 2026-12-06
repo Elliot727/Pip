@@ -39,7 +39,7 @@ func EvaluateCube(b *Board) CubeDecision {
 		d = matchMarket(b, p)
 	} else {
 		turned := b.normalizedCube() > 1
-		d = moneyMarket(p, turned && exclusiveOwner(b), b.Jacoby() && !turned)
+		d = moneyMarket(p, cubeAccessOf(b), b.Jacoby() && !turned)
 	}
 	if !canOfferCube(b) {
 		d.Action = ActionNoDouble
@@ -72,6 +72,36 @@ func exclusiveOwner(b *Board) bool {
 	}
 }
 
+// cubeAccess is who holds the cube, from the side to move.
+type cubeAccess int
+
+const (
+	cubeCentered cubeAccess = iota
+	cubePlayerOwned
+	cubeOppOwned
+)
+
+func cubeAccessOf(b *Board) cubeAccess {
+	if b.normalizedCube() <= 1 || b.CubeOwner == CubeCentre {
+		return cubeCentered
+	}
+	if exclusiveOwner(b) {
+		return cubePlayerOwned
+	}
+	return cubeOppOwned
+}
+
+func noDoubleEquity(player, center, opp float64, access cubeAccess) float64 {
+	switch access {
+	case cubePlayerOwned:
+		return player
+	case cubeOppOwned:
+		return opp
+	default:
+		return center
+	}
+}
+
 func canOfferCube(b *Board) bool {
 	if b.Crawford || b.rolled() || b.normalizedCube() >= CubeMax {
 		return false
@@ -82,16 +112,12 @@ func canOfferCube(b *Board) bool {
 // moneyMarket. jacobyVoid is set only while the stake is still 1: a pass
 // or an unturned game scores no gammon. Taking turns the cube, so the take
 // price always includes gammons.
-func moneyMarket(p Probs, owned, jacobyVoid bool) CubeDecision {
+func moneyMarket(p Probs, access cubeAccess, jacobyVoid bool) CubeDecision {
 	np, nW, nL := winLoss(p, jacobyVoid)
-	player, center, _ := janowski(np, nW, nL, JanowskiCubeLife)
-	noDouble := center
-	if owned {
-		noDouble = player
-	}
+	player, center, opp := janowski(np, nW, nL, JanowskiCubeLife)
 	tp, tW, tL := winLoss(p, false)
-	_, _, opp := janowski(tp, tW, tL, JanowskiCubeLife)
-	return finishMarket(noDouble, 2*opp, 1)
+	_, _, takeOpp := janowski(tp, tW, tL, JanowskiCubeLife)
+	return finishMarket(noDoubleEquity(player, center, opp, access), 2*takeOpp, 1)
 }
 
 func winLoss(p Probs, singles bool) (prob, W, L float64) {
@@ -163,7 +189,7 @@ func matchMarket(b *Board, p Probs) CubeDecision {
 	pAway, oAway := playerAways(b)
 	crawford, post := cubePhase(b)
 	c := int(b.normalizedCube())
-	noDouble, pass := cubefulOwn(p, pAway, oAway, c, exclusiveOwner(b), crawford, post)
+	noDouble, pass := cubefulOwn(p, pAway, oAway, c, cubeAccessOf(b), crawford, post)
 	take := cubefulOpp(p, pAway, oAway, 2*c, crawford, post)
 	return finishMarket(noDouble, take, pass)
 }
@@ -197,13 +223,10 @@ func cubeLife(pAway, oAway, stake int, crawford bool) float64 {
 	return JanowskiCubeLife
 }
 
-func cubefulOwn(p Probs, pAway, oAway, stake int, owned, crawford, post bool) (noDouble, pass float64) {
+func cubefulOwn(p Probs, pAway, oAway, stake int, access cubeAccess, crawford, post bool) (noDouble, pass float64) {
 	prob, W, L, hi, lo := matchNorm(p, pAway, oAway, stake, crawford, post)
-	player, center, _ := janowski(prob, W, L, cubeLife(pAway, oAway, stake, crawford))
-	e := center
-	if owned {
-		e = player
-	}
+	player, center, opp := janowski(prob, W, L, cubeLife(pAway, oAway, stake, crawford))
+	e := noDoubleEquity(player, center, opp, access)
 	return toMWC(e, hi, lo), hi
 }
 
