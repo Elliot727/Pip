@@ -26,7 +26,7 @@ The name comes from the pip count, the race metric every serious player lives by
 
 **Quiz and drills**
 - Ranked quiz drawn from a curated server-side position bank, with a persistent quiz rating
-- Saved-game quiz from your own or the bots' past decisions
+- Saved-game quiz from your own or the bots' past decisions, with an optional skill tag
 - Drill mode using a browser-local blunder bank scheduled with FSRS-4.5, with a card list, tag filter, delete, and JSON backup
 - `go run ./cmd/seedquiz` keeps contact and two-sided races; one-sided bear-offs are dropped as trivia
 - **Openings** in the more menu (`/openings`) drills the 15 non-double money-play rolls. The book lives in Go (`GET /api/v1/trainer/opening`)
@@ -221,7 +221,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | GET | `/api/v1/bots` | The ladder with ratings |
 | GET | `/api/v1/config/grades` | Grade bands |
 | GET | `/api/v1/trainer/opening` | Money-play opening book: `index=0…14`, or `d1` and `d2` |
-| GET | `/api/v1/quiz/next` | Next quiz position (`source=ranked`, `mine`, `bot`, or `mixed`; `kind=cube` or `mode=cube` for the cube trainer) |
+| GET | `/api/v1/quiz/next` | Next quiz position (`source=ranked`, `mine`, `bot`, or `mixed`; optional `tier` and `tag`; `kind=cube` or `mode=cube` for the cube trainer) |
 | POST | `/api/v1/quiz/answer` | Grade one played turn, or a cube action (`no-double`, `double`, `take`, `drop`) |
 | GET | `/api/v1/quiz/rating` | Quiz rating and attempt history |
 | POST | `/api/v1/spectate` | Bot-vs-bot game as playback frames |
