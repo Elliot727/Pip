@@ -2,6 +2,7 @@
 	import { offTrayPoint, type FlySpec, type LocalBoard } from '$lib/boardLogic';
 	import type { Play } from '$lib/api';
 	import { cubeFaceLabel, cubeOwnerOf, normalizedCubeValue } from '$lib/cube';
+	import { barAriaLabel, diceLiveText, pointAriaLabel, trayAriaLabel } from '$lib/a11y';
 
 	type Props = {
 		board: LocalBoard;
@@ -57,6 +58,13 @@
 	const cubeSide = $derived(cubeOwnerOf(cubeOwner));
 	const cubeLabel = $derived(cubeFaceLabel(cubeFace, cubeSide, pendingDouble));
 	const showDice = $derived(dice[0] >= 1 && dice[1] >= 1);
+	const diceStatus = $derived(diceLiveText(dice, diceUsed, turn));
+	const barLabel = $derived(barAriaLabel(displayBar('w'), displayBar('b')));
+
+	function pointLabel(p: number): string {
+		const s = stack(p);
+		return pointAriaLabel(p, s.n, s.color);
+	}
 
 	const whiteOff = $derived(offTrayPoint(turn, selectableTo, 'white'));
 	const blackOff = $derived(offTrayPoint(turn, selectableTo, 'black'));
@@ -343,11 +351,11 @@
 						class:analysis-best={analysisBestPoints.includes(p)}
 						class:analysis-played={analysisPlayedPoints.includes(p)}
 						class:sel={selectedFrom === p}
-						
 						data-slot="p-{p}"
+						aria-label={pointLabel(p)}
 						onclick={() => onPoint(p)}
 					>
-						<span class="num">{p}</span>
+						<span class="num" aria-hidden="true">{p}</span>
 						{#each Array(Math.min(s.n, 5)) as _, j}
 							<span class="chk {s.color}" style:--j={j}></span>
 						{/each}
@@ -363,6 +371,7 @@
 				class="bar"
 				class:from={selectableFrom.includes(0)}
 				class:sel={selectedFrom === 0}
+				aria-label={barLabel}
 				onclick={() => onPoint(0)}
 			>
 				<span class="bar-half" data-slot="bar-b">
@@ -391,11 +400,11 @@
 						class:analysis-best={analysisBestPoints.includes(p)}
 						class:analysis-played={analysisPlayedPoints.includes(p)}
 						class:sel={selectedFrom === p}
-						
 						data-slot="p-{p}"
+						aria-label={pointLabel(p)}
 						onclick={() => onPoint(p)}
 					>
-						<span class="num">{p}</span>
+						<span class="num" aria-hidden="true">{p}</span>
 						{#each Array(Math.min(s.n, 5)) as _, j}
 							<span class="chk {s.color}" style:--j={j}></span>
 						{/each}
@@ -420,10 +429,16 @@
 			{/if}
 			<!-- Key forces a full remount on every roll so a shared face still re-animates as a fresh die -->
 			{#if showDice}
-				<div class="dice" class:bot-roll={turn === 'black'}>
+				<div
+					class="dice"
+					class:bot-roll={turn === 'black'}
+					role="status"
+					aria-live="polite"
+					aria-label={diceStatus}
+				>
 					{#key `${diceKey}-${dice[0]}-${dice[1]}-${turn}`}
 						{#each dice as d, i}
-							<div class="die toss" class:used={diceUsed[i]} style:--d={i} aria-label="Die {d}{diceUsed[i] ? ', used' : ', available'}">
+							<div class="die toss" class:used={diceUsed[i]} style:--d={i} aria-hidden="true">
 								{#each diePips(d) as pip}
 									<span class="pip" style:grid-area={pip}></span>
 								{/each}
@@ -435,7 +450,7 @@
 			{#if movesLeft > 0 && turn === 'white' && !gameOver}
 				<span class="moves">{movesLeft} left</span>
 			{/if}
-			<span class="pill" class:you={turn === 'white' && !gameOver} class:bot={turn === 'black' && !gameOver}>
+			<span class="pill" class:you={turn === 'white' && !gameOver} class:bot={turn === 'black' && !gameOver} role="status">
 				{#if gameOver}
 					GAME OVER
 				{:else if statusLine}
@@ -462,8 +477,8 @@
 						class:sel={selectedFrom === p}
 						class:analysis-best={analysisBestPoints.includes(p)}
 						class:analysis-played={analysisPlayedPoints.includes(p)}
-						
 						data-slot="p-{p}"
+						aria-label={pointLabel(p)}
 						onclick={() => onPoint(p)}
 					>
 						{#each Array(Math.min(s.n, 5)) as _, j}
@@ -472,7 +487,7 @@
 						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
 						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
 						{#if s.n > 5}<span class="cnt botc">{s.n}</span>{/if}
-						<span class="num">{p}</span>
+						<span class="num" aria-hidden="true">{p}</span>
 					</button>
 				{/each}
 			</div>
@@ -492,8 +507,8 @@
 						class:analysis-best={analysisBestPoints.includes(p)}
 						class:analysis-played={analysisPlayedPoints.includes(p)}
 						class:sel={selectedFrom === p}
-						
 						data-slot="p-{p}"
+						aria-label={pointLabel(p)}
 						onclick={() => onPoint(p)}
 					>
 						{#each Array(Math.min(s.n, 5)) as _, j}
@@ -502,7 +517,7 @@
 						{#if selectableFrom.includes(p)}<span class="point-indicator from-indicator" aria-hidden="true"></span>{/if}
 						{#if selectableTo.includes(p)}<span class="point-indicator to-indicator" aria-hidden="true"></span>{/if}
 						{#if s.n > 5}<span class="cnt botc">{s.n}</span>{/if}
-						<span class="num">{p}</span>
+						<span class="num" aria-hidden="true">{p}</span>
 					</button>
 				{/each}
 			</div>
@@ -516,6 +531,7 @@
 			class="tray bot-tray"
 			class:glow={blackOff !== null}
 			data-slot="off-b"
+			aria-label={trayAriaLabel('bot', offB)}
 			onclick={() => {
 				if (blackOff !== null) onPoint(blackOff);
 			}}
@@ -557,6 +573,7 @@
 			class:glow={whiteOff !== null}
 			class:off-locked={whiteOff === null}
 			data-slot="off-w"
+			aria-label={trayAriaLabel('you', offW)}
 			onclick={() => {
 				if (whiteOff !== null) onPoint(whiteOff);
 			}}

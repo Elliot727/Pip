@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { fetchQuizRating, fetchRatings, type PlayerRating, type PairStat, type QuizAttempt } from '$lib/api';
+	import { trapFocus } from '$lib/a11y';
 
 	type Props = {
 		open: boolean;
@@ -14,9 +15,15 @@
 	let tab = $state('ladder' as 'ladder' | 'pairs' | 'quiz');
 	let quizRating = $state(1500);
 	let quizAttempts = $state([] as QuizAttempt[]);
+	let panelEl: HTMLDivElement | undefined = $state();
 
 	$effect(() => {
 		if (open) void load();
+	});
+
+	$effect(() => {
+		if (!open || !panelEl) return;
+		return trapFocus(panelEl, onClose);
 	});
 
 	async function load() {
@@ -41,7 +48,7 @@
 	}
 
 	function onKey(e: KeyboardEvent) {
-		if (e.key === 'Escape') onClose();
+		if (open && e.key === 'Escape') onClose();
 	}
 
 	function quizChange(attempt: QuizAttempt) {
@@ -63,19 +70,26 @@
 
 {#if open}
 	<button type="button" class="backdrop" aria-label="Close ratings" onclick={onClose}></button>
-	<div class="panel" role="dialog" aria-label="Glicko-2 ratings">
+	<div
+		class="panel"
+		bind:this={panelEl}
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="ratings-title"
+		tabindex="-1"
+	>
 		<header>
 			<div>
-				<h2>Ratings</h2>
+				<h2 id="ratings-title">Ratings</h2>
 				<p class="sub">Glicko-2 · you + bot ladder · updated after every game</p>
 			</div>
 			<button type="button" class="ghost" onclick={onClose}>Close</button>
 		</header>
 
-		<div class="tabs">
-			<button type="button" class:on={tab === 'ladder'} onclick={() => (tab = 'ladder')}>Ladder</button>
-			<button type="button" class:on={tab === 'pairs'} onclick={() => (tab = 'pairs')}>H2H</button>
-			<button type="button" class:on={tab === 'quiz'} onclick={() => (tab = 'quiz')}>Quiz</button>
+		<div class="tabs" role="tablist" aria-label="Ratings views">
+			<button type="button" role="tab" aria-selected={tab === 'ladder'} class:on={tab === 'ladder'} onclick={() => (tab = 'ladder')}>Ladder</button>
+			<button type="button" role="tab" aria-selected={tab === 'pairs'} class:on={tab === 'pairs'} onclick={() => (tab = 'pairs')}>H2H</button>
+			<button type="button" role="tab" aria-selected={tab === 'quiz'} class:on={tab === 'quiz'} onclick={() => (tab = 'quiz')}>Quiz</button>
 			<button type="button" class="ghost refresh" onclick={() => load()} disabled={loading}>
 				{loading ? '…' : 'Refresh'}
 			</button>
