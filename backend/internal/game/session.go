@@ -1,6 +1,7 @@
 package game
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -93,9 +94,15 @@ type MoveGrade struct {
 	BestWin    float64   `json:"bestWin,omitempty"`
 	BestGammon float64   `json:"bestGammon,omitempty"`
 	BestBg     float64   `json:"bestBg,omitempty"`
-	Kind       string    `json:"kind,omitempty"`
-	CubeAction string    `json:"cubeAction,omitempty"`
-	BestAction string    `json:"bestAction,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	CubeAction string `json:"cubeAction,omitempty"`
+	BestAction string `json:"bestAction,omitempty"`
+	// Engine is "static" or the opponent ladder id used to rank a checker play.
+	Engine     string  `json:"engine,omitempty"`
+	StaticRank int     `json:"staticRank,omitempty"`
+	StaticLoss float64 `json:"staticLoss,omitempty"`
+	SearchRank int     `json:"searchRank,omitempty"`
+	SearchLoss float64 `json:"searchLoss,omitempty"`
 }
 
 type BotTurn struct {
@@ -532,7 +539,9 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 	} else {
 		before := bg.Cubeless(&sess.Board)
 		decision := len(sess.Board.LegalMoves()) > 1
-		analysis, err := bg.AnalyzeMove(sess.Board, m, 5)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		analysis, static, engine, err := bg.GradeLiveMove(ctx, sess.Board, m, sess.Diff, 5)
+		cancel()
 		if err != nil {
 			return nil, err
 		}
@@ -554,6 +563,13 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 				BestWin:    analysis.BestProbs.Win,
 				BestGammon: analysis.BestProbs.Gammon,
 				BestBg:     analysis.BestProbs.Bg,
+				Engine:     engine,
+				StaticRank: static.Rank,
+				StaticLoss: static.EquityLoss,
+			}
+			if engine != "static" {
+				g.SearchRank = analysis.Rank
+				g.SearchLoss = analysis.EquityLoss
 			}
 			if analysis.Rank > 1 && len(analysis.Candidates) > 0 {
 				g.Best = append([]bg.Play(nil), analysis.Candidates[0].Move.Plays...)

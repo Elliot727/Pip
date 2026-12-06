@@ -146,6 +146,12 @@ export type GameState = {
 		kind?: 'cube' | string;
 		cubeAction?: string;
 		bestAction?: string;
+		/** "static" or the opponent ladder id used to rank a checker play. */
+		engine?: string;
+		staticRank?: number;
+		staticLoss?: number;
+		searchRank?: number;
+		searchLoss?: number;
 	};
 };
 

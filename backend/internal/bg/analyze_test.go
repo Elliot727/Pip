@@ -142,6 +142,65 @@ func contact54() Board {
 	return b
 }
 
+func TestGradeLiveMoveExposesStaticAndSearch(t *testing.T) {
+	b := contact54()
+	static := RankedStaticMoves(b)
+	if len(static) < 2 {
+		t.Fatal("need a choice")
+	}
+	live, st, engine, err := GradeLiveMove(context.Background(), b, static[0].Move, DiffPly1Full, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if engine != "ply1-full" {
+		t.Fatalf("engine %q", engine)
+	}
+	if st.Rank != 1 || st.EquityLoss != 0 {
+		t.Fatalf("static rank %d loss %v", st.Rank, st.EquityLoss)
+	}
+	if live.Rank < 2 {
+		t.Fatalf("search rank of static-best %d, want > 1", live.Rank)
+	}
+	if live.Rank == st.Rank && live.EquityLoss == st.EquityLoss {
+		t.Fatal("search grade matched static")
+	}
+	if GradeLabel(live.EquityLoss) == "" {
+		t.Fatal("empty grade label")
+	}
+}
+
+func TestGradeLiveMoveCanceledFallsBackToStatic(t *testing.T) {
+	b := contact54()
+	static := RankedStaticMoves(b)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	live, st, engine, err := GradeLiveMove(ctx, b, static[0].Move, DiffPly1Full, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if engine != "static" {
+		t.Fatalf("engine %q", engine)
+	}
+	if live.Rank != st.Rank || live.EquityLoss != st.EquityLoss {
+		t.Fatalf("canceled live %+v static %+v", live, st)
+	}
+}
+
+func TestGradeLiveMoveRandomStaysStatic(t *testing.T) {
+	b := contact54()
+	static := RankedStaticMoves(b)
+	live, st, engine, err := GradeLiveMove(context.Background(), b, static[0].Move, DiffRandom, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if engine != "static" {
+		t.Fatalf("engine %q", engine)
+	}
+	if live.Rank != st.Rank || live.EquityLoss != st.EquityLoss {
+		t.Fatalf("random live %+v static %+v", live, st)
+	}
+}
+
 func TestRankedSearchMovesPly1DisagreesStatic(t *testing.T) {
 	b := contact54()
 	static := RankedStaticMoves(b)

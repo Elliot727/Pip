@@ -1,6 +1,7 @@
 package bg
 
 import (
+	"context"
 	"fmt"
 	"sort"
 )
@@ -141,10 +142,11 @@ func rankedStaticMoves(b Board) []CandidateAnalysis {
 	return out
 }
 
-// RankedStaticMoves is the ranking live games use to grade a checker play.
+// RankedStaticMoves is the static ranking live lastGrade keeps as StaticRank.
 // Money at cube 1 is cubeless. Matches and turned-cube money use CubefulEquity.
-// Candidates are best-first for the side to move. A position with no legal
-// checker play returns an empty slice, not the pass sentinel.
+// Random (and a failed search) still grade with it. Candidates are best-first
+// for the side to move. A position with no legal checker play returns an empty
+// slice, not the pass sentinel.
 func RankedStaticMoves(b Board) []CandidateAnalysis {
 	ranked := rankedStaticMoves(b)
 	out := make([]CandidateAnalysis, 0, len(ranked))
@@ -172,18 +174,18 @@ func CandidateIndex(b Board, ranked []CandidateAnalysis, played Move) (int, bool
 // evaluator. Roll luck compares the best play for the actual roll with the
 // weighted expectation over all 36 dice outcomes.
 func AnalyzeMove(b Board, played Move, limit int) (MoveAnalysis, error) {
-	ranked := rankedStaticMoves(b)
+	return AnalyzeRankedMove(b, played, rankedStaticMoves(b), limit)
+}
+
+// AnalyzeRankedMove grades played against an already-ranked candidate list.
+// Roll luck still uses the static evaluator over the 21 dice, so a ply search
+// is not repeated 36 times.
+func AnalyzeRankedMove(b Board, played Move, ranked []CandidateAnalysis, limit int) (MoveAnalysis, error) {
 	if len(ranked) == 0 {
 		return MoveAnalysis{}, fmt.Errorf("no legal checker move")
 	}
-	playedIndex := -1
-	for i := range ranked {
-		if sameResult(b, ranked[i].Move, played) {
-			playedIndex = i
-			break
-		}
-	}
-	if playedIndex < 0 {
+	playedIndex, ok := CandidateIndex(b, ranked, played)
+	if !ok {
 		return MoveAnalysis{}, fmt.Errorf("played move is not legal")
 	}
 
@@ -216,4 +218,32 @@ func AnalyzeMove(b Board, played Move, limit int) (MoveAnalysis, error) {
 		Rank: playedIndex + 1, Candidates: all,
 		BestProbs: ranked[0].Probs, PlayedProbs: ranked[playedIndex].Probs,
 	}, nil
+}
+
+// GradeLiveMove grades a live checker play the way POST /analyze does when
+// depth is the opponent bot. Random (and a failed search) stay on static
+// ranking. Static rank/loss are always computed so lastGrade can expose both.
+func GradeLiveMove(ctx context.Context, b Board, played Move, d Difficulty, limit int) (live, static MoveAnalysis, engine string, err error) {
+	staticRanked := RankedStaticMoves(b)
+	static, err = AnalyzeRankedMove(b, played, staticRanked, limit)
+	if err != nil {
+		return MoveAnalysis{}, MoveAnalysis{}, "", err
+	}
+	engine = "static"
+	live = static
+	if d == DiffRandom {
+		return live, static, engine, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return live, static, engine, nil
+	}
+	ranked, err := RankedSearchMoves(ctx, b, d)
+	if err != nil || len(ranked) == 0 {
+		return live, static, engine, nil
+	}
+	search, err := AnalyzeRankedMove(b, played, ranked, limit)
+	if err != nil {
+		return live, static, engine, nil
+	}
+	return search, static, d.String(), nil
 }

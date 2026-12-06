@@ -18,7 +18,7 @@ The name comes from the pip count, the race metric every serious player lives by
 
 **Analysis**
 - Ranked checker plays with cubeless money equity, loss versus best, and win / gammon / backgammon probabilities. Analyze’s action row has a **Static** / ladder `.speed` select (same chrome as the dice). Omitted depth stays static; a ladder id ranks with that bot’s search
-- Live move grading after every real human checker or cube decision
+- Live move grading after every real human checker or cube decision. Checker plays use the opponent bot's search (the same ranking as `/analyze` with that ladder id). Random stays static. Grade bands do not change
 - Grade bands: top, good, doubtful, error, blunder
 - XGID paste and export so positions are shareable. Live **Copy** uses `POST /api/v1/xgid/encode` (cube and match), not the cubeless client string
 - Analyze and quiz trays label **YOU** on the side to move and **BOT** on the other, without rotating the board
