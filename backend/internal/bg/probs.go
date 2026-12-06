@@ -94,6 +94,10 @@ func backgammoned(b *Board, c Color) bool {
 	return false
 }
 
+// HasContact is true when checkers can still hit: a man on the bar, or
+// White still sits behind a Black checker.
+func HasContact(b *Board) bool { return hasContact(b) }
+
 func hasContact(b *Board) bool {
 	if b.BarWhite > 0 || b.BarBlack > 0 {
 		return true
