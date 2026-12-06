@@ -834,8 +834,8 @@
 								{onFlyEnd}
 								{statusLine}
 								onPoint={() => {}}
-								cubeValue={1}
-								cubeOwner="centre"
+								cubeValue={frame.cubeValue ?? 1}
+								cubeOwner={frame.cubeOwner ?? 'centre'}
 							/>
 						</div>
 
