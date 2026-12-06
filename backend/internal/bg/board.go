@@ -78,6 +78,7 @@ func NewStartingBoard() Board {
 	b.Points[19] = -5
 	b.CubeValue = 1
 	b.CubeOwner = CubeCentre
+	b.Rules = RuleJacoby
 	return b
 }
 

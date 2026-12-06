@@ -136,7 +136,7 @@ export function encodeXGID(board: LocalBoard, turn: Side, dice?: [number, number
 	const d1 = dice?.[0] ?? 0;
 	const d2 = dice?.[1] ?? 0;
 	const diceField = d1 >= 1 && d2 >= 1 ? `${d1}${d2}` : '00';
-	return `XGID=${pos.join('')}:0:0:${turnField}:${diceField}:0:0:0:0:10`;
+	return `XGID=${pos.join('')}:0:0:${turnField}:${diceField}:0:0:1:0:10`;
 }
 
 /**

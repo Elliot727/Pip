@@ -125,8 +125,15 @@ func TestReferenceCubeActions(t *testing.T) {
 			// Closed board, cube still 1. Jacoby (Oswald Jacoby): gammons do not
 			// count until the cube is turned, so this is a double, not too good.
 			name:       "jacoby closeout",
-			xgid:       "XGID=bBBCCCB-----e----e-c------:0:0:1:00:0:0:0:0:10",
+			xgid:       "XGID=bBBCCCB-----e----e-c------:0:0:1:00:0:0:1:0:10",
 			action:     ActionDoublePass,
+			doublePass: 1,
+		},
+		{
+			// Same closeout with Jacoby off: gammons count at cube 1, so too good.
+			name:       "no jacoby closeout",
+			xgid:       "XGID=bBBCCCB-----e----e-c------:0:0:1:00:0:0:0:0:10",
+			action:     ActionTooGood,
 			doublePass: 1,
 		},
 		{

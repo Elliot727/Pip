@@ -579,11 +579,11 @@ func TestXGIDRealRoundTrip(t *testing.T) {
 		b.Turn = White
 		b.SetDice(3, 1)
 		got := EncodeXGID(&b)
-		want := "XGID=" + opening + ":0:0:1:31:0:0:0:0:10"
+		want := "XGID=" + opening + ":0:0:1:31:0:0:1:0:10"
 		if got != want {
 			t.Fatalf("encode\n got %s\nwant %s", got, want)
 		}
-		// Published ids use the same position with max-cube 8. We keep money max-cube 10.
+		// Published ids use the same position with max-cube 8 and Jacoby off.
 		pub := "XGID=" + opening + ":0:0:1:31:0:0:0:0:8"
 		parsed, err := ParseXGID(pub)
 		if err != nil {
@@ -593,7 +593,11 @@ func TestXGIDRealRoundTrip(t *testing.T) {
 		if parsed.Turn != White || parsed.Dice != [2]int8{3, 1} || len(parsed.Remaining) != 2 {
 			t.Fatalf("turn/dice %+v rem %v", parsed, parsed.Remaining)
 		}
-		if again := EncodeXGID(&parsed); again != want {
+		if parsed.Rules != 0 {
+			t.Fatalf("published rules %d, want 0", parsed.Rules)
+		}
+		pubPip := "XGID=" + opening + ":0:0:1:31:0:0:0:0:10"
+		if again := EncodeXGID(&parsed); again != pubPip {
 			t.Fatalf("re-encode %s", again)
 		}
 	})

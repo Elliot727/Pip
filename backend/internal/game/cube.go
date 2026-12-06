@@ -20,7 +20,8 @@ func (s *Store) live(id string) (*Session, error) {
 }
 
 // finishCheckers records a natural win.
-// Money games use Jacoby. Match games pay the full gammon multiplier.
+// Money games use Jacoby when the board's Jacoby bit is set.
+// Match games pay the full gammon multiplier.
 func (sess *Session) finishCheckers(w bg.Color) {
 	sess.GameOver = true
 	sess.HumanTurn = false
@@ -33,8 +34,8 @@ func (sess *Session) finishCheckers(w bg.Color) {
 }
 
 // Double is the human (White) offering the cube before rolling.
-// The bot takes or drops from the cube market. Beavers are rejected,
-// and the cube never goes past 64.
+// The bot takes or drops from the cube market. Beavers are rejected
+// unless the imported position's beaver bit is set. The cube never goes past 64.
 func (s *Store) Double(id string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

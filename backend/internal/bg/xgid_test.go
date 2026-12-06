@@ -103,6 +103,7 @@ func TestXGIDMatchRoundTrip(t *testing.T) {
 				b.ScoreBlack = 2
 				b.Crawford = true
 				b.MatchLength = 7
+				b.Rules = 0
 				return b
 			}(),
 		},
@@ -116,6 +117,7 @@ func TestXGIDMatchRoundTrip(t *testing.T) {
 				b.ScoreWhite = 6
 				b.ScoreBlack = 3
 				b.MatchLength = 7
+				b.Rules = 0
 				return b
 			}(),
 		},

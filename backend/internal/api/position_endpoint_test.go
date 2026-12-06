@@ -151,6 +151,12 @@ func TestPositionParseEncodeErrors(t *testing.T) {
 			body:    `{"points":[0,-2,0,0,0,0,5,0,3,0,0,0,-5,5,0,0,0,-3,0,-5,0,0,0,0,2],"barWhite":0,"barBlack":0,"offWhite":0,"offBlack":0,"turn":"white","dice":[3,1],"matchLength":7,"scoreWhite":4,"scoreBlack":2,"crawford":true}`,
 			wantErr: "crawford flag set but neither player is 1-away",
 		},
+		{
+			name:    "encode money rules above 3",
+			path:    "/api/v1/position/encode",
+			body:    `{"points":[0,-2,0,0,0,0,5,0,3,0,0,0,-5,5,0,0,0,-3,0,-5,0,0,0,0,2],"barWhite":0,"barBlack":0,"offWhite":0,"offBlack":0,"turn":"white","dice":[3,1],"rules":4}`,
+			wantErr: "rules must be 0–3",
+		},
 	}
 
 	for _, tt := range tests {
@@ -200,7 +206,7 @@ func TestEncodeNoRollAndPartialDice(t *testing.T) {
 			path:     "/api/v1/position/encode",
 			body:     noRoll,
 			status:   http.StatusOK,
-			wantXGID: "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:10",
+			wantXGID: "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:1:0:10",
 		},
 		{
 			name:    "encode rejects 0,3",
