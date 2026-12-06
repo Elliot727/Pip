@@ -8,6 +8,7 @@ import {
 	exportBankJson,
 	extractBlunders,
 	gradeAttempt,
+	bankForGame,
 	harvestFailureNote,
 	harvestGames,
 	mergeCards,
@@ -268,6 +269,23 @@ describe('dueCards', () => {
 			]
 		};
 		expect(dueCards(bank, now).map((c) => c.id)).toEqual(['early', 'late', 'shaky', 'solid']);
+	});
+});
+
+describe('bankForGame', () => {
+	it('keeps only cards from that game', () => {
+		const bank: BlunderBank = {
+			version: 1,
+			harvested: ['g1', 'g2'],
+			cards: [
+				card({ id: 'a', gameId: 'g1' }),
+				card({ id: 'b', gameId: 'g2' }),
+				card({ id: 'c', gameId: 'g1' })
+			]
+		};
+		expect(bankForGame(bank, 'g1').cards.map((c) => c.id)).toEqual(['a', 'c']);
+		expect(pickCard(bankForGame(bank, 'g2'))?.id).toBe('b');
+		expect(pickCard(bankForGame(bank, 'missing'))).toBeNull();
 	});
 });
 

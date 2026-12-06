@@ -90,6 +90,7 @@
 	import {
 		applyReview,
 		bankErrorRate,
+		bankForGame,
 		bankTags,
 		cardsMatchingTag,
 		deleteCard,
@@ -156,6 +157,9 @@
 	let drillTag = $state('');
 	let drillTarget = $state(null as null | { gameId: string; eventIndex: number });
 	let importInput: HTMLInputElement | undefined = $state();
+	let drillGameId = $state(null as string | null);
+	let historyGameId = $state(null as string | null);
+	let resultBusy = $state(false);
 	let difficulty = $state('ply2-full' as Difficulty);
 	let botStyle = $state('standard' as BotStyle);
 	let humanColor = $state('white' as 'white' | 'black');
@@ -336,7 +340,8 @@
 			pending: game?.pendingDouble ?? ''
 		};
 	});
-	const drillDue = $derived(dueCards(drillBank).length);
+	const drillBankView = $derived(drillGameId ? bankForGame(drillBank, drillGameId) : drillBank);
+	const drillDue = $derived(dueCards(drillBankView).length);
 	const drillErr = $derived(bankErrorRate(drillBank));
 	const drillCardErr = $derived(drillCard ? drillCard.reviews.slice(-8).filter((r) => r.rating === 1).length / Math.max(1, drillCard.reviews.slice(-8).length) : 0);
 	const drillTagOptions = $derived(bankTags(drillBank));
@@ -424,8 +429,9 @@
 		return result;
 	}
 
-	async function startTrainer(target?: { gameId: string; eventIndex: number }) {
-		if (loading || animating) return;
+	async function startTrainer(target?: { gameId: string; eventIndex?: number }) {
+		if ((loading || animating) && !game?.gameOver) return;
+		drillGameId = target && target.eventIndex == null ? target.gameId : null;
 		if (local) trainerReturn = { board: cloneBoard(local), partial: [...partial], selected: selectedFrom, dice: [...displayDice], owner: diceOwner };
 		trainerOpen = true;
 		historyOpen = false;
@@ -433,11 +439,14 @@
 		xgidOpen = false;
 		partial = [];
 		selectedFrom = null;
-		fly = null;
+		cancelFly();
 		errMsg = null;
 		drillEmpty = '';
 		bankListOpen = false;
-		drillTarget = target ?? null;
+		drillTarget =
+			target && target.eventIndex != null
+				? { gameId: target.gameId, eventIndex: target.eventIndex }
+				: null;
 		await nextTrainer(true);
 	}
 
@@ -453,6 +462,7 @@
 		bankListOpen = false;
 		drillTag = '';
 		drillTarget = null;
+		drillGameId = null;
 		if (trainerReturn) {
 			local = cloneBoard(trainerReturn.board);
 			partial = [...trainerReturn.partial];
@@ -488,13 +498,14 @@
 			let failedIds: string[] = [];
 			let bank = loadBank();
 			if (initial) {
-				const result = await harvestBlunders();
+				const result = await harvestBlunders(drillGameId ? [{ id: drillGameId }] : undefined);
 				bank = result.bank;
 				failedIds = result.failedIds;
 			} else {
 				drillBank = bank;
 			}
-			const pool = { ...bank, cards: cardsMatchingTag(bank.cards, drillTag) };
+			const scoped = drillGameId ? bankForGame(bank, drillGameId) : bank;
+			const pool = { ...scoped, cards: cardsMatchingTag(scoped.cards, drillTag) };
 			const target = drillTarget;
 			drillTarget = null;
 			const card = target
@@ -506,12 +517,18 @@
 				trainerMoves = [];
 				const next = nextDueAt(pool);
 				const harvest = harvestFailureNote(failedIds.length);
-				drillEmpty = pool.cards.length
-					? `Caught up. Next review ${next ? 'in ' + formatDue(next) : 'soon'}. Error rate ${(bankErrorRate(bank) * 100).toFixed(0)}%.${harvest ? ' ' + harvest : ''}`
-					: bank.cards.length
-						? `No ${prettyTag(drillTag) || 'matching'} cards.${harvest ? ' ' + harvest : ''}`
-						: harvest ||
-							'No misses stored yet. Play a game — errors and blunders become your only quiz source.';
+				if (drillGameId) {
+					drillEmpty = scoped.cards.length
+						? `Caught up on this game's misses. Next review ${next ? 'in ' + formatDue(next) : 'soon'}.`
+						: harvest || 'No misses from this game. Errors and blunders become drill cards.';
+				} else {
+					drillEmpty = pool.cards.length
+						? `Caught up. Next review ${next ? 'in ' + formatDue(next) : 'soon'}. Error rate ${(bankErrorRate(bank) * 100).toFixed(0)}%.${harvest ? ' ' + harvest : ''}`
+						: bank.cards.length
+							? `No ${prettyTag(drillTag) || 'matching'} cards.${harvest ? ' ' + harvest : ''}`
+							: harvest ||
+								'No misses stored yet. Play a game — errors and blunders become your only quiz source.';
+				}
 				statusLine = drillEmpty;
 				return;
 			}
@@ -616,6 +633,11 @@
 		done();
 	}
 
+	function cancelFly() {
+		onFlyEnd();
+		fly = null;
+	}
+
 	function animateFly(play: Play, color: 'w' | 'b', reverse = false, toBar = false): Promise<void> {
 		const isBot = (color === 'b') === (liveYou === 'white');
 		const safetyMs = reverse ? 900 : isBot ? 1600 : 1100;
@@ -625,7 +647,7 @@
 			flyWait = resolve;
 			fly = { id, play, color, reverse, toBar };
 			setTimeout(() => {
-				if (fly?.id === id && flyWait) onFlyEnd();
+				if (flyWait === resolve) onFlyEnd();
 			}, safetyMs);
 		});
 	}
@@ -635,12 +657,14 @@
 		const isBot = side !== liveYou;
 		let b = cloneBoard(board);
 		for (const p of plays) {
+			if (trainerOpen) return b;
 			const captured =
 				p.to !== 0 &&
 				((side === 'black' && b.points[p.to] === 1) ||
 					(side === 'white' && b.points[p.to] === -1));
 			statusLine = `${isBot ? 'Bot' : 'You'}: ${formatPlay(p)}`;
 			await animateFly(p, color);
+			if (trainerOpen) return b;
 			// Landed at exact stack slot → commit board and drop fly together
 			b = applyPlay(b, p, side);
 			local = b;
@@ -649,11 +673,14 @@
 				const victim = color === 'b' ? 'w' : 'b';
 				statusLine = `${isBot ? 'Bot' : 'You'} hit a checker`;
 				await animateFly({ from: p.to, to: 0 }, victim, false, true);
+				if (trainerOpen) return b;
 				fly = null;
 			}
 			await sleep(isBot ? 300 : 120);
+			if (trainerOpen) return b;
 		}
 		if (isBot) await sleep(200);
+		if (trainerOpen) return b;
 		return b;
 	}
 
@@ -698,18 +725,24 @@
 			errMsg = describeApiError(e);
 			if (!game) local = null;
 		} finally {
-			loading = false;
-			animating = false;
-			restoreTurnStatus();
+			finishLiveBusy();
 		}
 	}
 
 	function restoreTurnStatus() {
+		if (trainerOpen) return;
 		if (game && awaitingRoll(game)) {
 			statusLine = canOfferDouble(game) ? 'Double or roll' : 'Roll';
 		} else {
 			statusLine = '';
 		}
+	}
+
+	function finishLiveBusy() {
+		animating = false;
+		if (trainerOpen) return;
+		loading = false;
+		restoreTurnStatus();
 	}
 
 	function setMatchLength(n: 0 | 7) {
@@ -776,21 +809,25 @@
 				: [];
 		let board = cloneBoard(base);
 		for (const turn of turns) {
+			if (trainerOpen) return board;
 			if (turn.whitePassBefore) {
 				displayDice = [turn.whitePassBefore[0], turn.whitePassBefore[1]];
 				diceOwner = 'you';
 				diceRollId += 1;
 				await holdLivePass('you');
+				if (trainerOpen) return board;
 			}
 			displayDice = [turn.dice[0], turn.dice[1]];
 			diceOwner = 'bot';
 			diceRollId += 1;
 			statusLine = `Bot rolls ${displayDice[0]}–${displayDice[1]}`;
 			await sleep(400);
+			if (trainerOpen) return board;
 			if (turn.plays?.length) board = await playSequence(turn.plays, liveBot, board);
 			else {
 				await holdLivePass('bot');
 			}
+			if (trainerOpen) return board;
 		}
 		return board;
 	}
@@ -836,6 +873,7 @@
 			if (g.botTurns?.length || g.lastBotPlays?.length || (g.lastBotDice && (g.lastBotDice[0] || g.lastBotDice[1]))) {
 				await animateBotResponse(g, afterHuman);
 			}
+			if (trainerOpen) return;
 			local = fromGame(g);
 			showTurnDice(g);
 			await sleep(200);
@@ -844,7 +882,7 @@
 			errMsg = e instanceof Error ? e.message : String(e);
 			partial = [];
 			selectedFrom = null;
-			if (game) {
+			if (game && !trainerOpen) {
 				local = fromGame(game);
 				if (diceRolled(game.dice)) showYourDice(game);
 				else {
@@ -853,9 +891,7 @@
 				}
 			}
 		} finally {
-			loading = false;
-			animating = false;
-			restoreTurnStatus();
+			finishLiveBusy();
 		}
 	}
 
@@ -881,19 +917,18 @@
 				local = startingBoard();
 				await animateBotResponse(g, local);
 			}
+			if (trainerOpen) return;
 			local = fromGame(g);
 			showTurnDice(g);
 			await autoPassIfNeeded();
 		} catch (e) {
 			errMsg = e instanceof Error ? e.message : String(e);
-			if (game) {
+			if (game && !trainerOpen) {
 				local = fromGame(game);
 				if (diceRolled(game.dice)) showYourDice(game);
 			}
 		} finally {
-			loading = false;
-			animating = false;
-			restoreTurnStatus();
+			finishLiveBusy();
 		}
 	}
 
@@ -916,9 +951,7 @@
 				if (diceRolled(game.dice)) showYourDice(game);
 			}
 		} finally {
-			loading = false;
-			animating = false;
-			restoreTurnStatus();
+			finishLiveBusy();
 		}
 	}
 
@@ -1476,6 +1509,25 @@
 		}
 	}
 
+	function reviewThisGame() {
+		if (!game) return;
+		historyGameId = game.id;
+		resultDialog?.close();
+		historyOpen = true;
+	}
+
+	async function drillThisGame() {
+		if (!game || resultBusy) return;
+		const id = game.id;
+		resultBusy = true;
+		try {
+			resultDialog?.close();
+			await startTrainer({ gameId: id });
+		} finally {
+			resultBusy = false;
+		}
+	}
+
 	function gradeWord(label: string) {
 		switch (label) {
 			case 'top':
@@ -1869,8 +1921,9 @@
 								role="menuitem"
 								onclick={() => {
 									moreOpen = false;
+									historyGameId = null;
 									historyOpen = true;
-								}}>History</button
+								}}>History</button>
 							>
 						</li>
 						<li>
@@ -2018,7 +2071,11 @@
 
 	<HistoryPanel
 		open={historyOpen}
-		onClose={() => (historyOpen = false)}
+		openGameId={historyGameId}
+		onClose={() => {
+			historyOpen = false;
+			historyGameId = null;
+		}}
 		onPlayPosition={playFromHistory}
 		onStartDrill={(item) => void startTrainer(item)}
 	/>
@@ -2049,6 +2106,8 @@
 			</div>
 			<div class="result-actions">
 				<button type="button" class="ghost" aria-label="Close result" onclick={() => resultDialog?.close()}>Close</button>
+				<button type="button" class="ghost" aria-label="Review this game" onclick={reviewThisGame}>Review this game</button>
+				<button type="button" class="ghost" aria-label="Drill its misses" onclick={drillThisGame} disabled={resultBusy}>Drill its misses</button>
 				{#if game.seed != null && game.seed !== ''}
 					<button type="button" class="ghost" aria-label="Copy seed" onclick={copySeed}>{seedCopied ? 'Copied' : 'Copy seed'}</button>
 				{/if}
