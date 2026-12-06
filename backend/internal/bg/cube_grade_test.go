@@ -51,7 +51,7 @@ func TestGradeCubeOfferCashIsDouble(t *testing.T) {
 
 func TestGradeCubeOfferMissedDoubleTake(t *testing.T) {
 	// Woolsey: post-Crawford 2-away/1-away, trailer doubles, leader takes.
-	b, err := ParseXGID("XGID=-b----E-C---eE---c-e----B-:0:0:1:00:1:2:0:3:10")
+	b, err := ParseXGID("XGID=-b----E-C---dE---c-e----B-:0:0:1:00:1:2:0:3:10")
 	if err != nil {
 		t.Fatal(err)
 	}
