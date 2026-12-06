@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { Move, Play } from './api';
 import {
 	applyPlay,
+	canResignBackgammon,
 	dropTargetFromSlot,
 	isTurnComplete,
 	legalFroms,
 	offTrayPoint,
 	playsToDestination,
 	pointFromSlot,
+	startingBoard,
 	trayLabel,
 	usedDiceForPlays,
 	type LocalBoard,
@@ -190,6 +192,25 @@ describe('trayLabel', () => {
 		expect(trayLabel('black', 'white', true)).toBe('BOT');
 		expect(trayLabel('white', 'black', true)).toBe('BOT');
 		expect(trayLabel('black', 'black', true)).toBe('YOU');
+	});
+});
+
+describe('canResignBackgammon', () => {
+	it('is true at the opening: both sides still have back checkers', () => {
+		const open = startingBoard();
+		expect(canResignBackgammon(open, 'white')).toBe(true);
+		expect(canResignBackgammon(open, 'black')).toBe(true);
+	});
+
+	it('is true when that side is on the bar', () => {
+		expect(canResignBackgammon(board({}, { barWhite: 1 }), 'white')).toBe(true);
+		expect(canResignBackgammon(board({}, { barBlack: 1 }), 'black')).toBe(true);
+	});
+
+	it('is false when that side has none in the opponent home or on the bar', () => {
+		const raced = board({ 6: 15, 19: -15 });
+		expect(canResignBackgammon(raced, 'white')).toBe(false);
+		expect(canResignBackgammon(raced, 'black')).toBe(false);
 	});
 });
 

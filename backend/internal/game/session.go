@@ -589,9 +589,10 @@ var ErrFinished = errors.New("game already finished")
 // ErrPersist is returned when the first save of a new game fails.
 var ErrPersist = errors.New("persist game")
 
-// Resign ends the game as a single-game loss for the human and records it
-// through the same history and Glicko-2 path as a normal finish.
-func (s *Store) Resign(id string) (*Session, error) {
+// Resign ends the game as a loss for the human at the given stake
+// (1 single, 2 gammon, 3 backgammon) and records it through the same
+// history and Glicko-2 path as a normal finish.
+func (s *Store) Resign(id string, level int) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, err := s.lookup(id)
@@ -601,11 +602,15 @@ func (s *Store) Resign(id string) (*Session, error) {
 	if sess.GameOver {
 		return nil, ErrFinished
 	}
+	points, err := sess.Board.ResignStake(sess.human(), level)
+	if err != nil {
+		return nil, err
+	}
 	sess.GameOver = true
 	sess.HumanTurn = false
 	sess.Winner = sess.botColor().String()
 	sess.Result = "resigned"
-	sess.Points = sess.Board.CubeStake()
+	sess.Points = points
 	sess.Message = "You resigned."
 	s.endGameLocked(sess)
 	return sess, nil

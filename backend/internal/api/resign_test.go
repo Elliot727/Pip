@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
@@ -287,4 +288,194 @@ func TestGetFinishedGameGone(t *testing.T) {
 	if missing.Code != http.StatusNotFound {
 		t.Fatalf("missing get: %d %s", missing.Code, missing.Body.String())
 	}
+}
+
+func TestResignRejectsIllegalBackgammon(t *testing.T) {
+	tests := []struct {
+		name   string
+		board  func() bg.Board
+		human  string
+		level  int
+		want   int
+		errHas string
+	}{
+		{name: "opening may resign backgammon", board: quietWhiteBoard, level: 3, want: http.StatusOK},
+		{name: "white on the bar may resign backgammon", board: whiteOnBarBoard, level: 3, want: http.StatusOK},
+		{name: "white has none in black home", board: whiteAllHomeBoard, level: 3, want: http.StatusBadRequest, errHas: "backgammon"},
+		{name: "single still allowed without contact", board: whiteAllHomeBoard, level: 1, want: http.StatusOK},
+		{name: "gammon still allowed without contact", board: whiteAllHomeBoard, level: 2, want: http.StatusOK},
+		{name: "black has none in white home", board: blackAllHomeBoard, human: "black", level: 3, want: http.StatusBadRequest, errHas: "backgammon"},
+		{name: "black on the one-point may resign backgammon", board: quietBlackBoard, human: "black", level: 3, want: http.StatusOK},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, h := newHandler(t)
+			id := startBoardGame(t, h, tc.board(), tc.human)
+			rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/resign", map[string]any{"level": tc.level})
+			if rec.Code != tc.want {
+				t.Fatalf("status %d, want %d, body %s", rec.Code, tc.want, rec.Body.String())
+			}
+			if tc.errHas != "" {
+				var body struct {
+					Error string `json:"error"`
+				}
+				decodeJSON(t, rec, &body)
+				if !strings.Contains(body.Error, tc.errHas) {
+					t.Fatalf("error %q, want %q", body.Error, tc.errHas)
+				}
+				live := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+				if live.Code != http.StatusOK {
+					t.Fatalf("rejected resign ended the game: %d %s", live.Code, live.Body.String())
+				}
+			}
+		})
+	}
+}
+
+func TestResignMatchFourAwayPays2Vs4(t *testing.T) {
+	tests := []struct {
+		name      string
+		level     int
+		wantBlack int
+		over      bool
+		wantPts   int
+	}{
+		{name: "single", level: 1, wantBlack: 2},
+		{name: "gammon", level: 2, wantBlack: 4, over: true, wantPts: 4},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, h := newHandler(t)
+			id := startFourAwayCube2(t, h)
+			rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/resign", map[string]any{"level": tc.level})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("resign: %d %s", rec.Code, rec.Body.String())
+			}
+			var st matchState
+			decodeJSON(t, rec, &st)
+			if st.Match == nil {
+				t.Fatal("missing match")
+			}
+			if st.Match.Length != 4 || st.Match.ScoreWhite != 0 || st.Match.ScoreBlack != tc.wantBlack ||
+				st.Match.Over != tc.over || st.GameOver != tc.over {
+				t.Fatalf("match %+v gameOver %v", st.Match, st.GameOver)
+			}
+			if !tc.over {
+				return
+			}
+			if st.Result == nil || st.Result.Points != tc.wantPts || st.Winner != "black" {
+				t.Fatalf("result %+v winner %s", st.Result, st.Winner)
+			}
+		})
+	}
+}
+
+func TestResignRejectsInvalidLevel(t *testing.T) {
+	tests := []struct {
+		name string
+		body any
+	}{
+		{name: "zero", body: map[string]any{"level": 0}},
+		{name: "four", body: map[string]any{"level": 4}},
+		{name: "negative", body: map[string]any{"level": -1}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, h := newHandler(t)
+			id := startQuietGame(t, h)
+			rec := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/resign", tc.body)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status %d, want 400, body %s", rec.Code, rec.Body.String())
+			}
+			var body struct {
+				Error string `json:"error"`
+			}
+			decodeJSON(t, rec, &body)
+			if !strings.Contains(body.Error, "1, 2, or 3") {
+				t.Fatalf("error %q", body.Error)
+			}
+			live := doJSON(t, h, http.MethodGet, "/api/v1/game/"+id, nil)
+			if live.Code != http.StatusOK {
+				t.Fatalf("bad level ended the game: %d %s", live.Code, live.Body.String())
+			}
+		})
+	}
+}
+
+func startBoardGame(t *testing.T, h http.Handler, board bg.Board, human string) string {
+	t.Helper()
+	body := map[string]any{
+		"xgid":       bg.EncodeXGID(&board),
+		"difficulty": "random",
+	}
+	if human != "" {
+		body["humanColor"] = human
+	}
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/xgid", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("start game: %d %s", rec.Code, rec.Body.String())
+	}
+	var st struct {
+		ID       string `json:"id"`
+		GameOver bool   `json:"gameOver"`
+	}
+	decodeJSON(t, rec, &st)
+	if st.ID == "" || st.GameOver {
+		t.Fatalf("expected a live game, got %+v", st)
+	}
+	return st.ID
+}
+
+func startFourAwayCube2(t *testing.T, h http.Handler) string {
+	t.Helper()
+	b := quietWhiteBoard()
+	b.CubeValue = 2
+	b.CubeOwner = bg.CubeWhite
+	b.MatchLength = 4
+	return startBoardGame(t, h, b, "")
+}
+
+func quietWhiteBoard() bg.Board {
+	b := bg.NewStartingBoard()
+	b.Turn = bg.White
+	b.SetDice(3, 1)
+	return b
+}
+
+func quietBlackBoard() bg.Board {
+	b := bg.NewStartingBoard()
+	b.Turn = bg.Black
+	b.SetDice(3, 1)
+	return b
+}
+
+func whiteAllHomeBoard() bg.Board {
+	var b bg.Board
+	b.Points[6] = 15
+	b.Points[19] = -15
+	b.Turn = bg.White
+	b.SetDice(3, 1)
+	b.CubeValue = 1
+	return b
+}
+
+func whiteOnBarBoard() bg.Board {
+	var b bg.Board
+	b.BarWhite = 1
+	b.Points[6] = 14
+	b.Points[19] = -15
+	b.Turn = bg.White
+	b.SetDice(3, 1)
+	b.CubeValue = 1
+	return b
+}
+
+func blackAllHomeBoard() bg.Board {
+	var b bg.Board
+	b.Points[6] = 15
+	b.Points[19] = -15
+	b.Turn = bg.Black
+	b.SetDice(3, 1)
+	b.CubeValue = 1
+	return b
 }

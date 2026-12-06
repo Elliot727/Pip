@@ -248,8 +248,18 @@ describe('startGame / resignGame', () => {
 		});
 		expect(calls).toEqual([
 			{ url: '/api/v1/game/start', method: 'POST', body: '{"difficulty":"ply2-full","seed":42}' },
-			{ url: '/api/v1/game/g1/resign', method: 'POST', body: undefined }
+			{ url: '/api/v1/game/g1/resign', method: 'POST', body: '{"level":1}' }
 		]);
+	});
+
+	it('posts an explicit resign level', async () => {
+		const calls: { url: string; body?: unknown }[] = [];
+		vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+			calls.push({ url, body: init?.body ? String(init.body) : undefined });
+			return jsonResponse(200, { id: 'g1', gameOver: true });
+		});
+		await resignGame('g1', 3);
+		expect(calls).toEqual([{ url: '/api/v1/game/g1/resign', body: '{"level":3}' }]);
 	});
 
 	it('preserves an int64 seed from the start response', async () => {

@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -282,8 +283,24 @@ func (s *Server) cubeAction(w http.ResponseWriter, r *http.Request, fn func(stri
 	writeJSON(w, http.StatusOK, s.Store.Public(sess))
 }
 
+type resignReq struct {
+	// Level is 1 single, 2 gammon, 3 backgammon. Omitted is a single.
+	Level *int `json:"level"`
+}
+
 func (s *Server) resign(w http.ResponseWriter, r *http.Request) {
-	sess, err := s.Store.Resign(r.PathValue("id"))
+	var req resignReq
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+	}
+	level := 1
+	if req.Level != nil {
+		level = *req.Level
+	}
+	sess, err := s.Store.Resign(r.PathValue("id"), level)
 	if err != nil {
 		status := http.StatusBadRequest
 		switch {

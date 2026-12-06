@@ -78,7 +78,7 @@ func TestRatingHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Resign(id1); err == nil || !strings.Contains(err.Error(), "not found") {
+	if _, err := store.Resign(id1, 1); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("second resign: %v", err)
 	}
 
@@ -297,7 +297,7 @@ func resignQuiet(t *testing.T, store *game.Store, diff bg.Difficulty) string {
 	if sess.GameOver {
 		t.Fatal("quiet position finished during load")
 	}
-	out, err := store.Resign(sess.ID)
+	out, err := store.Resign(sess.ID, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

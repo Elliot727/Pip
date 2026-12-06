@@ -18,6 +18,7 @@
 		parseXgid,
 		doubleGame,
 		resignGame,
+		type ResignLevel,
 		rollDice,
 		startGame,
 		startSpectatorMatch,
@@ -53,6 +54,7 @@
 	import {
 		applyPlay,
 		applyPlays,
+		canResignBackgammon,
 		cloneBoard,
 		encodeXGID,
 		equityEstimate,
@@ -224,6 +226,9 @@
 	);
 	const liveAwaitingRoll = $derived(
 		yourTurn && !!game && awaitingRoll(game) && !analyzeOpen && !trainerOpen && !spectatorOpen
+	);
+	const liveCanResignBackgammon = $derived(
+		!!game && !game.gameOver && canResignBackgammon(fromGame(game), liveYou)
 	);
 	const activeMoves = $derived(analyzeOpen ? analyzeMoves : trainerOpen ? trainerMoves : game?.legalMoves);
 	const movePartial = $derived(analyzeOpen ? analyzePartial : partial);
@@ -780,14 +785,14 @@
 		return `${resultStoryLead(game)} ${turning} ${race}${stake}${match}`;
 	}
 
-	async function resign() {
+	async function resign(level: ResignLevel) {
 		if (!game || game.gameOver || loading || animating) return;
 		resignArmed = false;
 		loading = true;
 		errMsg = null;
 		try {
 			statusLine = 'Resigning…';
-			const g = await resignGame(game.id);
+			const g = await resignGame(game.id, level);
 			partial = [];
 			selectedFrom = null;
 			game = g;
@@ -1573,7 +1578,9 @@
 			{#if game && !game.gameOver}
 				{#if resignArmed}
 					<button type="button" class="ghost" onclick={() => (resignArmed = false)} disabled={loading || animating}>Cancel</button>
-					<button type="button" class="ghost" onclick={resign} disabled={loading || animating}>Confirm resign</button>
+					<button type="button" class="ghost" onclick={() => resign(1)} disabled={loading || animating}>Single</button>
+					<button type="button" class="ghost" onclick={() => resign(2)} disabled={loading || animating}>Gammon</button>
+					<button type="button" class="ghost" onclick={() => resign(3)} disabled={loading || animating || !liveCanResignBackgammon}>Backgammon</button>
 				{:else}
 					<button type="button" class="ghost" onclick={() => (resignArmed = true)} disabled={loading || animating}>Resign</button>
 				{/if}
