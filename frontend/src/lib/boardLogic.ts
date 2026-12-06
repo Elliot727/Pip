@@ -359,8 +359,8 @@ export function offTrayPoint(
 }
 
 /**
- * Live play keeps YOU on White. Analyze/quiz set `youOnRoll` so YOU is the
- * side to move, without rotating the board.
+ * Live play keeps YOU on White (Play as Black rotates the board instead).
+ * Analyze/quiz set `youOnRoll` so YOU is the side to move, without rotating.
  */
 export function trayLabel(
 	tray: 'white' | 'black',
