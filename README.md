@@ -163,7 +163,7 @@ Do not set `VITE_API_URL` for that recipe. Details are in `frontend/README.md`.
 |--------|--------------|
 | `make build` | Build the Go binary to `bin/pip` and the production frontend |
 | `make build-server` | Build only the Go server |
-| `make calibrate` | Full-strength Glicko-2 calibration across all ladder bots (150 games) |
+| `make calibrate` | Full-strength Glicko-2 calibration across all ladder bots (150 cubeless money games). Add `-cube` or `-match 7` on `./bin/calibrate` for cubeful money or Crawford matches |
 | `make calibrate-quick` | Fast smoke run with light search and no rollouts |
 | `make calibrate-full` | Heavy calibration sample (300 games) |
 | `make test-long` | Long backend test suite (`PIP_LONG_TESTS=1`) |
@@ -189,7 +189,7 @@ Illegal XGIDs are rejected. Duplicates are skipped. Imported `source` is stored 
 
 ### Calibrating bot ratings
 
-`backend/cmd/calibrate` plays bot-vs-bot money games and writes Glicko-2 ratings back to the same database. Bots start on ladder priors until calibrated.
+`backend/cmd/calibrate` plays bot-vs-bot games and writes Glicko-2 ratings back to the same database. Default is cubeless money so current priors stay meaningful. `-cube` is cubeful money (Jacoby on, beavers off). `-match 7` is a 7-point Crawford match. Bots start on ladder priors until calibrated.
 
 ## API
 

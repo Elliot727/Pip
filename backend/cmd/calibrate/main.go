@@ -6,6 +6,8 @@
 //	go run ./cmd/calibrate -n 200 -rollout          # more 2-ply/rollout games
 //	go run ./cmd/calibrate -quick                   # smoke, light search
 //	go run ./cmd/calibrate -light -n 50 -rollout    # weak beams (debug only)
+//	go run ./cmd/calibrate -cube -reset -n 100      # cubeful money
+//	go run ./cmd/calibrate -match 7 -reset -n 100   # 7-pt Crawford
 package main
 
 import (
@@ -22,30 +24,19 @@ import (
 )
 
 func main() {
-	base := flag.Int("n", 150, "scale for explicit ladder table (150=1×; 2W↔2F=700, 3-ply/4-ply extra pairs, …)")
-	rollout := flag.Bool("rollout", true, "include bots 10–14 (rollout and 3/4-ply); default true")
-	workers := flag.Int("workers", 0, "parallel match workers (0 = GOMAXPROCS)")
-	reset := flag.Bool("reset", false, "reseed bot ratings to priors before calibrating")
-	resetAll := flag.Bool("reset-all", false, "reset bots+you and wipe pair_stats")
-	quick := flag.Bool("quick", false, "smoke: n=40, no rollout, light search")
-	light := flag.Bool("light", false, "weaker beams/MC (faster, not full strength)")
-	logEvery := flag.Int("log-every", 0, "log 1/N matches to rating_match (0=none)")
-	dbPath := flag.String("db", os.Getenv("PIP_DB"), "sqlite path (default ~/.pip/pip.db)")
+	cfg := registerCalibFlags(flag.CommandLine)
 	flag.Parse()
-
-	if *quick {
-		*base = 40
-		*rollout = false
-		*light = true
+	if err := finalizeCalib(cfg); err != nil {
+		log.Fatal(err)
 	}
 
-	database, err := db.Open(*dbPath)
+	database, err := db.Open(cfg.DB)
 	if err != nil {
 		log.Fatalf("open db: %v", err)
 	}
 	defer database.Close()
 
-	if !*reset && !*resetAll {
+	if !cfg.Reset && !cfg.ResetAll {
 		n, err := rating.ApplyInactivity(database, time.Now())
 		if err != nil {
 			log.Fatalf("glicko inactivity: %v", err)
@@ -55,13 +46,14 @@ func main() {
 		}
 	}
 
-	planned := rating.PlanGames(*base, *rollout)
+	planned := rating.PlanGames(cfg.N, cfg.Rollout)
 	fmt.Println("PIP bot ladder calibration (Glicko-2)")
-	fmt.Printf("  db:      %s\n", pathOf(*dbPath))
-	fmt.Printf("  plan:    %s\n", rating.DescribeGamesPerPair(*base, *rollout))
+	fmt.Printf("  db:      %s\n", pathOf(cfg.DB))
+	fmt.Printf("  plan:    %s\n", rating.DescribeGamesPerPair(cfg.N, cfg.Rollout))
 	fmt.Printf("  games:   %d total matches scheduled\n", planned)
-	fmt.Printf("  workers: %d (0→auto = all CPUs)\n", *workers)
-	if *light {
+	fmt.Printf("  rules:   %s\n", rulesLine(cfg))
+	fmt.Printf("  workers: %d (0→auto = all CPUs)\n", cfg.Workers)
+	if cfg.Light {
 		fmt.Printf("  strength: LIGHT (calib beams / fewer rollouts)\n")
 	} else {
 		fmt.Printf("  strength: FULL (same Choose() as live play vs you)\n")
@@ -71,13 +63,15 @@ func main() {
 
 	start := time.Now()
 	res, err := rating.Calibrate(database, rating.CalibrateOpts{
-		BaseGames:      *base,
-		IncludeRollout: *rollout,
-		Workers:        *workers,
-		ResetBots:      *reset,
-		ResetAll:       *resetAll,
-		LogEveryNth:    *logEvery,
-		LightSearch:    *light,
+		BaseGames:      cfg.N,
+		IncludeRollout: cfg.Rollout,
+		Workers:        cfg.Workers,
+		ResetBots:      cfg.Reset,
+		ResetAll:       cfg.ResetAll,
+		LogEveryNth:    cfg.LogEvery,
+		LightSearch:    cfg.Light,
+		Cube:           cfg.Cube,
+		MatchLength:    cfg.MatchLength,
 		OnProgress:     rating.ProgressPrinter,
 	})
 	if err != nil {

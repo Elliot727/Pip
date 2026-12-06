@@ -28,6 +28,10 @@ type CalibrateOpts struct {
 	// false — full live-play strength for every bot.
 	LightSearch bool
 	OnProgress  func(done, total int, msg string)
+	// Cube is cubeful money (Jacoby on). MatchLength > 0 is a Crawford match
+	// and implies the cube. Zero values keep cubeless money, the default.
+	Cube        bool
+	MatchLength int
 }
 
 // CalibrateResult summarizes a tournament run.
@@ -41,6 +45,7 @@ type CalibrateResult struct {
 
 type matchOutcome struct {
 	whiteID, blackID, winner string
+	games                    []string
 	secs                     float64
 }
 
@@ -201,7 +206,7 @@ func Calibrate(database *db.DB, opts CalibrateOpts) (*CalibrateResult, error) {
 		defer writerDone.Done()
 		var sinceFlush int
 		for o := range outCh {
-			state.apply(matchOutcome{whiteID: o.whiteID, blackID: o.blackID, winner: o.winner})
+			state.apply(o)
 			d := int(done.Add(1))
 			lastDoneUnix.Store(time.Now().Unix())
 			sinceFlush++
@@ -236,20 +241,27 @@ func Calibrate(database *db.DB, opts CalibrateOpts) (*CalibrateResult, error) {
 				activeMu.Unlock()
 				inFlight.Add(1)
 				t0 := time.Now()
-				win, _ := bg.PlayMatchSeeded(
+				res := bg.PlayMatchSeededOpts(
 					bg.Bot{Diff: j.white}, bg.Bot{Diff: j.black},
 					j.seed, j.seed^0xa0761d6478bd642f,
+					bg.PlayOpts{Cube: opts.Cube, MatchLength: opts.MatchLength},
 				)
 				secs := time.Since(t0).Seconds()
 				inFlight.Add(-1)
 				activeMu.Lock()
 				delete(active, w)
 				activeMu.Unlock()
-				winner := "white"
-				if win == bg.Black {
-					winner = "black"
+				games := make([]string, len(res.Games))
+				for i, c := range res.Games {
+					games[i] = c.String()
 				}
-				outCh <- matchOutcome{BotID(j.white), BotID(j.black), winner, secs}
+				outCh <- matchOutcome{
+					whiteID: BotID(j.white),
+					blackID: BotID(j.black),
+					winner:  res.Winner.String(),
+					games:   games,
+					secs:    secs,
+				}
 			}
 		}()
 	}
@@ -335,15 +347,28 @@ func (s *memState) apply(o matchOutcome) {
 	if wp == nil || bp == nil {
 		return
 	}
-	wR, bR := wp.r, bp.r
-	var wScore, bScore float64
-	if o.winner == "white" {
-		wScore, bScore = 1, 0
-	} else {
-		wScore, bScore = 0, 1
+	winners := o.games
+	if len(winners) == 0 {
+		winners = []string{o.winner}
 	}
-	wp.r = wR.UpdateOne(bR, wScore)
-	bp.r = bR.UpdateOne(wR, bScore)
+	wR, bR := wp.r, bp.r
+	var wRes, bRes []Result
+	for _, w := range winners {
+		if w == "white" {
+			wRes = append(wRes, Result{Opp: bR, S: 1})
+			bRes = append(bRes, Result{Opp: wR, S: 0})
+		} else {
+			wRes = append(wRes, Result{Opp: bR, S: 0})
+			bRes = append(bRes, Result{Opp: wR, S: 1})
+		}
+	}
+	wp.r = wR.Update(wRes)
+	bp.r = bR.Update(bRes)
+
+	wScore := 0.0
+	if o.winner == "white" {
+		wScore = 1
+	}
 
 	wp.games++
 	bp.games++
