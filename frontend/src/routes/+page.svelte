@@ -177,6 +177,7 @@
 	let analyzeXgidLoaded = $state('');
 	let analyzeD1 = $state(3);
 	let analyzeD2 = $state(1);
+	let analyzeDepth = $state('');
 	let analyzeDiceKey = $state(0);
 	let analyzeBusy = $state(false);
 	let analyzeBoard = $state(null as LocalBoard | null);
@@ -1388,7 +1389,9 @@
 		const send = playedPlays(isTurnComplete(analyzeMoves, played));
 		analyzeBusy = true;
 		try {
-			const result = normalizeAnalysis(await rankPosition(analyzePayload(raw, dice, send, true)));
+			const result = normalizeAnalysis(
+				await rankPosition(analyzePayload(raw, dice, send, true, undefined, analyzeDepth || undefined))
+			);
 			analyzeResult = result;
 			analyzeCubeView = null;
 			analyzeChosen = result.candidates.length ? Math.max(0, result.bestIndex) : 0;
@@ -1808,6 +1811,25 @@
 			{:else if analyzeOpen}
 				{#if analyzePartial.length && !analyzeResult}
 					<button type="button" class="ghost" onclick={undoAnalyze} disabled={animating || analyzeBusy}>Undo</button>
+				{/if}
+				{#if analyzeKind !== 'cube'}
+					<select
+						class="speed"
+						aria-label="Analyze depth"
+						title="Static cubeless ranking, or a ladder bot's search"
+						value={analyzeDepth}
+						disabled={analyzeBusy || animating}
+						onchange={(e) => {
+							analyzeDepth = (e.currentTarget as HTMLSelectElement).value;
+							analyzeResult = null;
+							analyzeChosen = 0;
+						}}
+					>
+						<option value="">Static</option>
+						{#each BOTS as bot}
+							<option value={bot.id}>{bot.name}</option>
+						{/each}
+					</select>
 				{/if}
 				<button type="button" class="new" onclick={runAnalyze} disabled={analyzeBusy || animating || analyzeGameOver}>Analyze</button>
 				<button
