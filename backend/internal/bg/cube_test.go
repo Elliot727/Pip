@@ -2,6 +2,7 @@ package bg
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -401,6 +402,43 @@ func TestMatchPointsNoJacoby(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tc.board.MatchPoints(tc.winner); got != tc.want {
 				t.Fatalf("points %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResignStake(t *testing.T) {
+	opening := NewStartingBoard()
+	home := Board{Points: [25]int8{}, CubeValue: 2}
+	home.Points[6] = 15
+	home.Points[19] = -15
+	tests := []struct {
+		name    string
+		board   Board
+		loser   Color
+		level   int
+		want    int
+		wantErr string
+	}{
+		{name: "opening single", board: opening, loser: White, level: 1, want: 1},
+		{name: "opening gammon", board: opening, loser: White, level: 2, want: 2},
+		{name: "opening backgammon", board: opening, loser: White, level: 3, want: 3},
+		{name: "cube 2 gammon", board: home, loser: White, level: 2, want: 4},
+		{name: "illegal backgammon", board: home, loser: White, level: 3, wantErr: "backgammon"},
+		{name: "level 0", board: opening, loser: White, level: 0, wantErr: "1, 2, or 3"},
+		{name: "level 4", board: opening, loser: White, level: 4, wantErr: "1, 2, or 3"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tc.board.ResignStake(tc.loser, tc.level)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("stake %d err %v, want %d", got, err, tc.want)
 			}
 		})
 	}

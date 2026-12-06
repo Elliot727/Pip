@@ -322,8 +322,13 @@ export function startGame(difficulty: Difficulty = 'ply2-full', opts?: StartGame
 	});
 }
 
-export function resignGame(id: string) {
-	return req<GameState>(`/api/v1/game/${id}/resign`, { method: 'POST' });
+export type ResignLevel = 1 | 2 | 3;
+
+export function resignGame(id: string, level: ResignLevel = 1) {
+	return req<GameState>(`/api/v1/game/${id}/resign`, {
+		method: 'POST',
+		body: JSON.stringify({ level })
+	});
 }
 
 export function loadXGID(

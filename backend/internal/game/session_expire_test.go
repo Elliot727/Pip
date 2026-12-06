@@ -46,7 +46,7 @@ func TestFinishDropsSession(t *testing.T) {
 	if store.SessionCount() != 1 {
 		t.Fatalf("sessions %d, want 1", store.SessionCount())
 	}
-	if _, err := store.Resign(id); err != nil {
+	if _, err := store.Resign(id, 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Get(id); err == nil || !strings.Contains(err.Error(), "not found") {
@@ -67,7 +67,7 @@ func TestFinishDropsSession(t *testing.T) {
 func TestFinishDropsSessionWithoutDB(t *testing.T) {
 	store := NewStore(nil)
 	sess := startQuiet(t, store)
-	if _, err := store.Resign(sess.ID); err != nil {
+	if _, err := store.Resign(sess.ID, 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Get(sess.ID); err == nil || !strings.Contains(err.Error(), "not found") {

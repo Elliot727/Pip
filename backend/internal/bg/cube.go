@@ -1,6 +1,9 @@
 package bg
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // CubeOwner is who may turn the doubling cube.
 // Centre means either player may double.
@@ -199,6 +202,18 @@ func (b *Board) DropResult(offeredBy Color) (winner Color, points int, err error
 // CubeStake is the current cube value, before any pending double is applied.
 func (b *Board) CubeStake() int {
 	return int(b.normalizedCube())
+}
+
+// ResignStake is cube × level for a conceded game: 1 single, 2 gammon, 3 backgammon.
+// A backgammon is illegal when the loser has no checker in the opponent's home or on the bar.
+func (b *Board) ResignStake(loser Color, level int) (int, error) {
+	if level < 1 || level > 3 {
+		return 0, fmt.Errorf("resign level must be 1, 2, or 3")
+	}
+	if level == 3 && !backgammoned(b, loser) {
+		return 0, fmt.Errorf("cannot resign a backgammon: no checker in the opponent's home or on the bar")
+	}
+	return b.CubeStake() * level, nil
 }
 
 // MoneyPoints is what winner collects for a finished checker game.

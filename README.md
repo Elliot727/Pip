@@ -37,7 +37,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - **Game type** in the chrome: **Money** or **7-pt** (Crawford match)
 - **Double** and **Roll** ghost buttons when it is your turn to offer the cube or throw; the bot takes or drops a double immediately
 - Checkers move by click or drag; destinations still come from the server's legal list
-- **Resign** is a ghost button next to **New game**. One click arms **Cancel** / **Confirm resign** in that same row (no native dialog). A resign is a rated loss
+- **Resign** is a ghost button next to **New game**. One click arms **Cancel** / **Single** / **Gammon** / **Backgammon** in that same row (no native dialog). Backgammon is disabled unless you still have a checker in the opponent's home or on the bar. A resign is a rated loss at cube × that level
 - Result card: seed in the stats row, **Copy seed**, **Rematch (same dice)**. The XGID bar has a **Seed** field and **Play seed**. Seeds stay as decimal digits so int64 values are not rounded
 - When the API is down, **New game** reads **Retry** (same on the loading overlay)
 - Bot picker shows live Glicko as `1670 ±80` from `GET /api/v1/bots`; ply labels stay until that answers
@@ -205,7 +205,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | POST | `/api/v1/game/{id}/roll` | Roll after a cube decision |
 | POST | `/api/v1/game/{id}/take` | Take a bot double |
 | POST | `/api/v1/game/{id}/drop` | Drop a bot double |
-| POST | `/api/v1/game/{id}/resign` | Resign, recorded as a rated loss |
+| POST | `/api/v1/game/{id}/resign` | Resign `{level: 1, 2, or 3}` (single, gammon, backgammon); omitted level is a single. Recorded as a rated loss |
 | POST | `/api/v1/game/xgid` | Start a session from an XGID; optional `humanColor` |
 | POST | `/api/v1/xgid/encode` | XGID for a live game |
 | POST | `/api/v1/position/parse` | XGID to position and pip counts |

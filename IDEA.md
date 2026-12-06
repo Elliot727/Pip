@@ -81,7 +81,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 - **Spectator** — bot vs bot. `POST /api/v1/spectate` plays the game and returns playback frames
 - **Post-game review** — history replay walks the binary log: equity graph, grades, coach tags, and a copyable XGID of any step. Play from here starts a live session from that frame; pasting the XGID does the same
 - **Seeded games** — `POST /api/v1/game/start` takes an optional `seed` that fixes the dice stream (same seed, same rolls, including the opening). Omitted or null picks a random seed. The seed stays on the live session; history does not store it
-- **Resign** — ends the game as a loss for the human and rates it
+- **Resign** — ends the game as a loss for the human at single, gammon, or backgammon (cube × 1/2/3) and rates it. A backgammon is rejected if the human has no checker in the opponent's home or on the bar
 
 ### History and improvement
 
@@ -217,7 +217,7 @@ Routes as registered in `backend/internal/api/server.go`.
 | POST   | `/api/v1/game/start` | Start a money game vs a ladder bot; optional dice `seed` and `humanColor` |
 | GET    | `/api/v1/game/{id}` | Current game state |
 | POST   | `/api/v1/game/{id}/move` | Human move; server answers with the bot |
-| POST   | `/api/v1/game/{id}/resign` | Resign; recorded as a rated loss |
+| POST   | `/api/v1/game/{id}/resign` | Resign `{level: 1, 2, or 3}` (single, gammon, backgammon); omitted is a single |
 | POST   | `/api/v1/game/xgid` | Start a session from an XGID; optional `humanColor` |
 | POST   | `/api/v1/xgid/encode` | XGID for a live game id |
 | POST   | `/api/v1/position/parse` | XGID → position and pip counts; no session |

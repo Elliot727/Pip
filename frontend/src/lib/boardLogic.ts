@@ -358,6 +358,22 @@ export function offTrayPoint(
 	return 25;
 }
 
+/** True when `side` has a checker in the opponent's home or on the bar. */
+export function canResignBackgammon(b: LocalBoard, side: Side): boolean {
+	if (side === 'white') {
+		if (b.barWhite > 0) return true;
+		for (let p = 19; p <= 24; p++) {
+			if (b.points[p] > 0) return true;
+		}
+		return false;
+	}
+	if (b.barBlack > 0) return true;
+	for (let p = 1; p <= 6; p++) {
+		if (b.points[p] < 0) return true;
+	}
+	return false;
+}
+
 /**
  * Live play keeps YOU on White (Play as Black rotates the board instead).
  * Analyze/quiz set `youOnRoll` so YOU is the side to move, without rotating.
