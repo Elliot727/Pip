@@ -397,6 +397,9 @@ func TestAnalyzeCubeMode(t *testing.T) {
 	if cube.EquityType != equityTypeCubeMoney || cube.Action != bg.ActionNoDouble || cube.DoublePass != 1 {
 		t.Fatalf("opening market %+v", cube)
 	}
+	if math.Abs(cube.X-bg.JanowskiCubeLife) > 1e-12 || cube.TakePoint <= 0 || cube.CashPoint <= cube.TakePoint {
+		t.Fatalf("opening x/take/cash %+v", cube)
+	}
 	if _, err := json.Marshal(cube); err != nil {
 		t.Fatal(err)
 	}

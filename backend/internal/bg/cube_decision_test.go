@@ -30,7 +30,7 @@ func TestJanowskiMoneyWindows(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := moneyMarket(tc.p, cubeCentered, tc.jacoby)
+			got := moneyMarket(tc.p, cubeCentered, tc.jacoby, JanowskiCubeLife)
 			if got.Action != tc.want {
 				t.Fatalf("action %s, want %s (nd %.3f dt %.3f dp %.3f)", got.Action, tc.want, got.NoDouble, got.DoubleTake, got.DoublePass)
 			}
@@ -252,7 +252,7 @@ func TestDoublePassEqualsNormalisedCube(t *testing.T) {
 			pr := Probs{Win: p, Gammon: math.Min(g, p)}
 			for _, access := range []cubeAccess{cubeCentered, cubePlayerOwned, cubeOppOwned} {
 				for _, jacoby := range []bool{false, true} {
-					if moneyMarket(pr, access, jacoby).DoublePass != 1 {
+					if moneyMarket(pr, access, jacoby, JanowskiCubeLife).DoublePass != 1 {
 						t.Fatalf("p=%v g=%v access %v jacoby %v", p, g, access, jacoby)
 					}
 				}
@@ -319,7 +319,7 @@ func TestNoDoubleEquityByCubeOwner(t *testing.T) {
 	}
 	for _, tc := range money {
 		t.Run("money/"+tc.name, func(t *testing.T) {
-			got := moneyMarket(p, tc.access, false)
+			got := moneyMarket(p, tc.access, false, JanowskiCubeLife)
 			if math.Abs(got.NoDouble-tc.want) > 1e-12 {
 				t.Fatalf("noDouble %v, want %v", got.NoDouble, tc.want)
 			}
@@ -331,7 +331,7 @@ func TestNoDoubleEquityByCubeOwner(t *testing.T) {
 
 	pAway, oAway, stake := 5, 5, 2
 	prob, W, L, hi, lo := matchNorm(p, pAway, oAway, stake, false, false)
-	mPlayer, mCenter, mOpp := janowski(prob, W, L, cubeLife(pAway, oAway, stake, false))
+	mPlayer, mCenter, mOpp := janowski(prob, W, L, JanowskiCubeLife)
 	match := []struct {
 		name   string
 		access cubeAccess
@@ -343,7 +343,7 @@ func TestNoDoubleEquityByCubeOwner(t *testing.T) {
 	}
 	for _, tc := range match {
 		t.Run("match/"+tc.name, func(t *testing.T) {
-			got, pass := cubefulOwn(p, pAway, oAway, stake, tc.access, false, false)
+			got, pass := cubefulOwn(p, pAway, oAway, stake, tc.access, JanowskiCubeLife, false, false)
 			if math.Abs(got-tc.want) > 1e-12 {
 				t.Fatalf("noDouble %v, want %v", got, tc.want)
 			}
@@ -386,12 +386,13 @@ func TestNoDoubleEquityByCubeOwner(t *testing.T) {
 				got := EvaluateCube(&b)
 				probs := sideProbs(&b)
 				var want float64
+				x := cubeLife(&b)
 				if kind == "money" {
-					want = moneyMarket(probs, tc.want, false).NoDouble
+					want = moneyMarket(probs, tc.want, false, x).NoDouble
 				} else {
 					pa, oa := playerAways(&b)
 					crawford, post := cubePhase(&b)
-					want, _ = cubefulOwn(probs, pa, oa, 2, tc.want, crawford, post)
+					want, _ = cubefulOwn(probs, pa, oa, 2, tc.want, x, crawford, post)
 				}
 				if math.Abs(got.NoDouble-want) > 1e-12 {
 					t.Fatalf("noDouble %v, want %v", got.NoDouble, want)
@@ -401,6 +402,66 @@ func TestNoDoubleEquityByCubeOwner(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCubeLifeByPosition(t *testing.T) {
+	opening := NewStartingBoard()
+	opening.Dice = [2]int8{}
+	opening.Remaining = nil
+	contact := cubeLife(&opening)
+	if math.Abs(contact-JanowskiCubeLife) > 1e-12 {
+		t.Fatalf("contact x %v, want %v", contact, JanowskiCubeLife)
+	}
+
+	race := closeRace()
+	rx := cubeLife(&race)
+	if !(rx < contact) {
+		t.Fatalf("race x %v, want < contact %v", rx, contact)
+	}
+	lead := cashRace()
+	lx := cubeLife(&lead)
+	if !(lx < rx) {
+		t.Fatalf("pip-lead race x %v, want < even race %v", lx, rx)
+	}
+
+	prime := closeout()
+	px := cubeLife(&prime)
+	if !(px > contact) {
+		t.Fatalf("prime x %v, want > contact %v", px, contact)
+	}
+
+	tp, cp := janowskiPoints(1, 1, JanowskiCubeLife)
+	if math.Abs(tp-0.5/(2+0.5*JanowskiCubeLife)) > 1e-12 {
+		t.Fatalf("takePoint %v", tp)
+	}
+	if math.Abs(cp-(1.5+0.5*JanowskiCubeLife)/(2+0.5*JanowskiCubeLife)) > 1e-12 {
+		t.Fatalf("cashPoint %v", cp)
+	}
+	got := EvaluateCube(&opening)
+	if math.Abs(got.X-contact) > 1e-12 || got.TakePoint <= 0 || got.CashPoint <= got.TakePoint {
+		t.Fatalf("opening market x=%v tp=%v cp=%v", got.X, got.TakePoint, got.CashPoint)
+	}
+
+	crawford := opening
+	crawford.MatchLength = 7
+	crawford.ScoreWhite = 6
+	crawford.ScoreBlack = 0
+	crawford.Crawford = true
+	if cubeLife(&crawford) != 0 {
+		t.Fatalf("crawford x %v, want 0", cubeLife(&crawford))
+	}
+	dead := EvaluateCube(&crawford)
+	if dead.X != 0 {
+		t.Fatalf("crawford decision x %v, want 0", dead.X)
+	}
+
+	dmp := opening
+	dmp.MatchLength = 7
+	dmp.ScoreWhite = 6
+	dmp.ScoreBlack = 6
+	if cubeLife(&dmp) != 0 {
+		t.Fatalf("double match point x %v, want 0", cubeLife(&dmp))
 	}
 }
 
