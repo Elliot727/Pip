@@ -403,7 +403,41 @@ func (b *Board) ApplyMoveForced(m Move) {
 	b.Remaining = nil
 }
 
-var errIllegal = &moveError{"illegal move"}
+// AfterLegalPlays returns the board after plays when they match a LegalMoves
+// result (by checkers, not play order). Empty plays are only a pass.
+func AfterLegalPlays(b Board, plays []Play) (Board, error) {
+	if len(plays) > 4 {
+		return Board{}, ErrTooManyPlays
+	}
+	for _, p := range plays {
+		if p.From < 0 || p.From > 24 || p.To < 0 || p.To > 24 {
+			return Board{}, errIllegal
+		}
+	}
+	got := b.Clone()
+	got.ApplyMoveForced(Move{Plays: plays})
+	for _, lm := range b.LegalMoves() {
+		next := b.Clone()
+		next.ApplyMoveForced(lm)
+		if next.Points != got.Points ||
+			next.BarWhite != got.BarWhite ||
+			next.BarBlack != got.BarBlack ||
+			next.OffWhite != got.OffWhite ||
+			next.OffBlack != got.OffBlack {
+			continue
+		}
+		next.Turn = b.Turn.Opp()
+		next.Dice = [2]int8{}
+		next.Remaining = nil
+		return next, nil
+	}
+	return Board{}, errIllegal
+}
+
+var (
+	errIllegal      = &moveError{"illegal move"}
+	ErrTooManyPlays = &moveError{"at most 4 plays"}
+)
 
 type moveError struct{ s string }
 

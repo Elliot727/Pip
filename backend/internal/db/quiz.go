@@ -107,7 +107,10 @@ CREATE INDEX IF NOT EXISTS idx_quiz_cube_position_active ON quiz_cube_position(a
 	if err := d.ensureQuizPositionFamilyColumn(); err != nil {
 		return err
 	}
-	return d.ensureQuizCubePositionTable()
+	if err := d.ensureQuizCubePositionTable(); err != nil {
+		return err
+	}
+	return d.migrateQuizHistory()
 }
 
 // ensureQuizCubePositionTable adds the cube trainer bank on databases that

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Elliot727/pip-backend/internal/gamelog"
+	"github.com/Elliot727/pip-backend/internal/quizindex"
 	_ "modernc.org/sqlite"
 )
 
@@ -164,7 +165,12 @@ func (d *DB) UpsertGame(id string, created time.Time, botName string, h gamelog.
 	if status == "finished" {
 		ended = time.Now().Unix()
 	}
-	_, err = d.sql.Exec(`
+	tx, err := d.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.Exec(`
 INSERT INTO game (id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, open_w, open_b, ply_count, equity, format, moves, result)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
@@ -177,15 +183,39 @@ ON CONFLICT(id) DO UPDATE SET
   result=excluded.result
 `, id, created.Unix(), ended, status, botName, int(h.BotLevel), int(h.First), int(winner),
 		int(h.OpenW), int(h.OpenB), ply, equity, blob, result)
-	return err
+	if err != nil {
+		return err
+	}
+	if status == "abandoned" {
+		if _, err := tx.Exec(`DELETE FROM quiz_history WHERE game_id=?`, id); err != nil {
+			return err
+		}
+	} else {
+		if err := replaceQuizHistory(tx, id, quizindex.FromLog(&gamelog.Log{Header: h, Events: events})); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // AbandonPlaying marks other in-progress games abandoned (e.g. after starting a new one).
 func (d *DB) AbandonPlaying(exceptID string) error {
-	_, err := d.sql.Exec(`
+	tx, err := d.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`
 UPDATE game SET status='abandoned', ended_at=COALESCE(ended_at, ?)
-WHERE status='playing' AND id!=?`, time.Now().Unix(), exceptID)
-	return err
+WHERE status='playing' AND id!=?`, time.Now().Unix(), exceptID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+DELETE FROM quiz_history
+WHERE game_id IN (SELECT id FROM game WHERE status='abandoned')`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (d *DB) GetGame(id string) (*GameDetail, error) {

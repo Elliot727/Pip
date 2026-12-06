@@ -77,3 +77,11 @@ func (s *Store) ActiveQuizCubePosition(xgid, prompt string) (*db.QuizCubePositio
 	}
 	return s.db.ActiveQuizCubePosition(xgid, prompt)
 }
+
+// RandomQuizHistory returns one indexed mine/bot/mixed decision, or nil.
+func (s *Store) RandomQuizHistory(source, tag string) (*db.QuizHistoryDecision, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("no database")
+	}
+	return s.db.RandomQuizHistory(source, tag)
+}

@@ -55,26 +55,14 @@ func (s *Server) apply(w http.ResponseWriter, r *http.Request) {
 // plays is rejected before that search. Empty plays are accepted only when
 // the position has no legal move (LegalMoves is a pass).
 func positionAfterPlays(b bg.Board, plays []bg.Play) (bg.Board, error) {
-	if len(plays) > 4 {
-		return bg.Board{}, errTooManyPlays
-	}
-	if !playsOnBoard(plays) {
+	next, err := bg.AfterLegalPlays(b, plays)
+	if err != nil {
+		if errors.Is(err, bg.ErrTooManyPlays) {
+			return bg.Board{}, errTooManyPlays
+		}
 		return bg.Board{}, errIllegalMove
 	}
-	got := b.Clone()
-	got.ApplyMoveForced(bg.Move{Plays: plays})
-	for _, lm := range b.LegalMoves() {
-		next := b.Clone()
-		next.ApplyMoveForced(lm)
-		if !sameCheckers(got, next) {
-			continue
-		}
-		next.Turn = b.Turn.Opp()
-		next.Dice = [2]int8{}
-		next.Remaining = nil
-		return next, nil
-	}
-	return bg.Board{}, errIllegalMove
+	return next, nil
 }
 
 func applyResponseFrom(b bg.Board) applyResponse {
