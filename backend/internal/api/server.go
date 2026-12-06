@@ -120,7 +120,8 @@ type startReq struct {
 	// Seed fixes the dice stream when present. Omitted (or null) chooses a random seed.
 	Seed *int64 `json:"seed"`
 	// MatchLength 0 or omitted is a money game. A positive value starts a match
-	// of that length. 7 is the usual length to send. Crawford is on.
+	// of that length (1–25, the MET table). 7 is the usual length to send.
+	// Crawford is on.
 	MatchLength *int `json:"matchLength"`
 }
 
@@ -138,8 +139,8 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	if req.MatchLength != nil {
 		matchLength = *req.MatchLength
 	}
-	if matchLength < 0 {
-		writeErr(w, http.StatusBadRequest, "matchLength must be 0 or more")
+	if matchLength < 0 || matchLength > bg.MaxMatchLength {
+		writeErr(w, http.StatusBadRequest, "matchLength must be 0 or 1–25")
 		return
 	}
 	sess, err := s.Store.Start(diff, req.Seed, matchLength)

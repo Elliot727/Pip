@@ -17,10 +17,12 @@ package bg
 // it reaches that Crawford row.
 
 const (
-	metN         = 25
-	metGammon    = 0.25
-	metFreeDrop2 = 0.015
-	metFreeDrop4 = 0.004
+	// MaxMatchLength is the MET table size (25-away). Longer matches clip.
+	MaxMatchLength = 25
+	metN           = MaxMatchLength
+	metGammon      = 0.25
+	metFreeDrop2   = 0.015
+	metFreeDrop4   = 0.004
 )
 
 var (
