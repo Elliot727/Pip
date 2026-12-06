@@ -19,8 +19,14 @@ import {
 	quizAnswerBody,
 	quizHudCopy,
 	quizMovesRequest,
+	quizBoardEmptyStatus,
+	quizEmptyCopy,
+	quizLoadingCopy,
 	quizNextPath,
 	quizPlayPrompt,
+	quizTagLabel,
+	parseQuizSource,
+	parseQuizTag,
 	QUIZ_LOADING,
 	ratingForQuizGrade,
 	rememberMineAnswer,
@@ -45,6 +51,11 @@ describe('quiz API', () => {
 		expect(quizNextPath('mine')).toBe('/api/v1/quiz/next?source=mine');
 		expect(quizNextPath('bot')).toBe('/api/v1/quiz/next?source=bot');
 		expect(quizNextPath('mixed')).toBe('/api/v1/quiz/next?source=mixed');
+		expect(quizNextPath('mine', { tag: 'HIT' })).toBe('/api/v1/quiz/next?source=mine&tag=HIT');
+		expect(quizNextPath('bot', { tag: 'MAKE A POINT' })).toBe(
+			'/api/v1/quiz/next?source=bot&tag=MAKE+A+POINT'
+		);
+		expect(quizNextPath('ranked', { tag: 'HIT' })).toBe('/api/v1/quiz/next?source=ranked');
 		expect(() => quizNextPath('tag')).toThrow(/want mine, bot, mixed, or ranked/);
 		expect(quizNextPath('ranked', 'core')).toBe('/api/v1/quiz/next?source=ranked&tier=core');
 		expect(quizNextPath('ranked', 'advanced')).toBe('/api/v1/quiz/next?source=ranked&tier=advanced');
@@ -118,7 +129,7 @@ describe('quiz API', () => {
 				method: init?.method ?? 'GET',
 				body: init?.body ? JSON.parse(String(init.body)) : undefined
 			});
-			if (url.endsWith('/api/v1/quiz/next?source=ranked&tier=core')) {
+			if (url.includes('/api/v1/quiz/next?')) {
 				return jsonResponse(200, ranked);
 			}
 			return jsonResponse(200, { rank: 1, loss: 0, grade: 'top', best: '8/5 6/5' });
@@ -128,15 +139,20 @@ describe('quiz API', () => {
 			kind: 'position',
 			position: ranked
 		});
+		await expect(fetchQuizNext(fetchFn, { source: 'bot', tag: 'HIT' })).resolves.toEqual({
+			kind: 'position',
+			position: ranked
+		});
 		await expect(submitQuizAnswer(ranked, [{ from: 8, to: 5 }], fetchFn)).resolves.toMatchObject({
 			rank: 1,
 			grade: 'top'
 		});
 		expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
 			'GET /api/v1/quiz/next?source=ranked&tier=core',
+			'GET /api/v1/quiz/next?source=bot&tag=HIT',
 			'POST /api/v1/quiz/answer'
 		]);
-		expect(calls[1].body).toEqual({
+		expect(calls[2].body).toEqual({
 			id: 7,
 			xgid: 'XGID=abc',
 			dice: [3, 1],
@@ -253,6 +269,29 @@ describe('ranked quiz chrome', () => {
 		expect(`${quizPlayPrompt(position)} ${QUIZ_LOADING}`).not.toMatch(/missed/i);
 		expect(quizNextPath()).toBe('/api/v1/quiz/next?source=ranked');
 		expect(quizNextPath('ranked', 'advanced')).toBe('/api/v1/quiz/next?source=ranked&tier=advanced');
+	});
+
+	it('maps source and tag onto the existing chrome copy', () => {
+		expect(parseQuizSource('bot')).toBe('bot');
+		expect(parseQuizSource('tag')).toBe('ranked');
+		expect(parseQuizTag('HIT')).toBe('HIT');
+		expect(parseQuizTag('tag')).toBe('');
+		expect(quizTagLabel('MAKE A POINT')).toBe('Make A Point');
+		expect(quizEmptyCopy('ranked')).toBe(
+			'The ranked quiz bank is empty. Curated positions will appear here once the bank is populated.'
+		);
+		expect(quizEmptyCopy('ranked', '', 'core')).toBe('No core positions in the ranked quiz bank.');
+		expect(quizEmptyCopy('mine')).toBe('No saved decisions yet. Play a bot and miss a move, then come back.');
+		expect(quizEmptyCopy('bot', 'HIT')).toBe('No saved bot decisions tagged Hit yet. Play a bot, then come back.');
+		expect(quizEmptyCopy('mixed', 'PRIME')).toBe(
+			'No saved decisions tagged Prime yet. Play a bot, then come back.'
+		);
+		expect(quizLoadingCopy('mine')).toBe('Loading one of your misses…');
+		expect(quizLoadingCopy('bot')).toBe('Loading a bot position…');
+		expect(quizLoadingCopy('mixed')).toBe('Loading a saved position…');
+		expect(quizBoardEmptyStatus('ranked')).toBe('No ranked positions stored');
+		expect(quizBoardEmptyStatus('bot')).toBe('No bot decisions stored');
+		expect(quizBoardEmptyStatus('mine')).toBe('No saved decisions stored');
 	});
 
 	it('shows the live rating in the HUD and the last change after an answer', () => {

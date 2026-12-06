@@ -23,6 +23,7 @@
 		type Move,
 		type Play
 	} from '$lib/api';
+	import { COACH_TAGS } from '$lib/coach';
 	import { playShortcut } from '$lib/keyboard';
 	import {
 		afterQuizAnswer,
@@ -30,13 +31,18 @@
 		fetchQuizBoard,
 		fetchQuizNext,
 		lastQuizChange,
+		parseQuizSource,
+		parseQuizTag,
+		quizBoardEmptyStatus,
+		quizEmptyCopy,
 		quizHudCopy,
+		quizLoadingCopy,
 		quizPlayPrompt,
-		QUIZ_LOADING,
-		QUIZ_SOURCE,
+		quizTagLabel,
 		submitQuizAnswer,
 		type QuizGrade,
-		type QuizPosition
+		type QuizPosition,
+		type QuizSource
 	} from '$lib/quiz';
 	import {
 		analyzePayload,
@@ -73,8 +79,10 @@
 	let liveRating = $state(null as number | null);
 	let lastChange = $state(null as number | null);
 	let ratingSeq = 0;
-	let quizSource = $state(QUIZ_SOURCE);
+	let source = $state('ranked' as QuizSource);
 	let quizTier = $state('' as '' | 'core' | 'advanced');
+	let tag = $state('');
+	let loadSeq = 0;
 	let analysis = $state(null as AnalysisView | null);
 	let analysisChosen = $state(0);
 	let analysisListCollapsed = $state(false);
@@ -116,13 +124,54 @@
 			return `${grade.grade} · loss ${grade.loss.toFixed(3)} · rank ${grade.rank} · ${best}${rating}`;
 		}
 		if (position) return quizPlayPrompt(position);
-		return QUIZ_LOADING;
+		return quizLoadingCopy(source);
 	});
 
 	onMount(() => {
+		readQuizPrefs();
 		void loadRating();
 		void loadNext();
 	});
+
+	function readQuizPrefs() {
+		try {
+			source = parseQuizSource(localStorage.getItem('pip-quiz-source-v1'));
+			tag = parseQuizTag(localStorage.getItem('pip-quiz-tag-v1'));
+		} catch {
+			// private mode
+		}
+	}
+
+	function persistQuizPrefs() {
+		try {
+			localStorage.setItem('pip-quiz-source-v1', source);
+			localStorage.setItem('pip-quiz-tag-v1', tag);
+		} catch {
+			// private mode
+		}
+	}
+
+	function onSourceChange(e: Event) {
+		source = parseQuizSource((e.currentTarget as HTMLSelectElement).value);
+		persistQuizPrefs();
+		void loadNext();
+	}
+
+	function onTagChange(e: Event) {
+		tag = parseQuizTag((e.currentTarget as HTMLSelectElement).value);
+		persistQuizPrefs();
+		if (source === 'ranked') return;
+		void loadNext();
+	}
+
+	function onTierChange(e: Event) {
+		const v = (e.currentTarget as HTMLSelectElement).value;
+		const next = v === 'core' || v === 'advanced' ? v : '';
+		if (next === quizTier) return;
+		quizTier = next;
+		if (source !== 'ranked') return;
+		void loadNext();
+	}
 
 	async function loadRating() {
 		const seq = ++ratingSeq;
@@ -162,6 +211,7 @@
 	}
 
 	async function loadNext() {
+		const seq = ++loadSeq;
 		partial = [];
 		selectedFrom = null;
 		grade = null;
@@ -173,22 +223,22 @@
 		loading = true;
 		try {
 			const next = await fetchQuizNext(fetch, {
-				source: quizSource,
-				tier: quizSource === QUIZ_SOURCE ? quizTier || undefined : undefined
+				source,
+				tier: source === 'ranked' ? quizTier || undefined : undefined,
+				tag: source === 'ranked' ? undefined : tag || undefined
 			});
+			if (seq !== loadSeq) return;
 			if (next.kind === 'empty') {
 				position = null;
 				moves = [];
 				startBoard = null;
 				board = startingBoard();
 				quizTurn = 'white';
-				empty =
-					quizSource === QUIZ_SOURCE && quizTier
-						? `No ${quizTier} positions in the ranked quiz bank.`
-						: 'The ranked quiz bank is empty. Curated positions will appear here once the bank is populated.';
+				empty = quizEmptyCopy(source, source === 'ranked' ? '' : tag, source === 'ranked' ? quizTier : '');
 				return;
 			}
 			const loaded = await fetchQuizBoard(next.position);
+			if (seq !== loadSeq) return;
 			position = next.position;
 			moves = loaded.legalMoves;
 			startBoard = loaded.board;
@@ -197,6 +247,7 @@
 			displayDice = [...next.position.dice];
 			diceRollId += 1;
 		} catch (e) {
+			if (seq !== loadSeq) return;
 			position = null;
 			moves = [];
 			startBoard = null;
@@ -204,7 +255,7 @@
 			quizTurn = 'white';
 			errMsg = describeApiError(e);
 		} finally {
-			loading = false;
+			if (seq === loadSeq) loading = false;
 		}
 	}
 
@@ -215,7 +266,7 @@
 		try {
 			const result = await submitQuizAnswer(position, plays);
 			grade = result;
-			afterQuizAnswer(quizSource, position, result);
+			afterQuizAnswer(source, position, result);
 			ratingSeq += 1;
 			const nextHud = applyGradeToQuizHud({ rating: liveRating, lastChange }, result);
 			liveRating = nextHud.rating;
@@ -303,7 +354,7 @@
 	<header class="chrome">
 		<div class="brand">
 			<span class="logo">PIP</span>
-			<span class="mode">Ranked quiz</span>
+			<span class="mode">Quiz</span>
 		</div>
 		<div class="hud">
 			<div class="hud-card quiet">
@@ -314,20 +365,41 @@
 		<div class="actions">
 			<select
 				class="speed"
-				aria-label="Quiz difficulty"
-				value={quizTier}
+				aria-label="Quiz source"
+				title="Ranked bank or a saved decision"
+				value={source}
 				disabled={loading || animating}
-				onchange={(e) => {
-					const v = (e.currentTarget as HTMLSelectElement).value;
-					const next = v === 'core' || v === 'advanced' ? v : '';
-					if (next === quizTier) return;
-					quizTier = next;
-					void loadNext();
-				}}
+				onchange={onSourceChange}
+			>
+				<option value="ranked">Ranked</option>
+				<option value="mine">Mine</option>
+				<option value="bot">Bot</option>
+				<option value="mixed">Mixed</option>
+			</select>
+			<select
+				class="speed"
+				aria-label="Quiz difficulty"
+				title={source === 'ranked' ? 'Core or advanced ranked bank' : 'Difficulty applies to the ranked bank'}
+				value={quizTier}
+				disabled={loading || animating || source !== 'ranked'}
+				onchange={onTierChange}
 			>
 				<option value="">All</option>
 				<option value="core">Core</option>
 				<option value="advanced">Advanced</option>
+			</select>
+			<select
+				class="speed"
+				aria-label="Skill tag"
+				title={source === 'ranked' ? 'Skill tags apply to saved games' : 'Filter saved decisions by skill'}
+				value={tag}
+				disabled={loading || animating || source === 'ranked'}
+				onchange={onTagChange}
+			>
+				<option value="">Any skill</option>
+				{#each COACH_TAGS as skill}
+					<option value={skill}>{quizTagLabel(skill)}</option>
+				{/each}
 			</select>
 			{#if partial.length && !grade}
 				<button type="button" class="ghost" aria-label="Undo last play" onclick={undoPartial} disabled={animating}>Undo</button>
@@ -375,7 +447,7 @@
 				gameOver={false}
 				disabled={!yourTurn}
 				{fly}
-				statusLine={empty ? 'No ranked positions stored' : statusLine}
+				statusLine={empty ? quizBoardEmptyStatus(source) : statusLine}
 				{onFlyEnd}
 				onPoint={onPoint}
 			/>
@@ -433,7 +505,7 @@
 					<p>{errMsg}</p>
 					<button type="button" class="new" aria-label="Retry quiz" onclick={() => loadNext()} disabled={loading || animating}>Retry</button>
 				{:else}
-					{QUIZ_LOADING}
+					{quizLoadingCopy(source)}
 				{/if}
 			</div>
 		{/if}
@@ -822,9 +894,13 @@
 			margin-left: 0;
 		}
 		.new,
-		.ghost {
+		.ghost,
+		.speed {
 			min-height: 44px;
 			min-width: 44px;
+		}
+		.new,
+		.ghost {
 			padding: 0.38rem 0.65rem;
 			font-size: 0.78rem;
 		}

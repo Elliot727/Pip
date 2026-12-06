@@ -3,6 +3,22 @@ import { bandMinMilli } from './grades';
 import { applyPlay, cloneBoard, startingBoard, type LocalBoard, type Side } from './boardLogic';
 
 export type CoachTag = 'ESCAPE' | 'MAKE A POINT' | 'HIT' | 'SPLIT' | 'BUILD' | 'RACE' | 'BEAR OFF' | 'DOUBLES' | 'ENTER FROM BAR' | 'ANCHOR' | 'PRIME' | 'SAFETY' | 'BREAK A POINT' | 'LEAVE A SHOT';
+export const COACH_TAGS: CoachTag[] = [
+	'ESCAPE',
+	'MAKE A POINT',
+	'HIT',
+	'SPLIT',
+	'BUILD',
+	'RACE',
+	'BEAR OFF',
+	'DOUBLES',
+	'ENTER FROM BAR',
+	'ANCHOR',
+	'PRIME',
+	'SAFETY',
+	'BREAK A POINT',
+	'LEAVE A SHOT'
+];
 
 export function prettyTag(tag: string) {
 	return tag.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());

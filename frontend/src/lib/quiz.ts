@@ -1,14 +1,16 @@
 import { ApiError, apiErrorFromStatus, networkApiError, type Move, type Play } from './api';
 import { encodeXGID, type LocalBoard } from './boardLogic';
 import { applyReview, loadBank, saveBank, updateCard, type BlunderBank } from './blunderBank';
+import { COACH_TAGS, prettyTag } from './coach';
 import { ratingFromLoss, type Rating } from './fsrs';
 
 /** Ranked quiz positions come from the curated server-side bank. */
-export const QUIZ_SOURCE = 'ranked';
-
-const QUIZ_SOURCES = ['mine', 'bot', 'mixed', 'ranked'] as const;
+export const QUIZ_SOURCES = ['mine', 'bot', 'mixed', 'ranked'] as const;
+export type QuizSource = (typeof QUIZ_SOURCES)[number];
+export const QUIZ_SOURCE: QuizSource = 'ranked';
 export const QUIZ_TIERS = ['core', 'advanced'] as const;
 export type QuizTier = (typeof QUIZ_TIERS)[number];
+export type QuizNextOpts = { source?: string; tier?: string; tag?: string };
 
 export type QuizPosition = {
 	id?: number;
@@ -30,6 +32,44 @@ export const QUIZ_LOADING = 'Loading a ranked position…';
 
 export function quizPlayPrompt(position: QuizPosition): string {
 	return `Find the best play · ${position.dice[0]}–${position.dice[1]}`;
+}
+
+export function quizTagLabel(tag: string): string {
+	return prettyTag(tag);
+}
+
+export function parseQuizSource(value: string | null | undefined): QuizSource {
+	if (value && (QUIZ_SOURCES as readonly string[]).includes(value)) return value as QuizSource;
+	return QUIZ_SOURCE;
+}
+
+export function parseQuizTag(value: string | null | undefined): string {
+	if (value && (COACH_TAGS as readonly string[]).includes(value)) return value;
+	return '';
+}
+
+export function quizEmptyCopy(source: string, tag = '', tier = ''): string {
+	if (source === 'ranked') {
+		if (tier) return `No ${tier} positions in the ranked quiz bank.`;
+		return 'The ranked quiz bank is empty. Curated positions will appear here once the bank is populated.';
+	}
+	const tagged = tag.trim() ? ` tagged ${quizTagLabel(tag.trim())}` : '';
+	if (source === 'bot') return `No saved bot decisions${tagged} yet. Play a bot, then come back.`;
+	if (source === 'mixed') return `No saved decisions${tagged} yet. Play a bot, then come back.`;
+	return `No saved decisions${tagged} yet. Play a bot and miss a move, then come back.`;
+}
+
+export function quizLoadingCopy(source: string): string {
+	if (source === 'mine') return 'Loading one of your misses…';
+	if (source === 'bot') return 'Loading a bot position…';
+	if (source === 'mixed') return 'Loading a saved position…';
+	return QUIZ_LOADING;
+}
+
+export function quizBoardEmptyStatus(source: string): string {
+	if (source === 'ranked') return 'No ranked positions stored';
+	if (source === 'bot') return 'No bot decisions stored';
+	return 'No saved decisions stored';
 }
 
 export function formatQuizRating(rating: number): string {
@@ -86,16 +126,25 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 const BASE = import.meta.env.VITE_API_URL ?? '';
 
-export function quizNextPath(source: string = QUIZ_SOURCE, tier?: string): string {
+export function quizNextPath(
+	source: string = QUIZ_SOURCE,
+	extra?: string | { tier?: string; tag?: string }
+): string {
 	if (!(QUIZ_SOURCES as readonly string[]).includes(source)) {
 		throw new Error(`invalid source ${JSON.stringify(source)}: want mine, bot, mixed, or ranked`);
 	}
-	const path = `/api/v1/quiz/next?source=${source}`;
-	if (!tier) return path;
-	if (!(QUIZ_TIERS as readonly string[]).includes(tier)) {
-		throw new Error(`invalid tier ${JSON.stringify(tier)}: want core or advanced`);
+	const q = new URLSearchParams({ source });
+	const tier = typeof extra === 'string' ? extra : extra?.tier;
+	const tag = typeof extra === 'string' ? '' : (extra?.tag ?? '');
+	if (tier) {
+		if (!(QUIZ_TIERS as readonly string[]).includes(tier)) {
+			throw new Error(`invalid tier ${JSON.stringify(tier)}: want core or advanced`);
+		}
+		q.set('tier', tier);
 	}
-	return `${path}&tier=${tier}`;
+	const t = tag.trim();
+	if (t && source !== 'ranked') q.set('tag', t);
+	return `/api/v1/quiz/next?${q.toString()}`;
 }
 
 /** Cube trainer next: GET /quiz/next?kind=cube (mode=cube is accepted by the server). */
@@ -248,11 +297,12 @@ export function quizMovesRequest(position: ParsedPosition, dice: [number, number
 
 export async function fetchQuizNext(
 	fetchFn: FetchLike = fetch,
-	opts?: string | { source?: string; tier?: string }
+	opts?: string | QuizNextOpts
 ): Promise<QuizNextResult> {
 	const source = typeof opts === 'string' ? opts : (opts?.source ?? QUIZ_SOURCE);
 	const tier = typeof opts === 'string' || source !== QUIZ_SOURCE ? undefined : opts?.tier;
-	const path = quizNextPath(source, tier);
+	const tag = typeof opts === 'string' || source === QUIZ_SOURCE ? '' : (opts?.tag ?? '');
+	const path = quizNextPath(source, { tier, tag });
 	const res = await callFetch(fetchFn, path, { headers: { 'Content-Type': 'application/json' } });
 	const body = await readBody(res, path);
 	return parseQuizNext(res.status, body);
