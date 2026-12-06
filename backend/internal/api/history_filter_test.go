@@ -57,7 +57,7 @@ func insertHistoryGame(t *testing.T, database *db.DB, id string, created time.Ti
 		OpenW:    6,
 		OpenB:    5,
 	}
-	if err := database.UpsertGame(id, created, diff.Label(), h, events, status, winner, 0, result); err != nil {
+	if err := database.UpsertGame(id, created, diff.Label(), h, events, status, winner, 0, result, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -103,7 +103,7 @@ func appendDecoys(database *db.DB, id string) error {
 			Candidates: []gamelog.Candidate{{Plays: []gamelog.Play{{From: 13, To: 8}}}}},
 	}
 	h := gamelog.Header{Version: gamelog.VersionV4, Analysis: 1, First: gamelog.SideWhite, BotLevel: uint8(bg.DiffRandom), OpenW: 6, OpenB: 5}
-	return database.UpsertGame(id, utc(2026, 1, 1, 0, 0, 0), bg.DiffRandom.Label(), h, events, "finished", gamelog.SideWhite, 0, "")
+	return database.UpsertGame(id, utc(2026, 1, 1, 0, 0, 0), bg.DiffRandom.Label(), h, events, "finished", gamelog.SideWhite, 0, "", "")
 }
 
 type historyBody struct {

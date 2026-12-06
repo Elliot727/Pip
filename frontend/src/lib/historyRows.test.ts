@@ -30,6 +30,12 @@ describe('historyRowMeta', () => {
 	it('omits vs when the bot name is missing', () => {
 		expect(historyRowMeta({ botName: '', plyCount: 8, equity: 1 })).toBe('8 plies · eq 1.00');
 	});
+
+	it('marks imported match files', () => {
+		expect(
+			historyRowMeta({ botName: 'Black', plyCount: 4, equity: 0.5, source: 'import' })
+		).toBe('Imported · vs Black · 4 plies · eq 0.50');
+	});
 });
 
 describe('gradeMixDots', () => {

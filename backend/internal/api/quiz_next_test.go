@@ -587,7 +587,7 @@ func insertQuizLog(t *testing.T, database *db.DB, id string, events []gamelog.Ev
 		OpenW:    3,
 		OpenB:    1,
 	}
-	if err := database.UpsertGame(id, utc(2026, 1, 1, 0, 0, 0), bg.DiffBasic0.Label(), h, events, "finished", gamelog.SideWhite, 0, ""); err != nil {
+	if err := database.UpsertGame(id, utc(2026, 1, 1, 0, 0, 0), bg.DiffBasic0.Label(), h, events, "finished", gamelog.SideWhite, 0, "", ""); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -54,7 +54,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - History Analytics blunder bank opens Drill on a missed position
 - **Copy position**, **Copy moves**, and **Export all (.md)** print cube and match when those fields exist. They do not say "no doubling cube"
 - Filter history by bot, result, date, and minimum grade
-- **Import XGID** in History: paste or load an XG text dump (XGID sequence). Plays are graded and stored unrated. Binary `.xg` is not parsed
+- **Import match** in History: paste or load a GNU/Jellyfish `.mat` file or an XG text dump (XGID sequence). Plays are graded and stored unrated. Cube actions in `.mat` files are skipped. Binary `.xg` is not parsed
 - Checker PR (average equity loss on your checker decisions, x1000)
 - Glicko-2 ratings for you and every bot on the ladder, updated once per money game or finished match
 - Ratings → **You** plots **Your Glicko rating over time**. History rows are unique per game and match-game number, so a match can keep more than one point
@@ -218,6 +218,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | GET | `/api/v1/history` | Saved games, filterable |
 | GET | `/api/v1/history/{id}` | One game with its decoded move log |
 | POST | `/api/v1/import/xg` | Import an XGID sequence / XG text dump into unrated history |
+| POST | `/api/v1/import/mat` | Import Jellyfish/GNU `.mat` text into unrated history (`source: import`) |
 | GET | `/api/v1/ratings` | Glicko-2 table plus head-to-head |
 | GET | `/api/v1/ratings/human/history` | Human rating after each rated game (`gameId` + `gameNumber`) |
 | GET | `/api/v1/bots` | The ladder with ratings |
@@ -233,14 +234,15 @@ All routes are registered in `backend/internal/api/server.go`.
 - Live **Double** / **Roll** are shipped; there is no take/drop chrome when the bot offers the cube. The cube trainer API is `GET /quiz/next?kind=cube` plus `POST /quiz/answer` with `action`; beavers stay rejected
 - Checker search is still cubeless; the cube on the board is the live stake, not a cubeful search
 - Live play is Jacoby on, beavers off. Imported money XGID rules bits are honored
+- `.mat` cube actions (Doubles / Takes / Drops) are skipped; checker plays are graded cubeless at cube 1. A drop ends the imported game
 - No user accounts. The blunder bank lives in the browser; game history and ratings live in the backend SQLite database
 
 ## Roadmap
 
 - Take/drop chrome for a bot double, and the cube decision trainer UI
 - Cubeful checker search
-- Jellyfish `.mat` match import
 - Tagging the ranked quiz bank with researched holding / backgame / prime positions
+- Theme packs such as holding games and backgames
 - User accounts and cloud sync
 
 ## Non-goals

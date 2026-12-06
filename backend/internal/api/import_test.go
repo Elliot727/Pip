@@ -141,3 +141,103 @@ func TestImportXGJSONBody(t *testing.T) {
 		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestImportMATFixture(t *testing.T) {
+	store, h := newHandler(t)
+	raw, err := os.ReadFile(filepath.Join("testdata", "imports", "sample.mat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import/mat", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "text/plain")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Games []struct {
+			ID          string `json:"id"`
+			BotName     string `json:"botName"`
+			Source      string `json:"source"`
+			Winner      string `json:"winner"`
+			PlyCount    int    `json:"plyCount"`
+			GradeCounts struct {
+				Top int `json:"top"`
+			} `json:"gradeCounts"`
+		} `json:"games"`
+	}
+	decodeJSON(t, rec, &body)
+	if len(body.Games) != 2 {
+		t.Fatalf("games %d body %s", len(body.Games), rec.Body.String())
+	}
+	g := body.Games[0]
+	if g.ID == "" || g.Source != game.ImportSource || g.Winner != "white" {
+		t.Fatalf("game %+v", g)
+	}
+	if g.PlyCount < 2 || g.GradeCounts.Top < 1 {
+		t.Fatalf("expected graded history %+v", g)
+	}
+	got, err := store.GetHistory(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Source != game.ImportSource {
+		t.Fatalf("detail source %q", got.Source)
+	}
+	var turn gamelog.Event
+	for _, e := range got.Log.Events {
+		if e.Kind == gamelog.KindTurn && e.Side == gamelog.SideWhite && e.Decision {
+			turn = e
+			break
+		}
+	}
+	if len(turn.Candidates) == 0 {
+		t.Fatalf("ungraded turn %+v", turn)
+	}
+	sum, err := store.Ratings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range sum.Players {
+		if p.ID == rating.HumanID && p.Games != 0 {
+			t.Fatalf("import rated the human: games=%d", p.Games)
+		}
+	}
+}
+
+func TestImportMATMalformed(t *testing.T) {
+	_, h := newHandler(t)
+	raw, err := os.ReadFile(filepath.Join("testdata", "imports", "malformed.mat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import/mat", bytes.NewReader(raw))
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "game 1 move 1") {
+		t.Fatalf("body %s", rec.Body.String())
+	}
+}
+
+func TestImportMATJSONBody(t *testing.T) {
+	_, h := newHandler(t)
+	raw, err := os.ReadFile(filepath.Join("testdata", "imports", "sample.mat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]string{"text": string(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import/mat", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+	}
+}
