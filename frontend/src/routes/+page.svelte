@@ -8,6 +8,7 @@
 	import HistoryPanel from '$lib/components/HistoryPanel.svelte';
 	import RatingsPanel from '$lib/components/RatingsPanel.svelte';
 	import ThemePicker from '$lib/components/ThemePicker.svelte';
+	import { placeFixedMenu } from '$lib/placeMenu';
 	import {
 		analyzeCube,
 		analyzePosition as rankPosition,
@@ -195,8 +196,24 @@
 	let analyzeGameOver = $state(false);
 	let analyzeWinner = $state(null as string | null);
 	let analyzeListCollapsed = $state(false);
-	/** Mobile overflow menu (History / Ratings / XGID / Theme) */
+	/** Overflow menu (Quiz / Cube / History / Ratings / XGID / Theme) */
 	let moreOpen = $state(false);
+	let moreBtn: HTMLButtonElement | undefined = $state();
+	let moreMenuStyle = $state('');
+
+	function placeMoreMenu() {
+		if (!moreBtn) return;
+		if (window.innerWidth <= 720) {
+			moreMenuStyle = '';
+			return;
+		}
+		moreMenuStyle = placeFixedMenu(moreBtn, { width: 280, minHeight: 220 });
+	}
+
+	$effect(() => {
+		if (!moreOpen) return;
+		void tick().then(() => placeMoreMenu());
+	});
 	let raceSeen = $state(false);
 	let raceAlert = $state(false);
 	let equityTrail = $state([] as number[]);
@@ -1701,7 +1718,7 @@
 	}
 </script>
 
-<svelte:window onkeydown={onPlayKey} />
+<svelte:window onkeydown={onPlayKey} onresize={() => moreOpen && placeMoreMenu()} />
 
 <div class="app" class:analyze={analyzeOpen || (trainerOpen && bankListOpen)} data-theme={themeId} style={themeCss}>
 	<header class="chrome">
@@ -1929,6 +1946,7 @@
 				<button
 					type="button"
 					class="ghost more-btn"
+					bind:this={moreBtn}
 					aria-expanded={moreOpen}
 					aria-haspopup="menu"
 					onclick={() => (moreOpen = !moreOpen)}
@@ -1943,7 +1961,7 @@
 						aria-label="Close menu"
 						onclick={() => (moreOpen = false)}
 					></button>
-					<ul class="more-menu" role="menu">
+					<ul class="more-menu" role="menu" style={moreMenuStyle}>
 						<li><a href="/quiz" role="menuitem">Quiz</a></li>
 						<li><a href="/cube" role="menuitem">Cube</a></li>
 						<li><a href="/openings" role="menuitem">Openings</a></li>
@@ -1962,7 +1980,7 @@
 									moreOpen = false;
 									historyGameId = null;
 									historyOpen = true;
-								}}>History</button>
+								}}>History</button
 							>
 						</li>
 						<li>
@@ -2377,7 +2395,7 @@
 
 	.chrome {
 		display: grid;
-		grid-template-columns: 1fr auto 1fr;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 		align-items: center;
 		gap: 1.25rem 2rem;
 		padding: 0.7rem clamp(1.25rem, 2.4vw, 2.5rem);
@@ -2388,6 +2406,8 @@
 		z-index: 50;
 		overflow: visible;
 		min-height: 4rem;
+		min-width: 0;
+		width: 100%;
 	}
 	@media (min-width: 1800px) {
 		.chrome {
@@ -2554,11 +2574,13 @@
 	}
 	.actions {
 		display: flex;
+		flex-wrap: wrap;
 		gap: var(--ui-2);
 		align-items: center;
 		justify-self: end;
 		justify-content: flex-end;
 		min-width: 0;
+		max-width: 100%;
 	}
 	.xgid-bar {
 		display: flex;
@@ -2640,7 +2662,9 @@
 			width: 100%;
 		}
 		.actions {
+			flex: 1 1 auto;
 			margin-left: auto;
+			max-width: 100%;
 		}
 		.race-mid {
 			display: none;
@@ -2837,6 +2861,8 @@
 	}
 	.speed {
 		min-height: var(--control-h);
+		min-width: 0;
+		max-width: 100%;
 		border: 1px solid var(--chrome-border);
 		border-radius: var(--control-radius);
 		background: var(--chrome-1);
@@ -3041,6 +3067,7 @@
 	.more-wrap {
 		display: block;
 		position: relative;
+		flex-shrink: 0;
 	}
 	.more-btn {
 		min-width: 2.25rem;
@@ -3058,20 +3085,21 @@
 		background: transparent;
 	}
 	.more-menu {
-		position: absolute;
+		position: fixed;
 		z-index: 20001;
-		/* directly under the ··· button */
-		top: calc(100% + 6px);
-		right: 0;
+		top: auto;
+		right: auto;
 		left: auto;
 		bottom: auto;
 		margin: 0;
 		padding: var(--ui-2);
 		list-style: none;
-		min-width: 11rem;
-		max-height: min(55vh, 360px);
+		min-width: 12rem;
+		max-height: min(70dvh, calc(100dvh - 5rem));
+		overflow-x: hidden;
 		overflow-y: auto;
 		-webkit-overflow-scrolling: touch;
+		overscroll-behavior: contain;
 		background: var(--chrome-0, #241810);
 		border: 1px solid var(--chrome-border, #3d2e22);
 		border-radius: 10px;
@@ -3105,6 +3133,15 @@
 		padding: var(--ui-2) var(--ui-3);
 		border-top: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 80%, transparent);
 		margin-top: 0.25rem;
+		position: sticky;
+		bottom: calc(-1 * var(--ui-2));
+		background: var(--chrome-0, #241810);
+		z-index: 1;
+		min-width: 0;
+	}
+	.more-theme :global(.picker) {
+		min-width: 0;
+		flex: 1 1 auto;
 	}
 	.more-lab {
 		font-size: 0.7rem;
@@ -3197,11 +3234,13 @@
 			gap: 0.25rem;
 		}
 		.actions {
-			flex: 0 0 auto;
+			flex: 1 1 100%;
 			flex-wrap: wrap;
 			justify-content: flex-end;
 			gap: 0.35rem;
-			margin-left: auto;
+			margin-left: 0;
+			max-width: 100%;
+			min-width: 0;
 		}
 		.new,
 		.ghost,
@@ -3243,7 +3282,7 @@
 			bottom: 0;
 			min-width: 0;
 			width: auto;
-			max-height: min(70vh, 28rem);
+			max-height: min(72dvh, calc(100dvh - 4.5rem));
 			border-radius: 10px 10px 0 0;
 			padding: var(--ui-3) var(--ui-3) max(var(--ui-4), env(safe-area-inset-bottom));
 			box-shadow: 0 -12px 32px #000c;

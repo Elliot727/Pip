@@ -228,7 +228,7 @@
 
 	.chrome {
 		display: grid;
-		grid-template-columns: 1fr auto 1fr;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 		align-items: center;
 		gap: 1.25rem 2rem;
 		padding: 0.7rem clamp(1.25rem, 2.4vw, 2.5rem);
@@ -239,6 +239,8 @@
 		z-index: 50;
 		overflow: visible;
 		min-height: 4rem;
+		min-width: 0;
+		width: 100%;
 	}
 	.brand {
 		display: flex;
@@ -286,12 +288,13 @@
 	}
 	.actions {
 		display: flex;
+		flex-wrap: wrap;
 		gap: var(--ui-2);
 		align-items: center;
 		justify-self: end;
 		justify-content: flex-end;
 		min-width: 0;
-		flex-wrap: wrap;
+		max-width: 100%;
 	}
 	.new,
 	.ghost {
@@ -417,10 +420,22 @@
 
 	@media (max-width: 1280px) {
 		.chrome {
-			grid-template-columns: auto 1fr auto;
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
 			gap: 0.75rem 1rem;
 			padding: 0.5rem 1rem;
 			min-height: 3.4rem;
+		}
+		.hud {
+			order: 3;
+			flex: 1 1 100%;
+			width: 100%;
+		}
+		.actions {
+			flex: 1 1 auto;
+			margin-left: auto;
+			max-width: 100%;
 		}
 		.hud-card {
 			gap: 0.75rem;
@@ -433,8 +448,8 @@
 			padding-top: env(safe-area-inset-top, 0);
 		}
 		.chrome {
-			display: grid;
-			grid-template-columns: auto minmax(0, 1fr) auto;
+			display: flex;
+			flex-wrap: wrap;
 			align-items: center;
 			gap: 0.35rem 0.45rem;
 			padding: 0.35rem 0.55rem;
@@ -450,12 +465,13 @@
 			font-size: 1.05rem;
 		}
 		.hud {
+			order: 3;
+			flex: 1 1 100%;
+			width: 100%;
 			min-width: 0;
-			width: auto;
-			justify-self: center;
 		}
 		.hud-card {
-			width: auto;
+			width: 100%;
 			max-width: 100%;
 			justify-content: center;
 			border-radius: 10px;
@@ -464,10 +480,13 @@
 			overflow: hidden;
 		}
 		.actions {
+			flex: 1 1 100%;
 			flex-wrap: wrap;
 			justify-content: flex-end;
 			gap: 0.35rem;
 			margin-left: 0;
+			max-width: 100%;
+			min-width: 0;
 		}
 		.new,
 		.ghost {

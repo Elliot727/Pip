@@ -36,17 +36,20 @@
 <style>
 	.picker {
 		display: inline-flex;
+		flex-wrap: wrap;
 		align-items: stretch;
-		flex-shrink: 0;
+		flex-shrink: 1;
 		gap: 2px;
 		min-height: var(--control-h, 2.125rem);
+		max-width: 100%;
 		padding: 2px;
 		border-radius: var(--control-radius, 0.5625rem);
 		border: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 100%, transparent);
 		background: color-mix(in srgb, var(--chrome-1, #16110d) 90%, #000);
 	}
 	.opt {
-		min-width: 3.4rem;
+		min-width: 3.15rem;
+		flex: 1 0 auto;
 		padding: 0.28rem 0.55rem;
 		border: none;
 		border-radius: 6px;

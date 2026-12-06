@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { PACKS, type PackId } from '$lib/packs';
+	import { placeFixedMenu } from '$lib/placeMenu';
 
 	type Props = {
 		value: PackId;
@@ -21,19 +22,7 @@
 
 	function placeMenu() {
 		if (!triggerEl) return;
-		const r = triggerEl.getBoundingClientRect();
-		const vw = window.innerWidth;
-		const vh = window.innerHeight;
-		const pad = 8;
-		const top = Math.round(r.bottom + 6);
-		const spaceBelow = vh - top - pad;
-		const maxH = Math.max(140, Math.floor(spaceBelow));
-		const menuW = Math.min(vw - pad * 2, 240);
-		let left = r.left;
-		if (left + menuW > vw - pad) left = Math.max(pad, vw - pad - menuW);
-		if (left < pad) left = pad;
-		const scroll = maxH ? `max-height:${maxH}px;overflow-y:auto;` : '';
-		menuStyle = `top:${top}px;left:${Math.round(left)}px;right:auto;width:${menuW}px;${scroll}`;
+		menuStyle = placeFixedMenu(triggerEl, { width: 240, minHeight: 140 });
 	}
 
 	function toggle() {
@@ -47,7 +36,7 @@
 	}
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onresize={() => open && placeMenu()} />
 
 <div class="picker">
 	<button
@@ -93,7 +82,9 @@
 <style>
 	.picker {
 		position: relative;
-		flex-shrink: 0;
+		flex-shrink: 1;
+		min-width: 0;
+		max-width: 100%;
 	}
 	.trigger {
 		display: inline-flex;
@@ -111,6 +102,7 @@
 		font-weight: 600;
 		line-height: 1.15;
 		white-space: nowrap;
+		max-width: 100%;
 	}
 	.trigger:hover {
 		border-color: var(--accent, #e8c57a);
@@ -126,9 +118,10 @@
 		background: color-mix(in srgb, var(--chrome-1, #16110d) 90%, #000);
 	}
 	.label {
-		overflow: visible;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		white-space: nowrap;
-		flex-shrink: 0;
+		min-width: 0;
 	}
 	.chev {
 		font-size: 0.65rem;
@@ -164,6 +157,9 @@
 		-webkit-overflow-scrolling: touch;
 		overscroll-behavior: contain;
 		font-family: inherit;
+		min-height: 0;
+		overflow-x: hidden;
+		overflow-y: auto;
 	}
 	.list {
 		margin: 0;
@@ -216,7 +212,7 @@
 		.trigger {
 			min-height: 44px;
 			padding: var(--ui-1, 0.25rem) var(--ui-2, 0.5rem);
-			max-width: min(42vw, 9.5rem);
+			max-width: 100%;
 		}
 		.trigger .label {
 			overflow: hidden;
