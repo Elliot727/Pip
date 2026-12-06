@@ -79,10 +79,21 @@ func TestImportQuizPosition(t *testing.T) {
 
 	again, err := database.ImportQuizPosition(xgid, [2]int{5, 2}, "core", "prime", "xg")
 	if err != nil || again {
-		t.Fatalf("duplicate inserted=%v err %v, want skipped", again, err)
+		t.Fatalf("duplicate inserted=%v err %v, want skipped insert", again, err)
 	}
 	if got := quizSource(t, path, xgid); got != "gnu" {
 		t.Fatalf("source after duplicate %q, want gnu", got)
+	}
+	if got := quizFamily(t, path, xgid); got != db.QuizFamilyPrime {
+		t.Fatalf("family after duplicate %q, want import to tag the row", got)
+	}
+	if got := quizTier(t, path, xgid); got != "core" {
+		t.Fatalf("tier after duplicate %q, want core", got)
+	}
+
+	_, err = database.ImportQuizPosition(xgid, [2]int{5, 2}, "core", "theme", "gnu")
+	if err == nil || !strings.Contains(err.Error(), "invalid quiz family") {
+		t.Fatalf("err %v, want invalid quiz family", err)
 	}
 
 	_, err = database.ImportQuizPosition(xgid, [2]int{4, 3}, "core", "", "")
@@ -171,32 +182,58 @@ func TestRandomQuizPositionFamily(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pip.db")
 	database := openQuizDB(t, path)
 	defer database.Close()
-	holding := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
-	prime := quizXGID(bg.White, bg.CubeCentre, [2]int{6, 5})
-	if err := database.AddCuratedQuizPosition(holding, [2]int{3, 1}, "core"); err != nil {
+
+	opening := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
+	holding := quizXGID(bg.White, bg.CubeCentre, [2]int{6, 5})
+	prime := quizXGID(bg.White, bg.CubeCentre, [2]int{4, 2})
+	if err := database.AddCuratedQuizPosition(opening, [2]int{3, 1}, "core"); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.AddCuratedQuizPosition(prime, [2]int{6, 5}, "core"); err != nil {
+	if err := database.AddCuratedQuizPosition(prime, [2]int{4, 2}, "core"); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.SetQuizPositionFamily(holding, [2]int{3, 1}, "holding"); err != nil {
+	if err := database.SetQuizPositionFamily(prime, [2]int{4, 2}, "prime"); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.SetQuizPositionFamily(prime, [2]int{6, 5}, "prime"); err != nil {
+	if _, err := database.ImportQuizPosition(holding, [2]int{6, 5}, "advanced", db.QuizFamilyHolding, "gnu"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := database.ImportQuizPosition(opening, [2]int{3, 1}, "core", db.QuizFamilyOpening, "book"); err != nil {
+		t.Fatal(err)
+	}
+	if got := quizFamily(t, path, opening); got != db.QuizFamilyOpening {
+		t.Fatalf("opening family %q, want import to tag a seedquiz row", got)
+	}
+	if got := quizSource(t, path, opening); got != db.QuizSourceSeed {
+		t.Fatalf("opening source %q, want seedquiz after a tag-in-place", got)
 	}
 
-	got, err := database.RandomQuizPosition("", "holding")
-	if err != nil || got == nil || got.XGID != holding {
+	got, err := database.RandomQuizPosition("", db.QuizFamilyHolding)
+	if err != nil || got == nil || got.XGID != holding || got.Family != db.QuizFamilyHolding || got.Tier != "advanced" {
 		t.Fatalf("holding %+v err %v", got, err)
+	}
+	got, err = database.RandomQuizPosition("core", db.QuizFamilyOpening)
+	if err != nil || got == nil || got.XGID != opening {
+		t.Fatalf("opening %+v err %v", got, err)
+	}
+	got, err = database.RandomQuizPosition("", "prime")
+	if err != nil || got == nil || got.XGID != prime {
+		t.Fatalf("prime %+v err %v", got, err)
+	}
+	got, err = database.RandomQuizPosition("advanced", db.QuizFamilyOpening)
+	if err != nil || got != nil {
+		t.Fatalf("core opening as advanced %+v err %v, want nil", got, err)
 	}
 	got, err = database.RandomQuizPosition("", "backgame")
 	if err != nil || got != nil {
 		t.Fatalf("empty backgame %+v err %v, want nil", got, err)
 	}
 	got, err = database.RandomQuizPosition("", "")
-	if err != nil || got == nil || (got.XGID != holding && got.XGID != prime) {
+	if err != nil || got == nil {
 		t.Fatalf("all packs %+v err %v", got, err)
+	}
+	if _, err := database.RandomQuizPosition("", "theme"); err == nil || !strings.Contains(err.Error(), "invalid quiz family") {
+		t.Fatalf("bad family err %v", err)
 	}
 }
 

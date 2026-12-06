@@ -38,6 +38,18 @@ func TestImportJSONLInsertsGoodRow(t *testing.T) {
 	if again.inserted != 0 || again.skipped != 1 {
 		t.Fatalf("duplicate %+v, want skipped 1", again)
 	}
+
+	tagged, err := importJSONL(strings.NewReader(`{"xgid":"`+xgid+`","dice":[3,1],"family":"opening","source":"book","tier":"core"}`+"\n"), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tagged.inserted != 0 || tagged.skipped != 1 {
+		t.Fatalf("tag %+v, want skipped insert", tagged)
+	}
+	pos, err = database.ActiveQuizPosition(xgid, [2]int{3, 1})
+	if err != nil || pos == nil || pos.Family != db.QuizFamilyOpening || pos.Tier != "core" {
+		t.Fatalf("tagged %+v err %v", pos, err)
+	}
 }
 
 func TestImportJSONLRejectsIllegalXGID(t *testing.T) {
@@ -51,6 +63,11 @@ func TestImportJSONLRejectsIllegalXGID(t *testing.T) {
 	_, err = importJSONL(strings.NewReader(`{"xgid":"not-an-xgid","dice":[3,1],"source":"gnu"}`+"\n"), database)
 	if err == nil || !strings.Contains(err.Error(), "illegal XGID") {
 		t.Fatalf("err %v, want illegal XGID", err)
+	}
+	xgid := whiteXGID(t, 3, 1)
+	_, err = importJSONL(strings.NewReader(`{"xgid":"`+xgid+`","dice":[3,1],"family":"theme","source":"gnu"}`+"\n"), database)
+	if err == nil || !strings.Contains(err.Error(), "invalid quiz family") {
+		t.Fatalf("err %v, want invalid quiz family", err)
 	}
 	if n := quizRowCount(t, path); n != 0 {
 		t.Fatalf("rows %d after reject, want 0", n)

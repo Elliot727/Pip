@@ -26,7 +26,7 @@ The name comes from the pip count, the race metric every serious player lives by
 
 **Quiz and drills**
 - Ranked quiz drawn from a curated server-side position bank, with a persistent quiz rating
-- Ranked quiz pack picker (holding, backgame, prime). Colour themes are not packs. Packs are empty until bank rows are tagged.
+- Ranked quiz pack picker (holding, backgame, prime, blitz, race, opening). Colour themes are not packs. Packs are empty until bank rows are tagged.
 - Saved-game quiz from your own or the bots' past decisions, with an optional skill tag
 - Drill mode using a browser-local blunder bank scheduled with FSRS-4.5, with a card list, tag filter, delete, and JSON backup
 - `go run ./cmd/seedquiz` keeps contact and two-sided races; one-sided bear-offs are dropped as trivia
@@ -187,7 +187,7 @@ cd backend
 go run ./cmd/importquiz positions.jsonl
 ```
 
-Illegal XGIDs are rejected. Duplicates are skipped. Imported `source` is stored so seedquiz rows can be deactivated later.
+Illegal XGIDs are rejected. A duplicate xgid+dice with an empty family is skipped. A duplicate with a theme family (`holding`, `backgame`, `prime`, `blitz`, `race`, `opening`) updates family and tier so import can tag a seedquiz row. `GET /api/v1/quiz/next?source=ranked&family=holding` returns 204 when that pack is empty. Imported `source` is stored so seedquiz rows can be deactivated later.
 
 ### Calibrating bot ratings
 
@@ -224,7 +224,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | GET | `/api/v1/bots` | The ladder with ratings |
 | GET | `/api/v1/config/grades` | Grade bands |
 | GET | `/api/v1/trainer/opening` | Money-play opening book: `index=0…14`, or `d1` and `d2` |
-| GET | `/api/v1/quiz/next` | Next quiz position (`source=ranked`, `mine`, `bot`, or `mixed`; ranked may take `tier` core or advanced and `family` holding, backgame, or prime; saved games may take `tag`; `kind=cube` or `mode=cube` for the cube trainer) |
+| GET | `/api/v1/quiz/next` | Next quiz position (`source=ranked`, `mine`, `bot`, or `mixed`; ranked may take `tier` core or advanced and `family` holding, backgame, prime, blitz, race, or opening; saved games may take `tag`; `kind=cube` or `mode=cube` for the cube trainer) |
 | POST | `/api/v1/quiz/answer` | Grade one played turn, or a cube action (`no-double`, `double`, `take`, `drop`) |
 | GET | `/api/v1/quiz/rating` | Quiz rating and attempt history |
 | POST | `/api/v1/spectate` | Bot-vs-bot playback frames. Optional dice `seed` and `matchLength` (7 for Crawford). Frames include `cubeValue` / `cubeOwner` |

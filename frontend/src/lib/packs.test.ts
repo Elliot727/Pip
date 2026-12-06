@@ -6,6 +6,9 @@ describe('position packs', () => {
 		expect(isPackId('holding')).toBe(true);
 		expect(isPackId('backgame')).toBe(true);
 		expect(isPackId('prime')).toBe(true);
+		expect(isPackId('blitz')).toBe(true);
+		expect(isPackId('race')).toBe(true);
+		expect(isPackId('opening')).toBe(true);
 		expect(isPackId('')).toBe(true);
 		expect(isPackId('olive')).toBe(false);
 		expect(isPackId('tournament')).toBe(false);
@@ -16,5 +19,6 @@ describe('position packs', () => {
 		expect(packEmptyMessage('holding')).toBe('No holding positions in the ranked bank yet.');
 		expect(packEmptyMessage('backgame')).toBe('No backgame positions in the ranked bank yet.');
 		expect(packEmptyMessage('prime')).toBe('No prime positions in the ranked bank yet.');
+		expect(packEmptyMessage('opening')).toBe('No opening positions in the ranked bank yet.');
 	});
 });

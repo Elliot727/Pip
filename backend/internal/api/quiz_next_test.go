@@ -155,7 +155,13 @@ func TestQuizNext(t *testing.T) {
 			name:    "unknown family",
 			path:    "/api/v1/quiz/next?source=ranked&family=olive",
 			status:  http.StatusBadRequest,
-			wantErr: "want holding, backgame, or prime",
+			wantErr: "invalid quiz family",
+		},
+		{
+			name:    "unknown ranked family",
+			path:    "/api/v1/quiz/next?source=ranked&family=theme",
+			status:  http.StatusBadRequest,
+			wantErr: "invalid quiz family",
 		},
 		{
 			name:    "family is ranked only",
@@ -233,33 +239,6 @@ func TestQuizNextRankedReadsCuratedBank(t *testing.T) {
 	}
 }
 
-func TestQuizNextRankedFamily(t *testing.T) {
-	h := newHistoryHandler(t, func(t *testing.T, database *db.DB) {
-		t.Helper()
-		if err := database.AddQuizPosition(quizOpeningXGID(), [2]int{3, 1}); err != nil {
-			t.Fatal(err)
-		}
-		if err := database.SetQuizPositionFamily(quizOpeningXGID(), [2]int{3, 1}, "holding"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	rec := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&family=holding", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("holding %d %s", rec.Code, rec.Body.Bytes())
-	}
-	var got quizNextResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.XGID != quizOpeningXGID() || got.Dice != [2]int{3, 1} {
-		t.Fatalf("got %+v", got)
-	}
-	miss := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&family=prime", nil)
-	if miss.Code != http.StatusNoContent {
-		t.Fatalf("prime %d %s", miss.Code, miss.Body.Bytes())
-	}
-}
-
 func TestQuizNextRankedTier(t *testing.T) {
 	coreXGID := quizOpeningXGID()
 	advancedBoard := quizOpeningBoard()
@@ -323,6 +302,53 @@ func TestQuizNextRankedTier(t *testing.T) {
 	none := doJSON(t, empty, http.MethodGet, "/api/v1/quiz/next?source=ranked&tier=advanced", nil)
 	if none.Code != http.StatusNoContent {
 		t.Fatalf("missing advanced %d %s", none.Code, none.Body.Bytes())
+	}
+}
+
+func TestQuizNextRankedFamily(t *testing.T) {
+	opening := quizOpeningXGID()
+	holdingBoard := quizOpeningBoard()
+	holdingBoard.SetDice(6, 5)
+	holding := bg.EncodeXGID(&holdingBoard)
+	h := newHistoryHandler(t, func(t *testing.T, database *db.DB) {
+		t.Helper()
+		if err := database.AddQuizPosition(opening, [2]int{3, 1}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := database.ImportQuizPosition(holding, [2]int{6, 5}, "advanced", db.QuizFamilyHolding, "gnu"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := database.ImportQuizPosition(opening, [2]int{3, 1}, "core", db.QuizFamilyOpening, "book"); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	holdingRec := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&family=holding", nil)
+	if holdingRec.Code != http.StatusOK {
+		t.Fatalf("holding %d %s", holdingRec.Code, holdingRec.Body.Bytes())
+	}
+	var got quizNextResponse
+	if err := json.Unmarshal(holdingRec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.XGID != holding || got.Dice != [2]int{6, 5} {
+		t.Fatalf("holding %+v, want %s 6-5", got, holding)
+	}
+
+	openingRec := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&family=OPENING&tier=core", nil)
+	if openingRec.Code != http.StatusOK {
+		t.Fatalf("opening %d %s", openingRec.Code, openingRec.Body.Bytes())
+	}
+	if err := json.Unmarshal(openingRec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.XGID != opening || got.Dice != [2]int{3, 1} {
+		t.Fatalf("opening %+v, want %s 3-1", got, opening)
+	}
+
+	primeRec := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&family=prime", nil)
+	if primeRec.Code != http.StatusNoContent || primeRec.Body.Len() != 0 {
+		t.Fatalf("empty pack %d %s", primeRec.Code, primeRec.Body.Bytes())
 	}
 }
 

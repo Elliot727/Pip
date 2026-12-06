@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/gamelog"
 )
 
@@ -153,12 +154,13 @@ type quizNextResponse struct {
 // source=mine is a human decision, source=bot is a bot decision, and
 // source=mixed draws from both. An optional tag keeps decisions whose coach
 // tag matches. Ranked draws accept optional ?tier=core|advanced and
-// ?family=holding|backgame|prime; omitted filters use the whole bank.
-// Colour themes are not packs. Checker bodies are {xgid, dice} and never
-// include the answer. Cube bodies are {id, xgid, kind, prompt} and never
-// include the market. No matching position is 204 with an empty body. Any
-// other source, an unknown tier, or an unknown family is 400. Valid sources
-// are mine, bot, mixed, and ranked.
+// ?family=holding|backgame|prime|blitz|race|opening; omitted filters use the
+// whole bank, including untagged seedquiz rows. Colour themes are not packs.
+// Checker bodies are {xgid, dice} and never include the answer. Cube bodies
+// are {id, xgid, kind, prompt} and never include the market. No matching
+// position is 204 with an empty body. Any other source, an unknown tier, or
+// an unknown family is 400. Family on a saved-game source is 400. Valid
+// sources are mine, bot, mixed, and ranked.
 func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 	kind := quizKind(r)
 	if kind == quizKindCube {
@@ -227,12 +229,10 @@ func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 
 func parseQuizFamily(raw string) (string, error) {
 	family := strings.ToLower(strings.TrimSpace(raw))
-	switch family {
-	case "", "holding", "backgame", "prime":
-		return family, nil
-	default:
-		return "", fmt.Errorf("invalid family %q: want holding, backgame, or prime", raw)
+	if err := db.ValidateQuizFamily(family, true); err != nil {
+		return "", err
 	}
+	return family, nil
 }
 
 func playsFromLog(e gamelog.Event) []bg.Play {
