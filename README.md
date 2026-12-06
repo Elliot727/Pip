@@ -41,7 +41,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - When the API is down, **New game** reads **Retry** (same on the loading overlay)
 - Bot picker shows live Glicko as `1670 ±80` from `GET /api/v1/bots`; ply labels stay until that answers
 - Theme picker caption: **Board colours, not bot personality.**
-- Bot-vs-bot spectator mode
+- Bot-vs-bot spectator mode, with optional dice `seed` and the same **Money** / **7-pt** length as live play. Bots double, take, or drop using the cube market. Cube face on the spectator board is a later ticket
 - Phone layout: 44px chrome controls, more menu as a bottom sheet, HUD that leaves the board the remaining height
 - Chrome loads Inter from Google Fonts in `+layout.svelte`, so the declared stack is what you see
 
@@ -221,7 +221,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | GET | `/api/v1/quiz/next` | Next quiz position (`source=ranked`, `mine`, `bot`, or `mixed`) |
 | POST | `/api/v1/quiz/answer` | Grade one played turn |
 | GET | `/api/v1/quiz/rating` | Quiz rating and attempt history |
-| POST | `/api/v1/spectate` | Bot-vs-bot game as playback frames |
+| POST | `/api/v1/spectate` | Bot-vs-bot playback frames. Optional dice `seed` and `matchLength` (7 for Crawford). Frames include `cubeValue` / `cubeOwner` |
 
 ## Current limits
 

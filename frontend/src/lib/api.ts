@@ -570,10 +570,60 @@ export function fetchLegalMoves(board: {
 	});
 }
 
-export type SpectatorFrame = { points: number[]; barWhite: number; barBlack: number; offWhite: number; offBlack: number; side: 'white' | 'black'; dice: [number, number]; plays: Play[]; pipWhite: number; pipBlack: number };
-export type SpectatorMatch = { whiteName: string; blackName: string; winner: 'white' | 'black'; frames: SpectatorFrame[] };
-export function startSpectatorMatch(whiteDifficulty: Difficulty, blackDifficulty: Difficulty) {
-	return req<SpectatorMatch>('/api/v1/spectate', { method: 'POST', body: JSON.stringify({ whiteDifficulty, blackDifficulty }) });
+export type SpectatorFrame = {
+	points: number[];
+	barWhite: number;
+	barBlack: number;
+	offWhite: number;
+	offBlack: number;
+	side: 'white' | 'black';
+	dice: [number, number];
+	plays: Play[];
+	pipWhite: number;
+	pipBlack: number;
+	cubeValue?: number;
+	cubeOwner?: string;
+	event?: string;
+};
+export type SpectatorMatch = {
+	whiteName: string;
+	blackName: string;
+	winner: 'white' | 'black';
+	seed?: string;
+	matchLength?: number;
+	scoreWhite?: number;
+	scoreBlack?: number;
+	crawford?: boolean;
+	frames: SpectatorFrame[];
+};
+export type SpectateOpts = { seed?: number | string; matchLength?: number };
+
+export function spectatePayload(
+	whiteDifficulty: Difficulty,
+	blackDifficulty: Difficulty,
+	opts?: SpectateOpts
+): string {
+	const seed = seedDigits(opts?.seed);
+	const matchLength =
+		opts?.matchLength != null && opts.matchLength > 0 ? opts.matchLength : undefined;
+	const parts = [
+		`"whiteDifficulty":${JSON.stringify(whiteDifficulty)}`,
+		`"blackDifficulty":${JSON.stringify(blackDifficulty)}`
+	];
+	if (seed != null) parts.push(`"seed":${seed}`);
+	if (matchLength != null) parts.push(`"matchLength":${matchLength}`);
+	return `{${parts.join(',')}}`;
+}
+
+export function startSpectatorMatch(
+	whiteDifficulty: Difficulty,
+	blackDifficulty: Difficulty,
+	opts?: SpectateOpts
+) {
+	return req<SpectatorMatch>('/api/v1/spectate', {
+		method: 'POST',
+		body: spectatePayload(whiteDifficulty, blackDifficulty, opts)
+	});
 }
 
 /** Shared position JSON for /api/v1/position/parse, /analyze, and /apply. */

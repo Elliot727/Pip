@@ -59,6 +59,11 @@ func (s *Server) Handler() http.Handler {
 type spectateReq struct {
 	WhiteDifficulty string `json:"whiteDifficulty"`
 	BlackDifficulty string `json:"blackDifficulty"`
+	// Seed fixes the dice stream and Random/Rollout choices when present.
+	Seed *int64 `json:"seed"`
+	// MatchLength 0 or omitted is a money game. A positive value is one
+	// match game at 0–0. 7 is the usual length to send. Crawford is on.
+	MatchLength *int `json:"matchLength"`
 }
 
 func (s *Server) spectate(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +82,18 @@ func (s *Server) spectate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, bg.PlaySpectatorMatch(bg.Bot{Diff: white}, bg.Bot{Diff: black}))
+	matchLength := 0
+	if req.MatchLength != nil {
+		matchLength = *req.MatchLength
+	}
+	if matchLength < 0 {
+		writeErr(w, http.StatusBadRequest, "matchLength must be 0 or more")
+		return
+	}
+	writeJSON(w, http.StatusOK, bg.PlaySpectatorMatch(bg.Bot{Diff: white}, bg.Bot{Diff: black}, bg.SpectatorOpts{
+		Seed:        req.Seed,
+		MatchLength: matchLength,
+	}))
 }
 
 type openingTrainerResponse struct {

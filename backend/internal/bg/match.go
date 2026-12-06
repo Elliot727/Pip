@@ -2,33 +2,64 @@ package bg
 
 import "math/rand/v2"
 
-// SpectatorFrame is a paint-ready position after one bot turn.
+// SpectatorFrame is a paint-ready position after one bot turn or cube action.
 type SpectatorFrame struct {
-	Points   [25]int8 `json:"points"`
-	BarWhite int8     `json:"barWhite"`
-	BarBlack int8     `json:"barBlack"`
-	OffWhite int8     `json:"offWhite"`
-	OffBlack int8     `json:"offBlack"`
-	Side     string   `json:"side"`
-	Dice     [2]int8  `json:"dice"`
-	Plays    []Play   `json:"plays"`
-	PipWhite int      `json:"pipWhite"`
-	PipBlack int      `json:"pipBlack"`
+	Points    [25]int8 `json:"points"`
+	BarWhite  int8     `json:"barWhite"`
+	BarBlack  int8     `json:"barBlack"`
+	OffWhite  int8     `json:"offWhite"`
+	OffBlack  int8     `json:"offBlack"`
+	Side      string   `json:"side"`
+	Dice      [2]int8  `json:"dice"`
+	Plays     []Play   `json:"plays"`
+	PipWhite  int      `json:"pipWhite"`
+	PipBlack  int      `json:"pipBlack"`
+	CubeValue int8     `json:"cubeValue"`
+	CubeOwner string   `json:"cubeOwner"`
+	// Event is empty for a checker play, "double" after a take, "drop" after a pass.
+	Event string `json:"event,omitempty"`
 }
 
 type SpectatorMatch struct {
-	WhiteName string           `json:"whiteName"`
-	BlackName string           `json:"blackName"`
-	Winner    string           `json:"winner"`
-	Frames    []SpectatorFrame `json:"frames"`
+	WhiteName   string           `json:"whiteName"`
+	BlackName   string           `json:"blackName"`
+	Winner      string           `json:"winner"`
+	Seed        int64            `json:"seed"`
+	MatchLength int              `json:"matchLength"`
+	ScoreWhite  int              `json:"scoreWhite"`
+	ScoreBlack  int              `json:"scoreBlack"`
+	Crawford    bool             `json:"crawford"`
+	Frames      []SpectatorFrame `json:"frames"`
 }
 
-// PlaySpectatorMatch runs a bot-vs-bot game and returns compact playback frames.
-func PlaySpectatorMatch(whiteBot, blackBot Bot) SpectatorMatch {
+// SpectatorOpts is POST /api/v1/spectate. A nil Seed picks a random one.
+// MatchLength 0 is money. A positive length is one match game at 0–0.
+type SpectatorOpts struct {
+	Seed        *int64
+	MatchLength int
+}
+
+// PlaySpectatorMatch runs a bot-vs-bot game with cube decisions and returns
+// compact playback frames. Dice and Random/Rollout choices follow Seed.
+func PlaySpectatorMatch(whiteBot, blackBot Bot, opts SpectatorOpts) SpectatorMatch {
+	chosen := rand.Int64()
+	if opts.Seed != nil {
+		chosen = *opts.Seed
+	}
+	u := uint64(chosen)
+	diceRNG := rand.New(rand.NewPCG(u, u^0x9e3779b97f4a7c15))
+	botRNG := rand.New(rand.NewPCG(u, u^0xd1b54a32d192ed03))
+	roll := func() int8 { return int8(diceRNG.IntN(6) + 1) }
+
 	b := NewStartingBoard()
+	if opts.MatchLength > 0 {
+		b.MatchLength = opts.MatchLength
+		b.Crawford = CrawfordNow(opts.MatchLength, 0, 0, false)
+	}
+
 	var dW, dB int8
 	for dW == dB {
-		dW, dB = int8(rand.IntN(6)+1), int8(rand.IntN(6)+1)
+		dW, dB = roll(), roll()
 	}
 	if dW > dB {
 		b.Turn = White
@@ -37,41 +68,121 @@ func PlaySpectatorMatch(whiteBot, blackBot Bot) SpectatorMatch {
 		b.Turn = Black
 		b.SetDice(dB, dW)
 	}
+
 	frames := make([]SpectatorFrame, 0, 96)
-	for ply := 0; ply < 400; ply++ {
+	appendFrame := func(event string, dice [2]int8, plays []Play) {
+		cv := b.CubeValue
+		if cv < 1 {
+			cv = 1
+		}
+		frames = append(frames, SpectatorFrame{
+			Points:    b.Points,
+			BarWhite:  b.BarWhite,
+			BarBlack:  b.BarBlack,
+			OffWhite:  b.OffWhite,
+			OffBlack:  b.OffBlack,
+			Side:      b.Turn.String(),
+			Dice:      dice,
+			Plays:     append([]Play(nil), plays...),
+			PipWhite:  b.PipCount(White),
+			PipBlack:  b.PipCount(Black),
+			CubeValue: cv,
+			CubeOwner: b.CubeOwner.String(),
+			Event:     event,
+		})
+	}
+
+	award := func(w Color, points int) {
+		if b.MatchLength <= 0 || w == None {
+			return
+		}
+		if w == White {
+			b.ScoreWhite += points
+			return
+		}
+		b.ScoreBlack += points
+	}
+
+	endWinner := func() Color {
+		w := b.Winner()
+		if w == None {
+			if b.PipCount(White) <= b.PipCount(Black) {
+				w = White
+			} else {
+				w = Black
+			}
+		}
+		if b.MatchLength > 0 {
+			award(w, b.MatchPoints(w))
+		}
+		return w
+	}
+
+	const maxPlies = 400
+	for ply := 0; ply < maxPlies; ply++ {
 		if b.Winner() != None {
 			break
 		}
+
+		if !b.rolled() {
+			if canOfferCube(&b) {
+				d := EvaluateCube(&b)
+				if d.Action == ActionDoubleTake || d.Action == ActionDoublePass {
+					if err := b.OfferDouble(b.Turn, None); err == nil {
+						if d.Action == ActionDoublePass {
+							winner, points, err := b.DropResult(b.Turn)
+							if err == nil {
+								award(winner, points)
+								appendFrame("drop", [2]int8{}, nil)
+								return spectatorResult(whiteBot, blackBot, chosen, b, winner, frames)
+							}
+						} else if err := b.TakeDouble(b.Turn); err == nil {
+							appendFrame("double", [2]int8{}, nil)
+						}
+					}
+				}
+			}
+			b.SetDice(roll(), roll())
+		}
+
 		dice := b.Dice
 		moves := b.LegalMoves()
 		var m Move
 		if len(moves) > 0 && !(len(moves) == 1 && len(moves[0].Plays) == 0) {
-			if b.Turn == White {
-				m = whiteBot.Choose(b)
-			} else {
-				m = blackBot.Choose(b)
+			bot := whiteBot
+			if b.Turn != White {
+				bot = blackBot
 			}
+			m = bot.choose(b, botRNG)
 			if len(m.Plays) > 0 {
 				b.ApplyMoveForced(m)
 			}
 		}
-		side := b.Turn.String()
-		frames = append(frames, SpectatorFrame{Points: b.Points, BarWhite: b.BarWhite, BarBlack: b.BarBlack, OffWhite: b.OffWhite, OffBlack: b.OffBlack, Side: side, Dice: dice, Plays: append([]Play(nil), m.Plays...), PipWhite: b.PipCount(White), PipBlack: b.PipCount(Black)})
+		appendFrame("", dice, m.Plays)
 		if b.Winner() != None {
 			break
 		}
 		b.Turn = b.Turn.Opp()
-		b.SetDice(int8(rand.IntN(6)+1), int8(rand.IntN(6)+1))
+		b.Dice = [2]int8{}
+		b.Remaining = nil
 	}
-	w := b.Winner()
-	if w == None {
-		if b.PipCount(White) <= b.PipCount(Black) {
-			w = White
-		} else {
-			w = Black
-		}
+
+	w := endWinner()
+	return spectatorResult(whiteBot, blackBot, chosen, b, w, frames)
+}
+
+func spectatorResult(whiteBot, blackBot Bot, seed int64, b Board, winner Color, frames []SpectatorFrame) SpectatorMatch {
+	return SpectatorMatch{
+		WhiteName:   whiteBot.Name(),
+		BlackName:   blackBot.Name(),
+		Winner:      winner.String(),
+		Seed:        seed,
+		MatchLength: b.MatchLength,
+		ScoreWhite:  b.ScoreWhite,
+		ScoreBlack:  b.ScoreBlack,
+		Crawford:    b.Crawford,
+		Frames:      frames,
 	}
-	return SpectatorMatch{WhiteName: whiteBot.Name(), BlackName: blackBot.Name(), Winner: w.String(), Frames: frames}
 }
 
 // PlayMatch runs a full headless money game: whiteBot as White, blackBot as Black.
