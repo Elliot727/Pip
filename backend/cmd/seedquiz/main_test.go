@@ -9,7 +9,7 @@ import (
 
 func TestGenerateQuizBank(t *testing.T) {
 	const seed = uint64(20261114)
-	const coreWant, advancedWant, maxAttempts = 2, 2, 40
+	const coreWant, advancedWant, maxAttempts = 2, 2, 80
 	newRNG := func() *rand.Rand {
 		return rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 	}
@@ -35,6 +35,9 @@ func TestGenerateQuizBank(t *testing.T) {
 		if int(board.Dice[0]) != seed.Dice[0] || int(board.Dice[1]) != seed.Dice[1] {
 			t.Fatalf("seed %d dice %v, board %v", i, seed.Dice, board.Dice)
 		}
+		if !keepQuizPosition(board) {
+			t.Fatalf("seed %d failed contact/race filter", i)
+		}
 		if n := len(board.LegalMoves()); n < 2 {
 			t.Fatalf("seed %d legal plays %d, want at least 2", i, n)
 		}
@@ -53,5 +56,29 @@ func TestGenerateQuizBank(t *testing.T) {
 		if seed.Tier != want {
 			t.Fatalf("seed %d tier %q, gap %v wants %q", i, seed.Tier, gap, want)
 		}
+	}
+}
+
+func TestQuizSeedTierRejectsOneSidedBearOff(t *testing.T) {
+	var b bg.Board
+	b.Points[6] = 5
+	b.Points[5] = 5
+	b.Points[4] = 5
+	b.Points[12] = -5
+	b.Points[19] = -5
+	b.Points[24] = -5
+	b.Turn = bg.White
+	b.SetDice(6, 5)
+	if bg.HasContact(&b) {
+		t.Fatal("fixture is contact, want a one-sided bear-off")
+	}
+	if !b.CanBearOff(bg.White) || b.CanBearOff(bg.Black) {
+		t.Fatal("fixture should be White bearing off, Black not")
+	}
+	if keepQuizPosition(b) {
+		t.Fatal("one-sided bear-off kept")
+	}
+	if got := quizSeedTier(b, true, true); got != "" {
+		t.Fatalf("tier %q, want reject", got)
 	}
 }

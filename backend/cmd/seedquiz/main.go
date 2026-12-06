@@ -57,6 +57,7 @@ func main() {
 	}
 
 	fmt.Printf("seeded ranked quiz bank: core=%d advanced=%d attempts=%d\n", core, advanced, attempts)
+	dumpQuizSample(seeds)
 	if core < *coreWant || advanced < *advancedWant {
 		panic("generation limit reached before requested bank size")
 	}
@@ -119,10 +120,14 @@ func generateQuizBank(rng *rand.Rand, coreWant, advancedWant, maxAttempts int) (
 
 // quizSeedTier is core when the second-best play is at least 0.04 worse, and
 // advanced when the gap is smaller but still a real choice. Anything else,
-// including a single legal play, is not a quiz position.
+// including a single legal play, a one-sided bear-off, or two plays that do
+// not differ, is not a quiz position. Researched imports are a later ticket.
 func quizSeedTier(b bg.Board, wantCore, wantAdvanced bool) string {
+	if !keepQuizPosition(b) {
+		return ""
+	}
 	ranked := bg.RankedStaticMoves(b)
-	if len(ranked) < 2 {
+	if len(ranked) < 2 || ranked[1].Loss == 0 {
 		return ""
 	}
 	gap := ranked[1].Loss
@@ -133,6 +138,29 @@ func quizSeedTier(b bg.Board, wantCore, wantAdvanced bool) string {
 		return "advanced"
 	default:
 		return ""
+	}
+}
+
+// keepQuizPosition keeps contact and two-sided races. A one-sided bear-off
+// (only one player is taking men off, no contact left) is bear-off trivia.
+func keepQuizPosition(b bg.Board) bool {
+	if b.Winner() != bg.None {
+		return false
+	}
+	if bg.HasContact(&b) {
+		return true
+	}
+	return b.CanBearOff(bg.White) == b.CanBearOff(bg.Black)
+}
+
+func dumpQuizSample(seeds []quizSeed) {
+	n := 8
+	if n > len(seeds) {
+		n = len(seeds)
+	}
+	fmt.Printf("sample:\n")
+	for _, row := range seeds[:n] {
+		fmt.Printf("  %s %d-%d %s\n", row.Tier, row.Dice[0], row.Dice[1], row.XGID)
 	}
 }
 

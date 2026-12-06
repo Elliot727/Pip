@@ -249,6 +249,10 @@ func (b *Board) canBearOff(c Color) bool {
 	return home+int(b.OffBlack) == 15
 }
 
+// CanBearOff reports whether all 15 of c's checkers are in the home board
+// and none are on the bar.
+func (b *Board) CanBearOff(c Color) bool { return b.canBearOff(c) }
+
 func (b *Board) bearOffPlays(die int8) []Play {
 	c := b.Turn
 	var plays []Play
