@@ -432,7 +432,7 @@
 		xgidOpen = false;
 		partial = [];
 		selectedFrom = null;
-		fly = null;
+		cancelFly();
 		errMsg = null;
 		drillEmpty = '';
 		bankListOpen = false;
@@ -626,6 +626,11 @@
 		done();
 	}
 
+	function cancelFly() {
+		onFlyEnd();
+		fly = null;
+	}
+
 	function animateFly(play: Play, color: 'w' | 'b', reverse = false, toBar = false): Promise<void> {
 		const isBot = (color === 'b') === (liveYou === 'white');
 		const safetyMs = reverse ? 900 : isBot ? 1600 : 1100;
@@ -635,7 +640,7 @@
 			flyWait = resolve;
 			fly = { id, play, color, reverse, toBar };
 			setTimeout(() => {
-				if (fly?.id === id && flyWait) onFlyEnd();
+				if (flyWait === resolve) onFlyEnd();
 			}, safetyMs);
 		});
 	}
@@ -652,6 +657,7 @@
 					(side === 'white' && b.points[p.to] === -1));
 			statusLine = `${isBot ? 'Bot' : 'You'}: ${formatPlay(p)}`;
 			await animateFly(p, color);
+			if (trainerOpen) return b;
 			// Landed at exact stack slot → commit board and drop fly together
 			b = applyPlay(b, p, side);
 			local = b;
@@ -660,11 +666,14 @@
 				const victim = color === 'b' ? 'w' : 'b';
 				statusLine = `${isBot ? 'Bot' : 'You'} hit a checker`;
 				await animateFly({ from: p.to, to: 0 }, victim, false, true);
+				if (trainerOpen) return b;
 				fly = null;
 			}
 			await sleep(isBot ? 300 : 120);
+			if (trainerOpen) return b;
 		}
 		if (isBot) await sleep(200);
+		if (trainerOpen) return b;
 		return b;
 	}
 
