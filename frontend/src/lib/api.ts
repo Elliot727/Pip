@@ -386,6 +386,8 @@ export function fetchBots() {
 /** One human Glicko point after a finished rated game. Oldest first from the API. */
 export type HumanRatingPoint = {
 	gameId: string;
+	/** Match-game index; money games are 1. Unique with gameId. */
+	gameNumber?: number;
 	playedAt: number;
 	bot: string;
 	result: string;

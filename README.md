@@ -55,7 +55,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - **Import XGID** in History: paste or load an XG text dump (XGID sequence). Plays are graded and stored unrated. Binary `.xg` is not parsed
 - Checker PR (average equity loss on your checker decisions, x1000)
 - Glicko-2 ratings for you and every bot on the ladder, updated once per money game or finished match
-- Ratings → **You** plots **Your Glicko rating over time**
+- Ratings → **You** plots **Your Glicko rating over time**. History rows are unique per game and match-game number, so a match can keep more than one point
 - Idle ratings age RD on backend start (seven-day Glicko periods, RD capped at 350)
 - Keyboard: Escape deselects, `u` / `z` undo a partial play, spectator arrows step replay. Ignored while typing in a field
 - Replay chrome is named (**Previous turn**, **Pause replay** / **Play replay**, **Next turn**, **Exit spectator**). Result and ratings dialogs trap focus; board points have labels
@@ -217,7 +217,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | GET | `/api/v1/history/{id}` | One game with its decoded move log |
 | POST | `/api/v1/import/xg` | Import an XGID sequence / XG text dump into unrated history |
 | GET | `/api/v1/ratings` | Glicko-2 table plus head-to-head |
-| GET | `/api/v1/ratings/human/history` | Human rating after each rated game |
+| GET | `/api/v1/ratings/human/history` | Human rating after each rated game (`gameId` + `gameNumber`) |
 | GET | `/api/v1/bots` | The ladder with ratings |
 | GET | `/api/v1/config/grades` | Grade bands |
 | GET | `/api/v1/trainer/opening` | Money-play opening book: `index=0…14`, or `d1` and `d2` |

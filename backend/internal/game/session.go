@@ -737,11 +737,12 @@ func (s *Store) recordHumanResult(sess *Session) {
 		sess.Message += fmt.Sprintf("  Rating %d → %d (%+d).", before.Elo, after.Elo, d)
 	}
 	if err := s.db.AppendRatingHistory(db.RatingHistory{
-		GameID: sess.ID,
-		Bot:    sess.Diff.String(),
-		Result: ratingHistoryResult(sess),
-		Rating: after.Rating,
-		RD:     after.RD,
+		GameID:     sess.ID,
+		GameNumber: sess.GameNumber,
+		Bot:        sess.Diff.String(),
+		Result:     ratingHistoryResult(sess),
+		Rating:     after.Rating,
+		RD:         after.RD,
 	}); err != nil {
 		log.Printf("append rating history: game %s player %s: %v", sess.ID, rating.HumanID, err)
 	}
