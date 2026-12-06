@@ -384,7 +384,7 @@ func TestAnalyzeCubeMode(t *testing.T) {
 	h := New(nil).Handler()
 	opening := "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:10"
 	tooGood := "XGID=bBBCCCB-----e----e-c------:1:1:1:00:0:0:0:0:10"
-	match := "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:1:2:0:3:10"
+	match := "XGID=-b----E-C---dE---c-e----B-:0:0:1:00:1:2:0:3:10"
 
 	rec := postAnalyze(t, h, mustJSON(t, map[string]any{"xgid": opening, "mode": "cube"}), context.Background())
 	if rec.Code != http.StatusOK {

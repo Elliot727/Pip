@@ -107,6 +107,34 @@ func TestCloseoutOnBarIsGammonish(t *testing.T) {
 	}
 }
 
+func TestOpening31Vs21Win(t *testing.T) {
+	roll := func(d1, d2 int8) Probs {
+		b := NewStartingBoard()
+		b.Turn = White
+		b.SetDice(d1, d2)
+		p := EstimateProbs(&b)
+		assertProbsValid(t, p)
+		return p
+	}
+	p31 := roll(3, 1)
+	p21 := roll(2, 1)
+	if p31.Win == p21.Win {
+		t.Fatalf("opening 31 and 21 share W=%f", p31.Win)
+	}
+	if p31.Win <= p21.Win {
+		t.Fatalf("opening 31 W=%f should beat 21 W=%f", p31.Win, p21.Win)
+	}
+
+	black := NewStartingBoard()
+	black.Turn = Black
+	black.SetDice(3, 1)
+	pBlack31 := EstimateProbs(&black)
+	assertProbsValid(t, pBlack31)
+	if pBlack31.Win >= p31.Win {
+		t.Fatalf("Black 31 should lower White W: white31=%f black31=%f", p31.Win, pBlack31.Win)
+	}
+}
+
 func TestOpponentOffKillsGammon(t *testing.T) {
 	b := NewStartingBoard()
 	b.OffBlack = 1

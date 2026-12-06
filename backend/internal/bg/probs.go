@@ -31,11 +31,29 @@ func Cubeless(b *Board) float64 {
 	return EstimateProbs(b).Equity()
 }
 
-// EstimateProbs returns cubeless W/G/BG for the checker position.
-// Dice and side-to-move are ignored (same as Evaluate). Terminal positions
-// use the official gammon / backgammon definition; live positions mix a race
-// model with the static evaluator plus containment.
+// EstimateProbs returns cubeless W/G/BG, White's point of view.
+// Terminal positions use the official gammon / backgammon definition.
+// Live positions mix a race model with the static evaluator plus containment.
+// If a side is on roll with dice, the best static play for that roll is
+// applied first. With no dice yet, that play is averaged over the 21 rolls.
+// Black on roll still returns White-POV probs; the chosen play is Black's.
 func EstimateProbs(b *Board) Probs {
+	if p, ok := terminalProbs(b); ok {
+		return p
+	}
+	if b.Turn == White || b.Turn == Black {
+		if len(b.Remaining) > 0 {
+			return bestStaticPlayProbs(b)
+		}
+		if b.Dice[0] < 1 || b.Dice[1] < 1 {
+			return averageRollProbs(b)
+		}
+	}
+	return positionProbs(b)
+}
+
+// positionProbs is the checker-only estimate: dice and side-to-move ignored.
+func positionProbs(b *Board) Probs {
 	if p, ok := terminalProbs(b); ok {
 		return p
 	}
@@ -46,6 +64,48 @@ func EstimateProbs(b *Board) Probs {
 		p = contactProbs(b)
 	}
 	return p.normalize()
+}
+
+func bestStaticPlayProbs(b *Board) Probs {
+	legal := b.LegalMoves()
+	if len(legal) == 0 {
+		return positionProbs(b)
+	}
+	var best Probs
+	var bestMover float64
+	first := true
+	seen := make(map[string]struct{}, len(legal))
+	for _, m := range legal {
+		nb := afterMove(*b, m)
+		key := positionKey(&nb)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		pr := positionProbs(&nb)
+		mv := moverEquity(pr.Equity(), b.Turn)
+		if first || mv > bestMover {
+			best = pr
+			bestMover = mv
+			first = false
+		}
+	}
+	return best
+}
+
+func averageRollProbs(b *Board) Probs {
+	var acc Probs
+	for _, r := range allRolls {
+		probe := *b
+		probe.SetDice(r.d1, r.d2)
+		p := bestStaticPlayProbs(&probe)
+		acc.Win += r.w * p.Win
+		acc.Gammon += r.w * p.Gammon
+		acc.Bg += r.w * p.Bg
+		acc.LoseGammon += r.w * p.LoseGammon
+		acc.LoseBg += r.w * p.LoseBg
+	}
+	return acc.normalize()
 }
 
 func terminalProbs(b *Board) (Probs, bool) {

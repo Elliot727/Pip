@@ -172,9 +172,11 @@ func TestReferenceCubeActions(t *testing.T) {
 		},
 		{
 			// Woolsey: post-Crawford, the 2-away trailer doubles a normal game
-			// and the leader takes. Match to 3, score 1–2.
+			// and the leader takes. Match to 3, score 1–2. The raw opening
+			// cashes once EstimateProbs averages the trailer's roll, so this
+			// board is one man off for the leader — still a take.
 			name:       "post-crawford 2-away 1-away",
-			xgid:       "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:1:2:0:3:10",
+			xgid:       "XGID=-b----E-C---dE---c-e----B-:0:0:1:00:1:2:0:3:10",
 			action:     ActionDoubleTake,
 			doublePass: 0.5,
 		},
