@@ -211,6 +211,9 @@ func parseXGIDMatch(b *Board, parts []string) error {
 		if b.MatchLength, err = parseXGIDNonNeg(parts[8], "match length"); err != nil {
 			return err
 		}
+		if err := ValidMatchLength(b.MatchLength); err != nil {
+			return err
+		}
 	}
 	// parts[9] is the max cube. It is not stored.
 	if b.MatchLength > 0 {

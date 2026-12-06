@@ -128,8 +128,8 @@ func applyCube(b *bg.Board, value int, owner string) error {
 // scores still round-trip, and a Crawford flag is ignored the same way XGID
 // treats the money rules bits as not-Crawford.
 func applyMatch(b *bg.Board, matchLength, scoreWhite, scoreBlack int, crawford bool, rules *int) error {
-	if matchLength < 0 {
-		return errors.New("matchLength must be 0 or more")
+	if err := bg.ValidMatchLength(matchLength); err != nil {
+		return err
 	}
 	if scoreWhite < 0 || scoreBlack < 0 {
 		return errors.New("scores must be non-negative")

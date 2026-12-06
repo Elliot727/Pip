@@ -67,6 +67,24 @@ func TestStartMatchLength(t *testing.T) {
 	}
 }
 
+func TestLoadXGIDMatchLengthCap(t *testing.T) {
+	_, h := newHandler(t)
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/xgid", map[string]string{
+		"xgid":       "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:26:10",
+		"difficulty": "random",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400, body %s", rec.Code, rec.Body.String())
+	}
+	ok := doJSON(t, h, http.MethodPost, "/api/v1/game/xgid", map[string]string{
+		"xgid":       "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:25:10",
+		"difficulty": "random",
+	})
+	if ok.Code != http.StatusOK {
+		t.Fatalf("25-point load %d, want 200, body %s", ok.Code, ok.Body.String())
+	}
+}
+
 func TestMatchScoring(t *testing.T) {
 	tests := []struct {
 		name      string

@@ -143,7 +143,13 @@ func TestPositionParseEncodeErrors(t *testing.T) {
 			name:    "encode negative matchLength",
 			path:    "/api/v1/position/encode",
 			body:    `{"points":[0,-2,0,0,0,0,5,0,3,0,0,0,-5,5,0,0,0,-3,0,-5,0,0,0,0,2],"barWhite":0,"barBlack":0,"offWhite":0,"offBlack":0,"turn":"white","dice":[3,1],"matchLength":-1}`,
-			wantErr: "matchLength must be 0 or more",
+			wantErr: "matchLength must be 0 or 1–25",
+		},
+		{
+			name:    "encode matchLength above MET",
+			path:    "/api/v1/position/encode",
+			body:    `{"points":[0,-2,0,0,0,0,5,0,3,0,0,0,-5,5,0,0,0,-3,0,-5,0,0,0,0,2],"barWhite":0,"barBlack":0,"offWhite":0,"offBlack":0,"turn":"white","dice":[3,1],"matchLength":26}`,
+			wantErr: "matchLength must be 0 or 1–25",
 		},
 		{
 			name:    "encode crawford when neither side is 1-away",

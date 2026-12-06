@@ -1,5 +1,7 @@
 package bg
 
+import "fmt"
+
 // Match equity is computed, not copied from a published table.
 //
 // One fixed gammon rate: given that a player wins the game, the chance it
@@ -17,7 +19,8 @@ package bg
 // it reaches that Crawford row.
 
 const (
-	// MaxMatchLength is the MET table size (25-away). Longer matches clip.
+	// MaxMatchLength is the MET table size (25-away). Longer matches are rejected
+	// so metPre never clips.
 	MaxMatchLength = 25
 	metN           = MaxMatchLength
 	metGammon      = 0.25
@@ -31,6 +34,14 @@ var (
 )
 
 func init() { buildMatchEquity() }
+
+// ValidMatchLength reports whether n is money (0) or a match the MET can score (1–25).
+func ValidMatchLength(n int) error {
+	if n < 0 || n > MaxMatchLength {
+		return fmt.Errorf("matchLength must be 0 or 1–25")
+	}
+	return nil
+}
 
 func buildMatchEquity() {
 	for i := 0; i < metN; i++ {

@@ -189,8 +189,8 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	if req.MatchLength != nil {
 		matchLength = *req.MatchLength
 	}
-	if matchLength < 0 || matchLength > bg.MaxMatchLength {
-		writeErr(w, http.StatusBadRequest, "matchLength must be 0 or 1–25")
+	if err := bg.ValidMatchLength(matchLength); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	human, err := game.ParseHumanColor(req.HumanColor)

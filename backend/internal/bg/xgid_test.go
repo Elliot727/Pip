@@ -131,6 +131,17 @@ func TestXGIDMatchRoundTrip(t *testing.T) {
 				return b
 			}(),
 		},
+		{
+			name: "met max 25",
+			id:   "XGID=" + opening + ":0:0:1:00:0:0:0:25:10",
+			want: func() Board {
+				b := NewStartingBoard()
+				b.Turn = White
+				b.MatchLength = 25
+				b.Rules = 0
+				return b
+			}(),
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -214,6 +225,7 @@ func TestXGIDMatchRejects(t *testing.T) {
 		"XGID=" + opening + ":0:0:1:00:0:0:4:0:10",  // money rules stop at 3
 		"XGID=" + opening + ":0:0:1:00:-1:0:0:7:10", // negative score
 		"XGID=" + opening + ":0:0:1:00:0:0:0:-3:10", // negative length
+		"XGID=" + opening + ":0:0:1:00:0:0:0:26:10", // MET is 25-away
 		"XGID=" + opening + ":0:0:1:00:x:0:0:7:10",
 	}
 	for _, id := range tests {
