@@ -9,6 +9,7 @@ import (
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/gamelog"
+	"github.com/Elliot727/pip-backend/internal/quizindex"
 )
 
 func TestQuizNext(t *testing.T) {
@@ -338,7 +339,7 @@ func TestMoveTags(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := moveTags(tc.board, tc.dice, tc.plays)
+			got := quizindex.MoveTags(tc.board, tc.dice, tc.plays)
 			for _, tag := range got {
 				if tag == tc.want {
 					return
