@@ -423,7 +423,7 @@
 	}
 
 	async function startTrainer(target?: { gameId: string; eventIndex?: number }) {
-		if (loading || animating) return;
+		if ((loading || animating) && !game?.gameOver) return;
 		drillGameId = target && target.eventIndex == null ? target.gameId : null;
 		if (local) trainerReturn = { board: cloneBoard(local), partial: [...partial], selected: selectedFrom, dice: [...displayDice], owner: diceOwner };
 		trainerOpen = true;
@@ -645,6 +645,7 @@
 		const isBot = side !== liveYou;
 		let b = cloneBoard(board);
 		for (const p of plays) {
+			if (trainerOpen) return b;
 			const captured =
 				p.to !== 0 &&
 				((side === 'black' && b.points[p.to] === 1) ||
@@ -706,18 +707,24 @@
 			errMsg = describeApiError(e);
 			if (!game) local = null;
 		} finally {
-			loading = false;
-			animating = false;
-			restoreTurnStatus();
+			finishLiveBusy();
 		}
 	}
 
 	function restoreTurnStatus() {
+		if (trainerOpen) return;
 		if (game && awaitingRoll(game)) {
 			statusLine = canOfferDouble(game) ? 'Double or roll' : 'Roll';
 		} else {
 			statusLine = '';
 		}
+	}
+
+	function finishLiveBusy() {
+		animating = false;
+		if (trainerOpen) return;
+		loading = false;
+		restoreTurnStatus();
 	}
 
 	function setMatchLength(n: 0 | 7) {
@@ -784,21 +791,25 @@
 				: [];
 		let board = cloneBoard(base);
 		for (const turn of turns) {
+			if (trainerOpen) return board;
 			if (turn.whitePassBefore) {
 				displayDice = [turn.whitePassBefore[0], turn.whitePassBefore[1]];
 				diceOwner = 'you';
 				diceRollId += 1;
 				await holdLivePass('you');
+				if (trainerOpen) return board;
 			}
 			displayDice = [turn.dice[0], turn.dice[1]];
 			diceOwner = 'bot';
 			diceRollId += 1;
 			statusLine = `Bot rolls ${displayDice[0]}–${displayDice[1]}`;
 			await sleep(400);
+			if (trainerOpen) return board;
 			if (turn.plays?.length) board = await playSequence(turn.plays, liveBot, board);
 			else {
 				await holdLivePass('bot');
 			}
+			if (trainerOpen) return board;
 		}
 		return board;
 	}
@@ -844,6 +855,7 @@
 			if (g.botTurns?.length || g.lastBotPlays?.length || (g.lastBotDice && (g.lastBotDice[0] || g.lastBotDice[1]))) {
 				await animateBotResponse(g, afterHuman);
 			}
+			if (trainerOpen) return;
 			local = fromGame(g);
 			showTurnDice(g);
 			await sleep(200);
@@ -852,7 +864,7 @@
 			errMsg = e instanceof Error ? e.message : String(e);
 			partial = [];
 			selectedFrom = null;
-			if (game) {
+			if (game && !trainerOpen) {
 				local = fromGame(game);
 				if (diceRolled(game.dice)) showYourDice(game);
 				else {
@@ -861,9 +873,7 @@
 				}
 			}
 		} finally {
-			loading = false;
-			animating = false;
-			restoreTurnStatus();
+			finishLiveBusy();
 		}
 	}
 
@@ -889,19 +899,18 @@
 				local = startingBoard();
 				await animateBotResponse(g, local);
 			}
+			if (trainerOpen) return;
 			local = fromGame(g);
 			showTurnDice(g);
 			await autoPassIfNeeded();
 		} catch (e) {
 			errMsg = e instanceof Error ? e.message : String(e);
-			if (game) {
+			if (game && !trainerOpen) {
 				local = fromGame(game);
 				if (diceRolled(game.dice)) showYourDice(game);
 			}
 		} finally {
-			loading = false;
-			animating = false;
-			restoreTurnStatus();
+			finishLiveBusy();
 		}
 	}
 
@@ -924,9 +933,7 @@
 				if (diceRolled(game.dice)) showYourDice(game);
 			}
 		} finally {
-			loading = false;
-			animating = false;
-			restoreTurnStatus();
+			finishLiveBusy();
 		}
 	}
 
@@ -1492,7 +1499,7 @@
 	}
 
 	async function drillThisGame() {
-		if (!game || resultBusy || loading || animating) return;
+		if (!game || resultBusy) return;
 		const id = game.id;
 		resultBusy = true;
 		try {
