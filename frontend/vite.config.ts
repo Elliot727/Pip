@@ -1,6 +1,7 @@
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
+import { svelteTesting } from '@testing-library/svelte/vite';
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
 	plugins: [
@@ -16,12 +17,17 @@ export default defineConfig({
 			adapter: adapter({
 				fallback: 'index.html'
 			})
-		})
+		}),
+		svelteTesting()
 	],
 	server: {
 		proxy: {
 			'/api': 'http://localhost:8080',
 			'/health': 'http://localhost:8080'
 		}
+	},
+	test: {
+		environment: 'jsdom',
+		include: ['src/**/*.{test,spec}.{js,ts}']
 	}
 });
