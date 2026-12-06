@@ -74,6 +74,7 @@
 	let lastChange = $state(null as number | null);
 	let ratingSeq = 0;
 	let quizSource = $state(QUIZ_SOURCE);
+	let quizTier = $state('' as '' | 'core' | 'advanced');
 	let analysis = $state(null as AnalysisView | null);
 	let analysisChosen = $state(0);
 	let analysisListCollapsed = $state(false);
@@ -171,14 +172,20 @@
 		fly = null;
 		loading = true;
 		try {
-			const next = await fetchQuizNext(fetch, quizSource);
+			const next = await fetchQuizNext(fetch, {
+				source: quizSource,
+				tier: quizSource === QUIZ_SOURCE ? quizTier || undefined : undefined
+			});
 			if (next.kind === 'empty') {
 				position = null;
 				moves = [];
 				startBoard = null;
 				board = startingBoard();
 				quizTurn = 'white';
-				empty = 'The ranked quiz bank is empty. Curated positions will appear here once the bank is populated.';
+				empty =
+					quizSource === QUIZ_SOURCE && quizTier
+						? `No ${quizTier} positions in the ranked quiz bank.`
+						: 'The ranked quiz bank is empty. Curated positions will appear here once the bank is populated.';
 				return;
 			}
 			const loaded = await fetchQuizBoard(next.position);
@@ -305,6 +312,23 @@
 			</div>
 		</div>
 		<div class="actions">
+			<select
+				class="speed"
+				aria-label="Quiz difficulty"
+				value={quizTier}
+				disabled={loading || animating}
+				onchange={(e) => {
+					const v = (e.currentTarget as HTMLSelectElement).value;
+					const next = v === 'core' || v === 'advanced' ? v : '';
+					if (next === quizTier) return;
+					quizTier = next;
+					void loadNext();
+				}}
+			>
+				<option value="">All</option>
+				<option value="core">Core</option>
+				<option value="advanced">Advanced</option>
+			</select>
 			{#if partial.length && !grade}
 				<button type="button" class="ghost" aria-label="Undo last play" onclick={undoPartial} disabled={animating}>Undo</button>
 			{/if}
@@ -552,6 +576,20 @@
 	.ghost:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
+	}
+	.speed {
+		min-height: var(--control-h);
+		border: 1px solid var(--chrome-border);
+		border-radius: var(--control-radius);
+		background: var(--chrome-1);
+		color: var(--ink);
+		padding: 0 var(--ui-2);
+		font-family: inherit;
+		font-size: 0.8125rem;
+		font-weight: 650;
+	}
+	.speed:disabled {
+		opacity: 0.5;
 	}
 
 	.banner {

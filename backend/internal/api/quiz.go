@@ -146,18 +146,26 @@ type quizNextResponse struct {
 // decision when source=mine, bot, or mixed is requested.
 // source=mine is a human decision, source=bot is a bot decision, and
 // source=mixed draws from both. An optional tag keeps decisions whose coach
-// tag matches. The body is {xgid, dice} and never includes the answer.
-// No matching position is 204 with an empty body. Any other source is 400.
-// Valid sources are mine, bot, mixed, and ranked.
+// tag matches. Ranked draws accept optional ?tier=core|advanced; omitted
+// tier uses the whole bank. The body is {xgid, dice} and never includes the
+// answer. No matching position is 204 with an empty body. Any other source
+// or an unknown tier is 400. Valid sources are mine, bot, mixed, and ranked.
 func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 	source := strings.TrimSpace(r.URL.Query().Get("source"))
 	switch source {
 	case "ranked":
+		tier := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tier")))
+		switch tier {
+		case "", "core", "advanced":
+		default:
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid tier %q: want core or advanced", tier))
+			return
+		}
 		if s.Store == nil {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		position, err := s.Store.RandomQuizPosition()
+		position, err := s.Store.RandomQuizPosition(tier)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return

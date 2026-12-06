@@ -100,7 +100,7 @@ func TestRandomQuizPosition(t *testing.T) {
 	database := openQuizDB(t, path)
 	defer database.Close()
 
-	got, err := database.RandomQuizPosition()
+	got, err := database.RandomQuizPosition("")
 	if err != nil || got != nil {
 		t.Fatalf("empty bank %+v err %v, want nil", got, err)
 	}
@@ -132,10 +132,38 @@ func TestRandomQuizPosition(t *testing.T) {
 	setQuizActive(t, path, inactive, 0)
 
 	for i := 0; i < 8; i++ {
-		got, err = database.RandomQuizPosition()
+		got, err = database.RandomQuizPosition("")
 		if err != nil || got == nil || got.XGID != whiteCube || !got.Active || got.Dice != [2]int{3, 1} {
 			t.Fatalf("draw %d %+v err %v, want the active white cube-owner -1 row", i, got, err)
 		}
+	}
+}
+
+func TestRandomQuizPositionTier(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database := openQuizDB(t, path)
+	defer database.Close()
+
+	core := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
+	advanced := quizXGID(bg.White, bg.CubeBlack, [2]int{6, 5})
+	if err := database.AddCuratedQuizPosition(core, [2]int{3, 1}, "core"); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.AddCuratedQuizPosition(advanced, [2]int{6, 5}, "advanced"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := database.RandomQuizPosition("core")
+	if err != nil || got == nil || got.XGID != core || got.Tier != "core" {
+		t.Fatalf("core %+v err %v", got, err)
+	}
+	got, err = database.RandomQuizPosition("advanced")
+	if err != nil || got == nil || got.XGID != advanced || got.Tier != "advanced" {
+		t.Fatalf("advanced %+v err %v", got, err)
+	}
+	got, err = database.RandomQuizPosition("expert")
+	if err != nil || got != nil {
+		t.Fatalf("unknown tier %+v err %v, want nil", got, err)
 	}
 }
 
@@ -191,7 +219,7 @@ func TestQuizTurnColumnMigration(t *testing.T) {
 	if turns[whiteCube] != 1 || turns[black] != -1 {
 		t.Fatalf("backfill %+v, want white 1 and black -1", turns)
 	}
-	got, err := database.RandomQuizPosition()
+	got, err := database.RandomQuizPosition("")
 	if err != nil || got == nil || got.XGID != whiteCube {
 		t.Fatalf("random %+v err %v, want the white cube-owner -1 row", got, err)
 	}

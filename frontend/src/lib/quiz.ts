@@ -7,6 +7,8 @@ import { ratingFromLoss, type Rating } from './fsrs';
 export const QUIZ_SOURCE = 'ranked';
 
 const QUIZ_SOURCES = ['mine', 'bot', 'mixed', 'ranked'] as const;
+export const QUIZ_TIERS = ['core', 'advanced'] as const;
+export type QuizTier = (typeof QUIZ_TIERS)[number];
 
 export type QuizPosition = {
 	id?: number;
@@ -84,11 +86,16 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 const BASE = import.meta.env.VITE_API_URL ?? '';
 
-export function quizNextPath(source: string = QUIZ_SOURCE): string {
+export function quizNextPath(source: string = QUIZ_SOURCE, tier?: string): string {
 	if (!(QUIZ_SOURCES as readonly string[]).includes(source)) {
 		throw new Error(`invalid source ${JSON.stringify(source)}: want mine, bot, mixed, or ranked`);
 	}
-	return `/api/v1/quiz/next?source=${source}`;
+	const path = `/api/v1/quiz/next?source=${source}`;
+	if (!tier) return path;
+	if (!(QUIZ_TIERS as readonly string[]).includes(tier)) {
+		throw new Error(`invalid tier ${JSON.stringify(tier)}: want core or advanced`);
+	}
+	return `${path}&tier=${tier}`;
 }
 
 export function parseQuizNext(status: number, body: unknown): QuizNextResult {
@@ -174,9 +181,11 @@ export function quizMovesRequest(position: ParsedPosition, dice: [number, number
 
 export async function fetchQuizNext(
 	fetchFn: FetchLike = fetch,
-	source: string = QUIZ_SOURCE
+	opts?: string | { source?: string; tier?: string }
 ): Promise<QuizNextResult> {
-	const path = quizNextPath(source);
+	const source = typeof opts === 'string' ? opts : (opts?.source ?? QUIZ_SOURCE);
+	const tier = typeof opts === 'string' || source !== QUIZ_SOURCE ? undefined : opts?.tier;
+	const path = quizNextPath(source, tier);
 	const res = await callFetch(fetchFn, path, { headers: { 'Content-Type': 'application/json' } });
 	const body = await readBody(res, path);
 	return parseQuizNext(res.status, body);
