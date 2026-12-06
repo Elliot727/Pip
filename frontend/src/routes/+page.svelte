@@ -985,7 +985,21 @@
 	async function startSpectating() {
 		if (loading) return;
 		loading = true; errMsg = null; moreOpen = false;
-		try { spectator = await startSpectatorMatch(difficulty, difficulty === 'random' ? 'ply2-full' : 'random'); spectatorIndex = 0; spectatorOpen = true; spectatorPlaying = true; trainerOpen = false; }
+		try {
+			const seed = parseDiceSeed(seedInput);
+			spectator = await startSpectatorMatch(
+				difficulty,
+				difficulty === 'random' ? 'ply2-full' : 'random',
+				{
+					...(seed != null ? { seed } : {}),
+					...(matchLength > 0 ? { matchLength } : {})
+				}
+			);
+			spectatorIndex = 0;
+			spectatorOpen = true;
+			spectatorPlaying = true;
+			trainerOpen = false;
+		}
 		catch (e) { errMsg = e instanceof Error ? e.message : String(e); }
 		finally { loading = false; }
 	}
@@ -1566,7 +1580,7 @@
 			{#if spectatorOpen && spectator}
 				<div class="hud-card quiet">
 					<strong>{spectator.whiteName} vs {spectator.blackName}</strong>
-					<span>Turn {spectatorIndex + 1}/{spectator.frames.length} · {spectatorFrame?.pipWhite}–{spectatorFrame?.pipBlack}</span>
+					<span>Turn {spectatorIndex + 1}/{spectator.frames.length} · {spectatorFrame?.pipWhite}–{spectatorFrame?.pipBlack} · {spectator.matchLength && spectator.matchLength > 0 ? `${spectator.matchLength}-pt` : 'Money'}</span>
 				</div>
 			{:else if analyzeOpen && analyzeBoard}
 				<div class="hud-card quiet">

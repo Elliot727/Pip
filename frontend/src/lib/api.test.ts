@@ -11,6 +11,7 @@ import {
 	parseDiceSeed,
 	readJsonSeed,
 	resignGame,
+	spectatePayload,
 	startGame,
 	startGameBody,
 	startGamePayload
@@ -186,6 +187,20 @@ describe('startGame payload', () => {
 			`{"difficulty":"ply2-full","seed":${seed}}`
 		);
 		expect(startGamePayload('ply2-full', { seed })).not.toContain(String(Number(seed)));
+	});
+});
+
+describe('spectate payload', () => {
+	it('omits seed and matchLength unless passed', () => {
+		expect(spectatePayload('random', 'ply2-full')).toBe(
+			'{"whiteDifficulty":"random","blackDifficulty":"ply2-full"}'
+		);
+		expect(spectatePayload('basic', 'random', { seed: 42, matchLength: 7 })).toBe(
+			'{"whiteDifficulty":"basic","blackDifficulty":"random","seed":42,"matchLength":7}'
+		);
+		expect(spectatePayload('random', 'ply2-full', { seed: '-345633306070204338' })).toBe(
+			'{"whiteDifficulty":"random","blackDifficulty":"ply2-full","seed":-345633306070204338}'
+		);
 	});
 });
 

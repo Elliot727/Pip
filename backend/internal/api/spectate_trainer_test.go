@@ -135,3 +135,63 @@ func TestSpectateRandomBots(t *testing.T) {
 		})
 	}
 }
+
+func TestSpectateMoney(t *testing.T) {
+	h := New(game.NewStore(nil)).Handler()
+	body := map[string]any{
+		"whiteDifficulty": "random",
+		"blackDifficulty": "random",
+		"seed":            int64(42),
+	}
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/spectate", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body.Bytes())
+	}
+	var got bg.SpectatorMatch
+	decodeJSON(t, rec, &got)
+	if got.Seed != 42 || got.MatchLength != 0 || got.Crawford {
+		t.Fatalf("money meta %+v", got)
+	}
+	if len(got.Frames) == 0 || got.Frames[0].CubeValue != 1 {
+		t.Fatalf("frames %+v", got.Frames)
+	}
+	again := doJSON(t, h, http.MethodPost, "/api/v1/spectate", body)
+	var second bg.SpectatorMatch
+	decodeJSON(t, again, &second)
+	if got.Winner != second.Winner || len(got.Frames) != len(second.Frames) {
+		t.Fatalf("same seed differed %q vs %q frames %d vs %d", got.Winner, second.Winner, len(got.Frames), len(second.Frames))
+	}
+}
+
+func TestSpectateMatch(t *testing.T) {
+	h := New(game.NewStore(nil)).Handler()
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/spectate", map[string]any{
+		"whiteDifficulty": "random",
+		"blackDifficulty": "random",
+		"seed":            int64(42),
+		"matchLength":     7,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body.Bytes())
+	}
+	var got bg.SpectatorMatch
+	decodeJSON(t, rec, &got)
+	if got.MatchLength != 7 || got.Crawford || got.Seed != 42 {
+		t.Fatalf("7-pt meta %+v", got)
+	}
+	if got.Winner != bg.White.String() && got.Winner != bg.Black.String() {
+		t.Fatalf("winner %q", got.Winner)
+	}
+	if len(got.Frames) == 0 {
+		t.Fatal("no frames")
+	}
+
+	neg := doJSON(t, h, http.MethodPost, "/api/v1/spectate", map[string]any{
+		"whiteDifficulty": "random",
+		"blackDifficulty": "random",
+		"matchLength":     -1,
+	})
+	if neg.Code != http.StatusBadRequest {
+		t.Fatalf("negative matchLength %d %s", neg.Code, neg.Body.Bytes())
+	}
+}

@@ -78,7 +78,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
   Narrow / standard / wide are wider beams at the same depth, not different evals. The only style split on the ladder is 0-ply basic vs 0-ply aggressive
 - **Bot styles** (optional themes such as passive priming or pure race) — (planned). Board colour themes in the UI are cosmetic, not bot styles
-- **Spectator** — bot vs bot. `POST /api/v1/spectate` plays the game and returns playback frames
+- **Spectator** — bot vs bot. `POST /api/v1/spectate` plays the game and returns playback frames. Optional `seed` and `matchLength`; bots use the cube market. Cube face on the spectator board is a later ticket
 - **Post-game review** — history replay walks the binary log: equity graph, grades, coach tags, and a copyable XGID of any step. Play from here starts a live session from that frame; pasting the XGID does the same
 - **Seeded games** — `POST /api/v1/game/start` takes an optional `seed` that fixes the dice stream (same seed, same rolls, including the opening). Omitted or null picks a random seed. The seed stays on the live session; history does not store it
 - **Resign** — ends the game as a loss for the human at single, gammon, or backgammon (cube × 1/2/3) and rates it. A backgammon is rejected if the human has no checker in the opponent's home or on the bar
@@ -240,7 +240,7 @@ Routes as registered in `backend/internal/api/server.go`.
 | GET    | `/api/v1/quiz/next?source=ranked` | A curated ranked-quiz position from the database |
 | GET    | `/api/v1/quiz/next?kind=cube` | A curated cube-trainer position (`mode=cube` is the same). The body hides the market |
 | GET    | `/api/v1/quiz/rating` | Current quiz rating and chronological attempt history |
-| POST   | `/api/v1/spectate` | Bot-vs-bot game, as playback frames |
+| POST   | `/api/v1/spectate` | Bot-vs-bot playback frames. Optional `seed` and `matchLength`; frames include cube fields |
 
 ### Tech notes
 
