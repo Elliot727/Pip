@@ -1,6 +1,21 @@
 <script lang="ts">
-	import { fetchQuizRating, fetchRatings, type PlayerRating, type PairStat, type QuizAttempt } from '$lib/api';
+	import {
+		fetchHumanRatingHistory,
+		fetchQuizRating,
+		fetchRatings,
+		type HumanRatingPoint,
+		type PlayerRating,
+		type PairStat,
+		type QuizAttempt
+	} from '$lib/api';
 	import { trapFocus } from '$lib/a11y';
+	import {
+		humanRatingChange,
+		ratingChartRange,
+		ratingDate,
+		ratingDelta,
+		ratingPolylinePoints
+	} from '$lib/ratingChart';
 
 	type Props = {
 		open: boolean;
@@ -12,10 +27,18 @@
 	let pairs = $state([] as PairStat[]);
 	let loading = $state(false);
 	let err = $state(null as string | null);
-	let tab = $state('ladder' as 'ladder' | 'pairs' | 'quiz');
+	let youErr = $state(null as string | null);
+	let tab = $state('ladder' as 'ladder' | 'you' | 'pairs' | 'quiz');
 	let quizRating = $state(1500);
 	let quizAttempts = $state([] as QuizAttempt[]);
+	let humanHistory = $state([] as HumanRatingPoint[]);
 	let panelEl: HTMLDivElement | undefined = $state();
+
+	const youPlayer = $derived(players.find((p) => p.kind === 'human'));
+	const youRating = $derived(humanHistory.at(-1)?.rating ?? youPlayer?.rating ?? 1500);
+	const youGames = $derived(youPlayer?.games ?? humanHistory.length);
+	const youRatings = $derived(humanHistory.map((h) => h.rating));
+	const youRange = $derived(ratingChartRange(youRatings));
 
 	$effect(() => {
 		if (open) void load();
@@ -29,8 +52,13 @@
 	async function load() {
 		loading = true;
 		err = null;
+		youErr = null;
 		try {
-			const [ratingsResult, quizResult] = await Promise.allSettled([fetchRatings(), fetchQuizRating()]);
+			const [ratingsResult, quizResult, historyResult] = await Promise.allSettled([
+				fetchRatings(),
+				fetchQuizRating(),
+				fetchHumanRatingHistory()
+			]);
 			if (ratingsResult.status === 'fulfilled') {
 				players = ratingsResult.value.players ?? [];
 				pairs = ratingsResult.value.pairs ?? [];
@@ -42,6 +70,13 @@
 				quizRating = quizResult.value.rating;
 				quizAttempts = quizResult.value.attempts ?? [];
 			}
+			if (historyResult.status === 'fulfilled') {
+				humanHistory = historyResult.value ?? [];
+			} else {
+				const reason = historyResult.reason;
+				youErr = reason instanceof Error ? reason.message : String(reason);
+				humanHistory = [];
+			}
 		} finally {
 			loading = false;
 		}
@@ -52,17 +87,7 @@
 	}
 
 	function quizChange(attempt: QuizAttempt) {
-		const delta = attempt.ratingAfter - attempt.ratingBefore;
-		return `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}`;
-	}
-	function quizDate(at: number) {
-		return new Date(at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-	}
-	function quizChartPoints() {
-		const values = quizAttempts.map((a) => a.ratingAfter);
-		const min = Math.min(...values, 1400);
-		const max = Math.max(...values, 1600);
-		return values.map((value, i) => `${quizAttempts.length === 1 ? 50 : (i / (quizAttempts.length - 1)) * 100},${100 - ((value - min) / Math.max(1, max - min)) * 100}`).join(' ');
+		return ratingDelta(attempt.ratingAfter, attempt.ratingBefore);
 	}
 </script>
 
@@ -88,6 +113,7 @@
 
 		<div class="tabs" role="tablist" aria-label="Ratings views">
 			<button type="button" role="tab" aria-selected={tab === 'ladder'} class:on={tab === 'ladder'} onclick={() => (tab = 'ladder')}>Ladder</button>
+			<button type="button" role="tab" aria-selected={tab === 'you'} class:on={tab === 'you'} onclick={() => (tab = 'you')}>You</button>
 			<button type="button" role="tab" aria-selected={tab === 'pairs'} class:on={tab === 'pairs'} onclick={() => (tab = 'pairs')}>H2H</button>
 			<button type="button" role="tab" aria-selected={tab === 'quiz'} class:on={tab === 'quiz'} onclick={() => (tab = 'quiz')}>Quiz</button>
 			<button type="button" class="ghost refresh" onclick={() => load()} disabled={loading}>
@@ -126,6 +152,57 @@
 				RD is uncertainty (Glicko). Lower RD = more games. Calibrate bots:
 				<code>make calibrate</code>
 			</p>
+		{:else if tab === 'you'}
+			{#if youErr}
+				<p class="err">{youErr}</p>
+			{:else}
+				<div class="quiz-summary">
+					<div><span>Current rating</span><strong>{youRating.toFixed(1)}</strong></div>
+					<div><span>Games</span><strong>{youGames}</strong></div>
+					{#if humanHistory.length}
+						<div><span>Last change</span><strong>{humanRatingChange(humanHistory, humanHistory.length - 1)}</strong></div>
+					{/if}
+				</div>
+				{#if humanHistory.length}
+					<div class="quiz-chart you-chart">
+						<div class="chart-y" aria-hidden="true">
+							<span>{Math.round(youRange.max)}</span>
+							<span>{Math.round(youRange.min)}</span>
+						</div>
+						<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Your Glicko rating over time">
+							<polyline points={ratingPolylinePoints(youRatings)} fill="none" vector-effect="non-scaling-stroke" />
+						</svg>
+						<div class="chart-x" aria-hidden="true">
+							<span>{ratingDate(humanHistory[0].playedAt)}</span>
+							<span>{ratingDate(humanHistory.at(-1)!.playedAt)}</span>
+						</div>
+					</div>
+					<table>
+						<thead>
+							<tr>
+								<th>Date</th>
+								<th>Bot</th>
+								<th>Result</th>
+								<th>Rating</th>
+								<th>Change</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each [...humanHistory].reverse().slice(0, 50) as point, i (point.gameId)}
+								<tr>
+									<td>{ratingDate(point.playedAt)}</td>
+									<td>{point.bot}</td>
+									<td>{point.result}</td>
+									<td>{point.rating.toFixed(1)}</td>
+									<td>{humanRatingChange(humanHistory, humanHistory.length - 1 - i)}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				{:else}
+					<p class="muted">No rating history yet.</p>
+				{/if}
+			{/if}
 		{:else if tab === 'pairs'}
 			{#if !pairs.length}
 				<p class="muted">No head-to-head games yet. Run <code>make calibrate</code>.</p>
@@ -149,10 +226,10 @@
 				{#if quizAttempts.length}<div><span>Last change</span><strong>{quizChange(quizAttempts.at(-1)!)}</strong></div>{/if}
 			</div>
 			{#if quizAttempts.length}
-				<div class="quiz-chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Quiz rating over time"><polyline points={quizChartPoints()} fill="none" vector-effect="non-scaling-stroke" /></svg></div>
+				<div class="quiz-chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Quiz rating over time"><polyline points={ratingPolylinePoints(quizAttempts.map((a) => a.ratingAfter))} fill="none" vector-effect="non-scaling-stroke" /></svg></div>
 				<table><thead><tr><th>Date</th><th>Rating</th><th>Change</th><th>Loss</th></tr></thead><tbody>
 					{#each [...quizAttempts].reverse().slice(0, 50) as attempt}
-						<tr><td>{quizDate(attempt.playedAt)}</td><td>{attempt.ratingAfter.toFixed(1)}</td><td>{quizChange(attempt)}</td><td>{attempt.equityLoss.toFixed(3)}</td></tr>
+						<tr><td>{ratingDate(attempt.playedAt)}</td><td>{attempt.ratingAfter.toFixed(1)}</td><td>{quizChange(attempt)}</td><td>{attempt.equityLoss.toFixed(3)}</td></tr>
 					{/each}
 				</tbody></table>
 			{:else}<p class="muted">No ranked quiz attempts yet.</p>{/if}
@@ -203,6 +280,7 @@
 	}
 	.tabs {
 		display: flex;
+		flex-wrap: wrap;
 		gap: var(--ui-1, 0.25rem);
 		margin-bottom: var(--ui-3, 0.75rem);
 		align-items: center;
@@ -321,4 +399,38 @@
 	.quiz-chart { height: 8rem; margin: .5rem 0 1rem; }
 	.quiz-chart svg { width: 100%; height: 100%; overflow: visible; }
 	.quiz-chart polyline { stroke: var(--accent, #e8c57a); stroke-width: 2.5; }
+	.you-chart {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		grid-template-rows: 8rem auto;
+		column-gap: 0.4rem;
+		row-gap: 0.25rem;
+		height: auto;
+		align-items: stretch;
+	}
+	.chart-y {
+		grid-column: 1;
+		grid-row: 1;
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		font-size: 0.62rem;
+		font-variant-numeric: tabular-nums;
+		color: var(--muted, #a89888);
+	}
+	.you-chart svg {
+		grid-column: 2;
+		grid-row: 1;
+		height: 8rem;
+		width: 100%;
+	}
+	.chart-x {
+		grid-column: 2;
+		grid-row: 2;
+		display: flex;
+		justify-content: space-between;
+		gap: 0.5rem;
+		font-size: 0.62rem;
+		color: var(--muted, #a89888);
+	}
 </style>
