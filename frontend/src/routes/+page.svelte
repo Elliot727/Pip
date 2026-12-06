@@ -13,8 +13,10 @@
 		fetchLegalMoves,
 		getHistory,
 		listAllHistory,
+		parseDiceSeed,
 		parseXgid,
 		doubleGame,
+		resignGame,
 		rollDice,
 		startGame,
 		startSpectatorMatch,
@@ -92,6 +94,7 @@
 		type ThemeId
 	} from '$lib/themes';
 	import { playShortcut } from '$lib/keyboard';
+	import { resultHeadline, resultShareTitle, resultStoryLead } from '$lib/liveResult';
 
 	let themeId = $state(loadThemeId() as ThemeId);
 	const themeCss = $derived(themeStyle(getTheme(themeId)));
@@ -132,6 +135,10 @@
 	let xgidInput = $state('');
 	let xgidOpen = $state(false);
 	let xgidMsg = $state(null as string | null);
+	let seedInput = $state('');
+	let seedCopied = $state(false);
+	let seedCopyTimer: ReturnType<typeof setTimeout> | null = null;
+	let resignArmed = $state(false);
 	let analyzeOpen = $state(false);
 	let analyzeXgid = $state('');
 	let analyzeXgidLoaded = $state('');
@@ -462,7 +469,7 @@
 		return b;
 	}
 
-	async function newGame() {
+	async function newGame(seed?: number | string) {
 		closeSpectator();
 		errMsg = null;
 		loading = true;
@@ -470,13 +477,21 @@
 		selectedFrom = null;
 		partial = [];
 		raceSeen = false; raceAlert = false; equityTrail = []; resultOpen = false;
+		if (seedCopyTimer) { clearTimeout(seedCopyTimer); seedCopyTimer = null; }
+		seedCopied = false;
+		resignArmed = false;
 		revealGrade(undefined);
 		statusLine = 'Starting…';
 		try {
 			try { localStorage.setItem('pip-bot-v1', difficulty); } catch { /* ignore */ }
-			const g = await withRoll(
-				await startGame(difficulty, matchLength > 0 ? { matchLength } : undefined)
-			);
+			const startOpts =
+				(seed != null && seed !== '') || matchLength > 0
+					? {
+							...(seed != null && seed !== '' ? { seed } : {}),
+							...(matchLength > 0 ? { matchLength } : {})
+						}
+					: undefined;
+			const g = await withRoll(await startGame(difficulty, startOpts));
 			game = g;
 			equityTrail = [g.equity ?? 0];
 			// If bot moved first, animate from opening with bot's dice
@@ -720,7 +735,6 @@
 
 	function gameStory(): string {
 		if (!game) return '';
-		const won = game.winner === 'white';
 		let swing = 0, at = 0;
 		for (let i = 1; i < equityTrail.length; i++) { const d = Math.abs(equityTrail[i] - equityTrail[i - 1]); if (d > swing) { swing = d; at = i; } }
 		const race = game.offWhite + game.offBlack > 0 ? `The bear-off finished ${game.offWhite}–${game.offBlack}.` : `The final pip count was ${game.pipWhite}–${game.pipBlack}.`;
@@ -735,7 +749,57 @@
 					? ` Match over ${game.match.scoreWhite}–${game.match.scoreBlack}.`
 					: ` Match ${game.match.scoreWhite}–${game.match.scoreBlack}.`
 				: '';
-		return `${won ? 'You converted the position for the win.' : `${game.botName} took the game.`} ${turning} ${race}${stake}${match}`;
+		return `${resultStoryLead(game)} ${turning} ${race}${stake}${match}`;
+	}
+
+	async function resign() {
+		if (!game || game.gameOver || loading || animating) return;
+		resignArmed = false;
+		loading = true;
+		errMsg = null;
+		try {
+			statusLine = 'Resigning…';
+			const g = await resignGame(game.id);
+			partial = [];
+			selectedFrom = null;
+			game = g;
+			local = fromGame(g);
+			resultOpen = true;
+			void harvestBlunders();
+		} catch (e) {
+			errMsg = describeApiError(e);
+		} finally {
+			loading = false;
+			statusLine = '';
+		}
+	}
+
+	function rematch() {
+		const seed = game?.seed;
+		return newGame(seed);
+	}
+
+	function playSeed() {
+		const seed = parseDiceSeed(seedInput);
+		if (seed == null) return;
+		return newGame(seed);
+	}
+
+	async function copySeed() {
+		if (game?.seed == null || game.seed === '') return;
+		try {
+			await navigator.clipboard.writeText(game.seed);
+			seedCopied = true;
+			if (seedCopyTimer) clearTimeout(seedCopyTimer);
+			seedCopyTimer = setTimeout(() => {
+				seedCopied = false;
+				seedCopyTimer = null;
+			}, 1500);
+		} catch {
+			seedInput = String(game.seed);
+			xgidOpen = true;
+			xgidMsg = 'Copy failed — paste from the seed box';
+		}
 	}
 
 	function shareResult() {
@@ -744,7 +808,7 @@
 		const x = c.getContext('2d'); if (!x) return;
 		const grad = x.createLinearGradient(0, 0, 1200, 630); grad.addColorStop(0, '#17110d'); grad.addColorStop(1, '#332417'); x.fillStyle = grad; x.fillRect(0, 0, 1200, 630);
 		x.fillStyle = '#e8c57a'; x.font = '900 54px system-ui'; x.fillText('PIP', 72, 90);
-		x.fillStyle = '#f3ebe0'; x.font = '700 64px system-ui'; x.fillText(game.winner === 'white' ? 'Victory' : 'Game complete', 72, 190);
+		x.fillStyle = '#f3ebe0'; x.font = '700 64px system-ui'; x.fillText(resultShareTitle(game), 72, 190);
 		x.font = '600 30px system-ui'; x.fillText(`You vs ${game.botName}`, 72, 250);
 		x.fillStyle = '#b9aa9b'; x.font = '26px system-ui';
 		const matchLine = game.match ? `Match  ${game.match.scoreWhite}–${game.match.scoreBlack}${game.match.crawford ? '  Crawford' : ''}` : '';
@@ -1465,7 +1529,15 @@
 			{#if liveAwaitingRoll}
 				<button type="button" class="ghost" onclick={rollNow} disabled={loading || animating}>Roll</button>
 			{/if}
-			<button type="button" class="new" aria-label={errMsg && !game ? 'Retry' : 'New game'} onclick={newGame} disabled={loading || animating}>
+			{#if game && !game.gameOver}
+				{#if resignArmed}
+					<button type="button" class="ghost" onclick={() => (resignArmed = false)} disabled={loading || animating}>Cancel</button>
+					<button type="button" class="ghost" onclick={resign} disabled={loading || animating}>Confirm resign</button>
+				{:else}
+					<button type="button" class="ghost" onclick={() => (resignArmed = true)} disabled={loading || animating}>Resign</button>
+				{/if}
+			{/if}
+			<button type="button" class="new" aria-label={errMsg && !game ? 'Retry' : 'New game'} onclick={() => newGame()} disabled={loading || animating}>
 				{errMsg && !game ? 'Retry' : 'New game'}
 			</button>
 			<div class="more-wrap">
@@ -1594,6 +1666,22 @@
 				>Load</button
 			>
 			<button type="button" class="ghost" onclick={copyXGID} disabled={!game?.xgid}>Copy</button>
+			<input
+				class="xgid-in"
+				type="text"
+				inputmode="numeric"
+				placeholder="Seed"
+				aria-label="Dice seed"
+				bind:value={seedInput}
+				spellcheck="false"
+			/>
+			<button
+				type="button"
+				class="ghost"
+				onclick={playSeed}
+				disabled={loading || animating || parseDiceSeed(seedInput) == null}
+				>Play seed</button
+			>
 			<button type="button" class="ghost" onclick={() => (xgidOpen = false)}>Close</button>
 			{#if xgidMsg}
 				<span class="xgid-msg">{xgidMsg}</span>
@@ -1613,7 +1701,7 @@
 			onclose={() => (resultOpen = false)}
 		>
 			<span class="result-kicker">Game story</span>
-			<h2 id="result-title">{game.winner === 'white' ? 'You won' : `${game.botName} won`}</h2>
+			<h2 id="result-title">{resultHeadline(game)}</h2>
 			<p>{gameStory()}</p>
 			<div class="result-stats">
 				{#if game.match}
@@ -1625,11 +1713,16 @@
 				<span><b>{game.offWhite}–{game.offBlack}</b> borne off</span>
 				<span><b>{game.pipWhite}–{game.pipBlack}</b> pips</span>
 				{#if game.deltaElo !== undefined}<span><b>{game.deltaElo >= 0 ? '+' : ''}{game.deltaElo}</b> rating</span>{/if}
+				{#if game.seed != null && game.seed !== ''}<span><b>{game.seed}</b> seed</span>{/if}
 			</div>
 			<div class="result-actions">
 				<button type="button" class="ghost" onclick={() => resultDialog?.close()}>Close</button>
+				{#if game.seed != null && game.seed !== ''}
+					<button type="button" class="ghost" onclick={copySeed}>{seedCopied ? 'Copied' : 'Copy seed'}</button>
+				{/if}
 				<button type="button" class="new" onclick={shareResult}>Export result card</button>
-				<button type="button" class="new" onclick={newGame}>New game</button>
+				<button type="button" class="new" onclick={() => newGame()}>New game</button>
+				<button type="button" class="new" onclick={rematch} disabled={game.seed == null || game.seed === ''}>Rematch (same dice)</button>
 			</div>
 		</dialog>
 	{/if}
@@ -1758,7 +1851,7 @@
 			<div class="loading">
 				{#if errMsg}
 					<p>{errMsg}</p>
-					<button type="button" class="new" aria-label="Retry" onclick={newGame} disabled={loading || animating}>Retry</button>
+					<button type="button" class="new" aria-label="Retry" onclick={() => newGame()} disabled={loading || animating}>Retry</button>
 				{:else}
 					Starting…
 				{/if}

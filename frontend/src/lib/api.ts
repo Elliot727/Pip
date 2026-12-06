@@ -108,7 +108,6 @@ export type GameState = {
 		winner: string;
 		points: number;
 	};
-	seed?: number;
 	/** Cubeless money equity from your (white) view, about −3…+3 */
 	equity?: number;
 	/** P(you win) including gammons, 0–100 */
@@ -119,6 +118,8 @@ export type GameState = {
 	loseGammon?: number;
 	loseBg?: number;
 	xgid?: string;
+	/** Dice seed for this live session, as decimal digits. History does not store it. */
+	seed?: string;
 	botLevel?: string;
 	/** Glicko-2 display rating (you) */
 	yourElo?: number;
@@ -251,20 +252,69 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 	if (text && !parsed) {
 		throw new ApiError(`Invalid JSON from ${path}`, 'http');
 	}
-	return data as T;
+	return attachExactSeed(data as T, text);
 }
 
-export function startGame(
-	difficulty: Difficulty = 'ply2-full',
-	opts?: { seed?: number; matchLength?: number }
-) {
-	const body: { difficulty: Difficulty; seed?: number; matchLength?: number } = { difficulty };
-	if (opts?.seed != null) body.seed = opts.seed;
+export type StartGameOpts = { seed?: number | string; matchLength?: number };
+
+const SEED_DIGITS = /^-?\d+$/;
+
+/** Keep int64 seeds as digit strings. JSON.parse would round them. */
+export function readJsonSeed(text: string): string | undefined {
+	const match = text.match(/"seed"\s*:\s*(-?\d+)/);
+	return match?.[1];
+}
+
+function attachExactSeed<T>(data: T, text: string): T {
+	if (!data || typeof data !== 'object' || !('seed' in data)) return data;
+	const seed = readJsonSeed(text);
+	if (seed == null) return data;
+	(data as { seed: string }).seed = seed;
+	return data;
+}
+
+export function seedDigits(seed: number | string | undefined | null): string | undefined {
+	if (seed == null || seed === '') return undefined;
+	const text = String(seed).trim();
+	if (!SEED_DIGITS.test(text)) return undefined;
+	return text;
+}
+
+export function startGamePayload(difficulty: Difficulty, opts?: StartGameOpts): string {
+	const seed = seedDigits(opts?.seed);
+	const matchLength =
+		opts?.matchLength != null && opts.matchLength > 0 ? opts.matchLength : undefined;
+	if (seed == null && matchLength == null) return JSON.stringify({ difficulty });
+	const parts = [`"difficulty":${JSON.stringify(difficulty)}`];
+	if (seed != null) parts.push(`"seed":${seed}`);
+	if (matchLength != null) parts.push(`"matchLength":${matchLength}`);
+	return `{${parts.join(',')}}`;
+}
+
+export function startGameBody(difficulty: Difficulty, opts?: StartGameOpts) {
+	const body: { difficulty: Difficulty; seed?: number | string; matchLength?: number } = {
+		difficulty
+	};
+	const seed = seedDigits(opts?.seed);
+	if (seed != null) body.seed = seed;
 	if (opts?.matchLength != null && opts.matchLength > 0) body.matchLength = opts.matchLength;
+	return body;
+}
+
+/** Signed integer digits the start endpoint will accept. Empty or junk is omitted. */
+export function parseDiceSeed(raw: string): string | undefined {
+	return seedDigits(raw);
+}
+
+export function startGame(difficulty: Difficulty = 'ply2-full', opts?: StartGameOpts) {
 	return req<GameState>('/api/v1/game/start', {
 		method: 'POST',
-		body: JSON.stringify(body)
+		body: startGamePayload(difficulty, opts)
 	});
+}
+
+export function resignGame(id: string) {
+	return req<GameState>(`/api/v1/game/${id}/resign`, { method: 'POST' });
 }
 
 export function loadXGID(xgid: string, difficulty: Difficulty = 'ply2-full') {

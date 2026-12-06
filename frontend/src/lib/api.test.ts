@@ -4,8 +4,18 @@ import {
 	describeApiError,
 	historyListPath,
 	NETWORK_ERROR_MESSAGE,
-	startGame
+	parseDiceSeed,
+	readJsonSeed,
+	resignGame,
+	startGame,
+	startGameBody,
+	startGamePayload
 } from './api';
+
+function jsonResponse(status: number, body: unknown | string) {
+	const text = typeof body === 'string' ? body : body == null ? '' : JSON.stringify(body);
+	return new Response(text, { status, headers: { 'Content-Type': 'application/json' } });
+}
 
 describe('historyListPath', () => {
 	it('omits empty filters', () => {
@@ -102,5 +112,97 @@ describe('API errors', () => {
 			status: 502,
 			message: 'engine crashed'
 		});
+	});
+});
+
+describe('startGame payload', () => {
+	it('omits seed unless one is passed, including zero', () => {
+		expect(startGameBody('ply2-full')).toEqual({ difficulty: 'ply2-full' });
+		expect(startGameBody('basic', {})).toEqual({ difficulty: 'basic' });
+		expect(startGameBody('basic', { seed: 0 })).toEqual({ difficulty: 'basic', seed: '0' });
+		expect(startGameBody('random', { seed: -11 })).toEqual({ difficulty: 'random', seed: '-11' });
+		expect(JSON.parse(startGamePayload('ply2-full'))).toEqual({ difficulty: 'ply2-full' });
+		expect(startGamePayload('random', { seed: -11 })).toBe('{"difficulty":"random","seed":-11}');
+	});
+
+	it('emits an int64 seed as a JSON number, not a rounded JS number', () => {
+		const seed = '-345633306070204338';
+		expect(startGamePayload('ply2-full', { seed })).toBe(
+			`{"difficulty":"ply2-full","seed":${seed}}`
+		);
+		expect(startGamePayload('ply2-full', { seed })).not.toContain(String(Number(seed)));
+	});
+});
+
+describe('parseDiceSeed', () => {
+	it('keeps signed integer digits, including values beyond MAX_SAFE_INTEGER', () => {
+		expect(parseDiceSeed('')).toBeUndefined();
+		expect(parseDiceSeed(' 42 ')).toBe('42');
+		expect(parseDiceSeed('0')).toBe('0');
+		expect(parseDiceSeed('-11')).toBe('-11');
+		expect(parseDiceSeed('abc')).toBeUndefined();
+		expect(parseDiceSeed('1.5')).toBeUndefined();
+		expect(parseDiceSeed('-345633306070204338')).toBe('-345633306070204338');
+		expect(parseDiceSeed('9007199254740993')).toBe('9007199254740993');
+	});
+});
+
+describe('readJsonSeed', () => {
+	it('reads the raw decimal before JSON.parse rounds it', () => {
+		const raw = '{"id":"g1","seed":-345633306070204338,"gameOver":false}';
+		expect(readJsonSeed(raw)).toBe('-345633306070204338');
+		expect(String(JSON.parse(raw).seed)).not.toBe('-345633306070204338');
+	});
+});
+
+describe('startGame / resignGame', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('posts seed on start and resigns the live game', async () => {
+		const calls: { url: string; method?: string; body?: unknown }[] = [];
+		vi.stubGlobal(
+			'fetch',
+			async (url: string, init?: RequestInit) => {
+				calls.push({
+					url,
+					method: init?.method,
+					body: init?.body ? String(init.body) : undefined
+				});
+				if (String(url).endsWith('/resign')) {
+					return jsonResponse(200, {
+						id: 'g1',
+						seed: 42,
+						gameOver: true,
+						winner: 'black',
+						message: 'You resigned.'
+					});
+				}
+				return jsonResponse(200, { id: 'g1', seed: 42, gameOver: false });
+			}
+		);
+
+		await expect(startGame('ply2-full', { seed: 42 })).resolves.toMatchObject({
+			id: 'g1',
+			seed: '42'
+		});
+		await expect(resignGame('g1')).resolves.toMatchObject({
+			gameOver: true,
+			message: 'You resigned.',
+			seed: '42'
+		});
+		expect(calls).toEqual([
+			{ url: '/api/v1/game/start', method: 'POST', body: '{"difficulty":"ply2-full","seed":42}' },
+			{ url: '/api/v1/game/g1/resign', method: 'POST', body: undefined }
+		]);
+	});
+
+	it('preserves an int64 seed from the start response', async () => {
+		const seed = '-345633306070204338';
+		vi.stubGlobal('fetch', async () =>
+			jsonResponse(200, `{"id":"g1","seed":${seed},"gameOver":false}`)
+		);
+		await expect(startGame('random', { seed })).resolves.toMatchObject({ seed });
 	});
 });
