@@ -314,6 +314,36 @@ export function isTurnComplete(legal: Move[] | undefined, partial: Play[]): Move
 }
 
 /**
+ * Map a Board `data-slot` to the id `onPoint` already understands:
+ * 1–24 for points, 0 for the bar, 25 for either off tray.
+ */
+export function pointFromSlot(slot: string | null | undefined): number | null {
+	if (!slot) return null;
+	if (slot.startsWith('p-')) {
+		const n = Number(slot.slice(2));
+		return Number.isInteger(n) && n >= 1 && n <= 24 ? n : null;
+	}
+	if (slot === 'bar-w' || slot === 'bar-b') return 0;
+	if (slot === 'off-w' || slot === 'off-b') return 25;
+	return null;
+}
+
+/**
+ * Drop id for a slot during a drag, or null if that slot is not a legal destination.
+ * 0 in `legalDestinations` means bear off (the trays), never the bar.
+ */
+export function dropTargetFromSlot(
+	slot: string | null | undefined,
+	legalDestinations: readonly number[]
+): number | null {
+	if (slot === 'bar-w' || slot === 'bar-b') return null;
+	const id = pointFromSlot(slot);
+	if (id === null) return null;
+	const dest = id === 25 ? 0 : id;
+	return legalDestinations.includes(dest) ? id : null;
+}
+
+/**
  * Click id for an off tray, or null when that tray is not the side to move
  * or bear-off is not a legal destination. 25 is the id onPoint maps to off (0),
  * the same id the white tray already sends.
