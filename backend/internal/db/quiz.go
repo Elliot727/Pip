@@ -242,11 +242,19 @@ ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier, t
 }
 
 // RandomQuizPosition returns one active curated position, or nil when the
-// ranked quiz bank has not been populated yet.
-func (d *DB) RandomQuizPosition() (*QuizPosition, error) {
-	return d.scanQuizPosition(d.sql.QueryRow(`
+// ranked quiz bank has not been populated yet. An empty tier draws from the
+// whole bank. "core" and "advanced" keep only that difficulty.
+func (d *DB) RandomQuizPosition(tier string) (*QuizPosition, error) {
+	q := `
 SELECT id, xgid, die_one, die_two, tier, active
-FROM quiz_position WHERE active=1 AND turn=1 ORDER BY RANDOM() LIMIT 1`))
+FROM quiz_position WHERE active=1 AND turn=1`
+	args := make([]any, 0, 1)
+	if tier != "" {
+		q += ` AND tier=?`
+		args = append(args, tier)
+	}
+	q += ` ORDER BY RANDOM() LIMIT 1`
+	return d.scanQuizPosition(d.sql.QueryRow(q, args...))
 }
 
 // QuizPositionByID returns one curated position, including an inactive row.

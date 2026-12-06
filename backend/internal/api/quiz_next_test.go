@@ -139,6 +139,12 @@ func TestQuizNext(t *testing.T) {
 			path:   "/api/v1/quiz/next?source=ranked",
 			status: http.StatusNoContent,
 		},
+		{
+			name:    "unknown ranked tier",
+			path:    "/api/v1/quiz/next?source=ranked&tier=expert",
+			status:  http.StatusBadRequest,
+			wantErr: "want core or advanced",
+		},
 	}
 
 	for _, tc := range cases {
@@ -201,6 +207,72 @@ func TestQuizNextRankedReadsCuratedBank(t *testing.T) {
 	}
 	if got.ID == 0 || got.XGID != quizOpeningXGID() || got.Dice != [2]int{3, 1} {
 		t.Fatalf("got %+v, want curated opening position with its bank id", got)
+	}
+}
+
+func TestQuizNextRankedTier(t *testing.T) {
+	coreXGID := quizOpeningXGID()
+	advancedBoard := quizOpeningBoard()
+	advancedBoard.CubeValue = 2
+	advancedBoard.CubeOwner = bg.CubeBlack
+	advancedBoard.SetDice(6, 5)
+	advancedXGID := bg.EncodeXGID(&advancedBoard)
+
+	h := newHistoryHandler(t, func(t *testing.T, database *db.DB) {
+		t.Helper()
+		if err := database.AddCuratedQuizPosition(coreXGID, [2]int{3, 1}, "core"); err != nil {
+			t.Fatal(err)
+		}
+		if err := database.AddCuratedQuizPosition(advancedXGID, [2]int{6, 5}, "advanced"); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	coreRec := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&tier=core", nil)
+	if coreRec.Code != http.StatusOK {
+		t.Fatalf("core status %d %s", coreRec.Code, coreRec.Body.Bytes())
+	}
+	var core quizNextResponse
+	if err := json.Unmarshal(coreRec.Body.Bytes(), &core); err != nil {
+		t.Fatal(err)
+	}
+	if core.XGID != coreXGID || core.Dice != [2]int{3, 1} {
+		t.Fatalf("core %+v, want %s 3-1", core, coreXGID)
+	}
+
+	caseRec := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&tier=CORE", nil)
+	if caseRec.Code != http.StatusOK {
+		t.Fatalf("CORE status %d %s", caseRec.Code, caseRec.Body.Bytes())
+	}
+	var again quizNextResponse
+	if err := json.Unmarshal(caseRec.Body.Bytes(), &again); err != nil {
+		t.Fatal(err)
+	}
+	if again.XGID != coreXGID {
+		t.Fatalf("CORE %+v, want case-insensitive core", again)
+	}
+
+	advRec := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&tier=advanced", nil)
+	if advRec.Code != http.StatusOK {
+		t.Fatalf("advanced status %d %s", advRec.Code, advRec.Body.Bytes())
+	}
+	var advanced quizNextResponse
+	if err := json.Unmarshal(advRec.Body.Bytes(), &advanced); err != nil {
+		t.Fatal(err)
+	}
+	if advanced.XGID != advancedXGID || advanced.Dice != [2]int{6, 5} {
+		t.Fatalf("advanced %+v, want %s 6-5", advanced, advancedXGID)
+	}
+
+	empty := newHistoryHandler(t, func(t *testing.T, database *db.DB) {
+		t.Helper()
+		if err := database.AddCuratedQuizPosition(coreXGID, [2]int{3, 1}, "core"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	none := doJSON(t, empty, http.MethodGet, "/api/v1/quiz/next?source=ranked&tier=advanced", nil)
+	if none.Code != http.StatusNoContent {
+		t.Fatalf("missing advanced %d %s", none.Code, none.Body.Bytes())
 	}
 }
 

@@ -102,7 +102,7 @@ func quizRowCount(t *testing.T, path string) int {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	got, err := database.RandomQuizPosition()
+	got, err := database.RandomQuizPosition("")
 	if err != nil {
 		t.Fatal(err)
 	}

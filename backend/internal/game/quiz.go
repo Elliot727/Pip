@@ -30,11 +30,12 @@ func (s *Store) RecordQuizAnswer(a db.QuizAnswer, apply func(before float64) (fl
 }
 
 // RandomQuizPosition returns a curated position for ranked quiz mode.
-func (s *Store) RandomQuizPosition() (*db.QuizPosition, error) {
+// An empty tier draws from the whole bank.
+func (s *Store) RandomQuizPosition(tier string) (*db.QuizPosition, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("no database")
 	}
-	return s.db.RandomQuizPosition()
+	return s.db.RandomQuizPosition(tier)
 }
 
 // QuizPositionByID returns one curated position, including an inactive row.

@@ -39,6 +39,10 @@ describe('quiz API', () => {
 		expect(quizNextPath('bot')).toBe('/api/v1/quiz/next?source=bot');
 		expect(quizNextPath('mixed')).toBe('/api/v1/quiz/next?source=mixed');
 		expect(() => quizNextPath('tag')).toThrow(/want mine, bot, mixed, or ranked/);
+		expect(quizNextPath('ranked', 'core')).toBe('/api/v1/quiz/next?source=ranked&tier=core');
+		expect(quizNextPath('ranked', 'advanced')).toBe('/api/v1/quiz/next?source=ranked&tier=advanced');
+		expect(quizNextPath('ranked', '')).toBe('/api/v1/quiz/next?source=ranked');
+		expect(() => quizNextPath('ranked', 'expert')).toThrow(/want core or advanced/);
 	});
 
 	it('reads a position and treats 204 as an empty ranked bank', () => {
@@ -84,19 +88,22 @@ describe('quiz API', () => {
 				method: init?.method ?? 'GET',
 				body: init?.body ? JSON.parse(String(init.body)) : undefined
 			});
-			if (url.endsWith('/api/v1/quiz/next?source=ranked')) {
+			if (url.endsWith('/api/v1/quiz/next?source=ranked&tier=core')) {
 				return jsonResponse(200, ranked);
 			}
 			return jsonResponse(200, { rank: 1, loss: 0, grade: 'top', best: '8/5 6/5' });
 		});
 
-		await expect(fetchQuizNext(fetchFn)).resolves.toEqual({ kind: 'position', position: ranked });
+		await expect(fetchQuizNext(fetchFn, { tier: 'core' })).resolves.toEqual({
+			kind: 'position',
+			position: ranked
+		});
 		await expect(submitQuizAnswer(ranked, [{ from: 8, to: 5 }], fetchFn)).resolves.toMatchObject({
 			rank: 1,
 			grade: 'top'
 		});
 		expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
-			'GET /api/v1/quiz/next?source=ranked',
+			'GET /api/v1/quiz/next?source=ranked&tier=core',
 			'POST /api/v1/quiz/answer'
 		]);
 		expect(calls[1].body).toEqual({
@@ -182,6 +189,8 @@ describe('ranked quiz chrome', () => {
 		expect(quizPlayPrompt({ xgid: 'XGID=abc', dice: [6, 5] })).toBe('Find the best play · 6–5');
 		expect(QUIZ_LOADING).toBe('Loading a ranked position…');
 		expect(`${quizPlayPrompt(position)} ${QUIZ_LOADING}`).not.toMatch(/missed/i);
+		expect(quizNextPath()).toBe('/api/v1/quiz/next?source=ranked');
+		expect(quizNextPath('ranked', 'advanced')).toBe('/api/v1/quiz/next?source=ranked&tier=advanced');
 	});
 
 	it('shows the live rating in the HUD and the last change after an answer', () => {
