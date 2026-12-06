@@ -2,6 +2,27 @@ package bg
 
 import "testing"
 
+func TestPlaySpectatorMatch(t *testing.T) {
+	got := PlaySpectatorMatch(Bot{Diff: DiffRandom}, Bot{Diff: DiffRandom})
+	if got.WhiteName != DiffRandom.Label() || got.BlackName != DiffRandom.Label() {
+		t.Fatalf("names %q %q", got.WhiteName, got.BlackName)
+	}
+	if got.Winner != White.String() && got.Winner != Black.String() {
+		t.Fatalf("winner %q", got.Winner)
+	}
+	if len(got.Frames) == 0 {
+		t.Fatal("no frames")
+	}
+	for i, f := range got.Frames {
+		if f.Side != White.String() && f.Side != Black.String() {
+			t.Fatalf("frame %d side %q", i, f.Side)
+		}
+		if f.Dice[0] < 1 || f.Dice[0] > 6 || f.Dice[1] < 1 || f.Dice[1] > 6 {
+			t.Fatalf("frame %d dice %v", i, f.Dice)
+		}
+	}
+}
+
 func TestPlayMatchTerminates(t *testing.T) {
 	// Random vs random should finish quickly
 	for i := 0; i < 5; i++ {
