@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GRADE_BANDS, bandMinMilli, gradeFromLoss, gradeFromMilli } from './grades';
+import { GRADE_BANDS, bandMinMilli, gradeFromLoss, gradeFromMilli, gradeWord } from './grades';
 
 describe('grade bands', () => {
 	it('maps losses to the same labels on either side of each threshold', () => {
@@ -28,5 +28,13 @@ describe('grade bands', () => {
 			expect(gradeFromMilli(milli - 1)).toBe(band.label);
 			expect(bandMinMilli(next)).toBe(milli);
 		}
+	});
+
+	it('capitalizes the candidate-list grade word', () => {
+		expect(gradeWord('top')).toBe('Top');
+		expect(gradeWord('good')).toBe('Good');
+		expect(gradeWord('doubtful')).toBe('Doubtful');
+		expect(gradeWord('error')).toBe('Error');
+		expect(gradeWord('blunder')).toBe('Blunder');
 	});
 });

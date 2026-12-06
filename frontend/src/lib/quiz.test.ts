@@ -4,6 +4,7 @@ import { encodeXGID, startingBoard } from './boardLogic';
 import type { BlunderBank, BlunderCard } from './blunderBank';
 import { newFsrsCard } from './fsrs';
 import {
+	afterQuizAnswer,
 	applyGradeToQuizHud,
 	fetchQuizBoard,
 	fetchQuizNext,
@@ -17,6 +18,7 @@ import {
 	quizPlayPrompt,
 	QUIZ_LOADING,
 	ratingForQuizGrade,
+	rememberMineAnswer,
 	scheduleMineCard,
 	submitQuizAnswer,
 	type QuizGrade,
@@ -123,6 +125,14 @@ describe('quiz API', () => {
 			status: 400,
 			message: 'invalid source "tag": want mine, bot, mixed, or ranked'
 		});
+	});
+
+	it('asks /quiz/next with the requested source', async () => {
+		const fetchFn = vi.fn(async (url: string) => {
+			expect(url).toBe('/api/v1/quiz/next?source=mine');
+			return jsonResponse(200, position);
+		});
+		await expect(fetchQuizNext(fetchFn, 'mine')).resolves.toEqual({ kind: 'position', position });
 	});
 
 	it('classifies a dropped quiz fetch as a network error', async () => {
@@ -245,5 +255,32 @@ describe('mine card schedule', () => {
 		expect(next.cards[0].reviews).toEqual([{ at: 5_000, rating: 4, lossMilli: 0 }]);
 		expect(next.cards[1]).toBe(other);
 		expect(scheduleMineCard(bank, { xgid: 'XGID=nope', dice: [3, 1] }, grade, 5_000)).toBe(bank);
+	});
+
+	it('writes the matching card only for the mine source', () => {
+		const mine = card('mine', 2);
+		const bank: BlunderBank = { version: 1, cards: [mine], harvested: [] };
+		const xgid = encodeXGID(mine.board, 'white', mine.dice);
+		const store = new Map<string, string>([['pip-blunder-bank-v1', JSON.stringify(bank)]]);
+		vi.stubGlobal('localStorage', {
+			getItem: (key: string) => store.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				store.set(key, value);
+			}
+		});
+		try {
+			afterQuizAnswer('ranked', { xgid, dice: mine.dice }, grade, 5_000);
+			expect(JSON.parse(store.get('pip-blunder-bank-v1')!).cards[0].fsrs.reps).toBe(2);
+			afterQuizAnswer('mine', { xgid, dice: mine.dice }, grade, 5_000);
+			expect(JSON.parse(store.get('pip-blunder-bank-v1')!).cards[0].fsrs.reps).toBe(3);
+			rememberMineAnswer({ xgid: 'XGID=nope', dice: [3, 1] }, grade, 6_000);
+			expect(JSON.parse(store.get('pip-blunder-bank-v1')!).cards[0].reviews.at(-1)).toEqual({
+				at: 5_000,
+				rating: 4,
+				lossMilli: 0
+			});
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });

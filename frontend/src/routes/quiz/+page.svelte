@@ -16,9 +16,16 @@
 		type FlySpec,
 		type LocalBoard
 	} from '$lib/boardLogic';
-	import { describeApiError, fetchQuizRating, type Move, type Play } from '$lib/api';
+	import {
+		analyzePosition,
+		describeApiError,
+		fetchQuizRating,
+		type Move,
+		type Play
+	} from '$lib/api';
 	import { playShortcut } from '$lib/keyboard';
 	import {
+		afterQuizAnswer,
 		applyGradeToQuizHud,
 		fetchQuizBoard,
 		fetchQuizNext,
@@ -26,11 +33,21 @@
 		quizHudCopy,
 		quizPlayPrompt,
 		QUIZ_LOADING,
+		QUIZ_SOURCE,
 		submitQuizAnswer,
 		type QuizGrade,
 		type QuizPosition
 	} from '$lib/quiz';
-	import { quizRatingText } from '$lib/analyze';
+	import {
+		analyzePayload,
+		highlightedRank,
+		moveGrade,
+		normalizeAnalysis,
+		quizRatingText,
+		type AnalysisView
+	} from '$lib/analyze';
+	import { formatEquity, formatWGB } from '$lib/boardLogic';
+	import { gradeWord } from '$lib/grades';
 	import { getTheme, loadThemeId, themeStyle } from '$lib/themes';
 
 	const themeCss = themeStyle(getTheme(loadThemeId()));
@@ -56,7 +73,28 @@
 	let liveRating = $state(null as number | null);
 	let lastChange = $state(null as number | null);
 	let ratingSeq = 0;
+	let quizSource = $state(QUIZ_SOURCE);
+	let analysis = $state(null as AnalysisView | null);
+	let analysisChosen = $state(0);
+	let analysisListCollapsed = $state(false);
 	const hud = $derived(quizHudCopy(liveRating, lastChange));
+	const analysisPlayedRank = $derived(
+		analysis ? highlightedRank(analysis.playedIndex, analysis.candidates.length) : null
+	);
+	function pointsInPlays(plays: Play[]): number[] {
+		return [...new Set(plays.flatMap((p) => [p.from, p.to]).filter((n) => n > 0))];
+	}
+	const analysisBestPoints = $derived(
+		analysis?.candidates[analysis.bestIndex]?.plays
+			? pointsInPlays(analysis.candidates[analysis.bestIndex].plays)
+			: []
+	);
+	const analysisPlayedPoints = $derived(
+		analysisPlayedRank != null && analysis?.candidates[analysisPlayedRank]?.plays
+			? pointsInPlays(analysis.candidates[analysisPlayedRank].plays)
+			: []
+	);
+	const shownBoard = $derived(analysis && startBoard ? startBoard : board);
 
 	const yourTurn = $derived(
 		!!position && !grade && !empty && !loading && !animating && !!board
@@ -126,13 +164,14 @@
 		partial = [];
 		selectedFrom = null;
 		grade = null;
+		analysis = null;
 		empty = '';
 		errMsg = null;
 		statusLine = '';
 		fly = null;
 		loading = true;
 		try {
-			const next = await fetchQuizNext();
+			const next = await fetchQuizNext(fetch, quizSource);
 			if (next.kind === 'empty') {
 				position = null;
 				moves = [];
@@ -169,10 +208,21 @@
 		try {
 			const result = await submitQuizAnswer(position, plays);
 			grade = result;
+			afterQuizAnswer(quizSource, position, result);
 			ratingSeq += 1;
 			const nextHud = applyGradeToQuizHud({ rating: liveRating, lastChange }, result);
 			liveRating = nextHud.rating;
 			lastChange = nextHud.lastChange;
+			try {
+				const ranked = normalizeAnalysis(
+					await analyzePosition(analyzePayload(position.xgid, position.dice, plays))
+				);
+				analysis = ranked;
+				analysisChosen = highlightedRank(ranked.playedIndex, ranked.candidates.length) ?? Math.max(0, ranked.bestIndex);
+				analysisListCollapsed = false;
+			} catch {
+				analysis = null;
+			}
 		} catch (e) {
 			errMsg = describeApiError(e);
 			partial = [];
@@ -284,16 +334,18 @@
 		<div class="banner-rail" aria-hidden="true"></div>
 	</div>
 
-	<div class="stage">
-		{#if board}
+	<div class="stage" class:split={!!analysis}>
+		{#if shownBoard}
 			<Board
-				{board}
+				board={shownBoard}
 				dice={position ? [...displayDice] : []}
 				diceKey={diceRollId}
 				movesLeft={movesLeft()}
 				{selectableFrom}
 				{selectableTo}
 				{selectedFrom}
+				analysisBestPoints={analysis ? analysisBestPoints : []}
+				analysisPlayedPoints={analysis ? analysisPlayedPoints : []}
 				turn={quizTurn}
 				youOnRoll={true}
 				gameOver={false}
@@ -303,6 +355,54 @@
 				{onFlyEnd}
 				onPoint={onPoint}
 			/>
+			{#if analysis}
+				<aside class="cand-pane" class:collapsed={analysisListCollapsed} aria-label="Ranked moves">
+					<button
+						type="button"
+						class="ghost cand-toggle"
+						onclick={() => (analysisListCollapsed = !analysisListCollapsed)}
+					>
+						{analysisListCollapsed ? 'Show moves' : 'Hide moves'}
+					</button>
+					<div class="analysis-legend" aria-label="Board comparison legend">
+						<span><i class="legend-swatch best"></i>Best move</span>
+						{#if analysisPlayedRank != null}<span><i class="legend-swatch played"></i>Played move</span>{/if}
+					</div>
+					{#if analysis.candidates.length === 0}
+						<p class="cand-empty">No legal move</p>
+					{:else}
+						<ol class="cand-list">
+							{#each analysis.candidates as candidate, i}
+								{@const label = moveGrade(candidate.loss)}
+								<li>
+									<button
+										type="button"
+										class:played={i === analysisPlayedRank}
+										class:chosen={i === analysisChosen}
+										aria-pressed={i === analysisChosen}
+										onclick={() => (analysisChosen = i)}
+									>
+										<span
+											class="grade-inline"
+											class:top={label === 'top'}
+											class:good={label === 'good'}
+											class:doubtful={label === 'doubtful'}
+											class:error={label === 'error'}
+											class:blunder={label === 'blunder'}
+										>
+											<strong>{gradeWord(label)}</strong>
+											<span class="g-loss">{candidate.loss.toFixed(3)}</span>
+										</span>
+										<span>{i + 1}. {candidate.notation || 'pass'} · {formatEquity(candidate.equity)}</span>
+										<span class="g-wgb">{formatWGB(candidate.win, candidate.gammon, candidate.backgammon)}</span>
+										{#if i === analysisPlayedRank}<span>Played</span>{/if}
+									</button>
+								</li>
+							{/each}
+						</ol>
+					{/if}
+				</aside>
+			{/if}
 		{:else}
 			<div class="loading">
 				{#if errMsg}
@@ -519,6 +619,99 @@
 		flex: 1;
 		min-height: 0;
 	}
+	.stage.split {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) min(22rem, 34vw);
+	}
+	.cand-pane {
+		min-height: 0;
+		overflow: auto;
+		border-left: 1px solid var(--chrome-border);
+		background: var(--chrome-0);
+		padding: var(--ui-2);
+	}
+	.analysis-legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem 0.8rem;
+		padding: 0.35rem 0.2rem 0.55rem;
+		color: var(--muted);
+		font-size: 0.7rem;
+	}
+	.analysis-legend span { display: inline-flex; align-items: center; gap: 0.3rem; }
+	.legend-swatch { width: 0.65rem; height: 0.65rem; border: 2px solid; border-radius: 3px; }
+	.legend-swatch.best { border-color: #69e39a; }
+	.legend-swatch.played { border-color: #ff9b66; }
+	.cand-list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: var(--ui-2);
+	}
+	.cand-list button {
+		width: 100%;
+		text-align: left;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0.35rem 0.55rem;
+		padding: var(--ui-3);
+		border-radius: 10px;
+		border: 1px solid var(--chrome-border);
+		background: color-mix(in srgb, var(--chrome-1) 80%, #000);
+		color: inherit;
+		cursor: pointer;
+		font: inherit;
+		font-size: 0.8rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.cand-list button:hover,
+	.cand-list button.chosen {
+		border-color: var(--accent);
+	}
+	.cand-list button.played {
+		outline: 1px solid var(--accent);
+		background: color-mix(in srgb, var(--accent) 14%, #000);
+	}
+	.cand-empty {
+		margin: 0;
+		color: var(--muted);
+		font-size: 0.85rem;
+		padding: var(--ui-3);
+	}
+	.cand-toggle {
+		display: none;
+	}
+	.grade-inline {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 0.35rem;
+		flex-shrink: 0;
+	}
+	.grade-inline strong {
+		font-size: 0.68rem;
+		font-weight: 800;
+		letter-spacing: 0.07em;
+		text-transform: uppercase;
+	}
+	.grade-inline.top strong { color: var(--ui-to, #7dcea0); }
+	.grade-inline.good strong { color: #b8d47a; }
+	.grade-inline.doubtful strong { color: var(--accent, #e8c57a); }
+	.grade-inline.error strong { color: #e09050; }
+	.grade-inline.blunder strong { color: #e07070; }
+	.g-loss {
+		font-variant-numeric: tabular-nums;
+		font-weight: 800;
+		color: var(--ink);
+	}
+	.g-wgb {
+		font-variant-numeric: tabular-nums;
+		font-weight: 650;
+		font-size: 0.78em;
+		color: var(--muted, #a89888);
+	}
 	.loading {
 		height: 100%;
 		display: flex;
@@ -601,6 +794,43 @@
 			height: 1.25rem;
 			line-height: 1.25rem;
 			font-size: 0.68rem;
+		}
+		.stage.split {
+			grid-template-columns: 1fr;
+			grid-template-rows: minmax(0, 1fr) auto;
+		}
+		.cand-pane {
+			position: relative;
+			border-left: none;
+			border-top: 1px solid var(--chrome-border);
+			background: color-mix(in srgb, var(--chrome-0) 94%, transparent);
+			height: auto;
+			max-height: min(28vh, 12.5rem);
+			padding-bottom: max(var(--ui-2), env(safe-area-inset-bottom));
+		}
+		.cand-pane.collapsed {
+			max-height: none;
+			overflow: hidden;
+			padding-bottom: max(var(--ui-1), env(safe-area-inset-bottom));
+		}
+		.cand-pane.collapsed .analysis-legend,
+		.cand-pane.collapsed .cand-list,
+		.cand-pane.collapsed .cand-empty {
+			display: none;
+		}
+		.cand-toggle {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 100%;
+			min-height: 44px;
+			margin-bottom: 0;
+		}
+		.cand-pane:not(.collapsed) .cand-toggle {
+			margin-bottom: var(--ui-2);
+		}
+		.cand-list button {
+			min-height: 44px;
 		}
 	}
 	@media (min-width: 721px) and (max-height: 820px) {
