@@ -7,6 +7,8 @@ export type PlaceMenuOpts = {
 	minHeight?: number;
 	gap?: number;
 	pad?: number;
+	/** Default auto. Use visible when a child dropdown must escape the panel. */
+	overflow?: 'auto' | 'visible';
 };
 
 export function placeFixedMenu(trigger: HTMLElement, opts: PlaceMenuOpts = {}): string {
@@ -26,7 +28,8 @@ export function placeFixedMenu(trigger: HTMLElement, opts: PlaceMenuOpts = {}): 
 	const spaceAbove = r.top - gap - pad;
 	const openBelow = spaceBelow >= minHeight || spaceBelow >= spaceAbove;
 	const maxH = Math.max(0, Math.floor(openBelow ? spaceBelow : spaceAbove));
-	const horiz = `left:${Math.round(left)}px;right:auto;width:${Math.round(menuW)}px;max-height:${maxH}px;overflow-y:auto;`;
+	const overflow = opts.overflow === 'visible' ? 'overflow:visible;' : 'overflow-y:auto;';
+	const horiz = `left:${Math.round(left)}px;right:auto;width:${Math.round(menuW)}px;max-height:${maxH}px;${overflow}`;
 	if (openBelow) {
 		return `top:${Math.round(r.bottom + gap)}px;bottom:auto;${horiz}`;
 	}
