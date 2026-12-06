@@ -85,7 +85,7 @@ func TestParseBlackHops(t *testing.T) {
 	if black.Side != bg.Black {
 		t.Fatalf("side %v", black.Side)
 	}
-	want := []bg.Play{{17, 21}, {19, 21}}
+	want := []bg.Play{{From: 17, To: 21}, {From: 19, To: 21}}
 	if len(black.Hops) != 2 || black.Hops[0] != want[0] || black.Hops[1] != want[1] {
 		t.Fatalf("hops %+v want %+v", black.Hops, want)
 	}
@@ -144,7 +144,7 @@ func TestParseCompoundAndHit(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := f.Games[0].Plies[0].Hops
-	if len(h) != 2 || h[0] != (bg.Play{24, 18}) || h[1] != (bg.Play{18, 13}) {
+	if len(h) != 2 || h[0] != (bg.Play{From: 24, To: 18}) || h[1] != (bg.Play{From: 18, To: 13}) {
 		t.Fatalf("hops %+v", h)
 	}
 }
@@ -162,7 +162,7 @@ func TestParseDoublesMultiplier(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := f.Games[0].Plies[0].Hops
-	if len(h) != 4 || h[0] != (bg.Play{13, 7}) || h[1] != (bg.Play{13, 7}) || h[3] != (bg.Play{6, 0}) {
+	if len(h) != 4 || h[0] != (bg.Play{From: 13, To: 7}) || h[1] != (bg.Play{From: 13, To: 7}) || h[3] != (bg.Play{From: 6, To: 0}) {
 		t.Fatalf("hops %+v", h)
 	}
 }
