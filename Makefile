@@ -35,6 +35,10 @@ calibrate: build-calibrate
 calibrate-quick: build-calibrate
 	$(CAFFEINATE) ./bin/calibrate -reset -quick -workers 8
 
+# Cubeful money or 7-pt Crawford: same -n, does not replace cubeless priors.
+# ./bin/calibrate -reset -n 150 -rollout -cube
+# ./bin/calibrate -reset -n 150 -rollout -match 7
+
 # Heavy sample (2× scale)
 calibrate-full: build-calibrate
 	$(CAFFEINATE) ./bin/calibrate -reset -n 300 -rollout -workers 8

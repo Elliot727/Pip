@@ -26,6 +26,36 @@ func TestCalibrationBucketsExpensiveFirst(t *testing.T) {
 	}
 }
 
+func TestMemStateMatchPeriodUsesEveryGame(t *testing.T) {
+	whiteID := BotID(bg.DiffRandom)
+	blackID := BotID(bg.DiffBasic0)
+	s := newMemState(nil)
+	beforeW := s.players[whiteID].r
+	beforeB := s.players[blackID].r
+	s.apply(matchOutcome{
+		whiteID: whiteID,
+		blackID: blackID,
+		winner:  "white",
+		games:   []string{"white", "black", "white"},
+	})
+	wantW := beforeW.Update([]Result{
+		{Opp: beforeB, S: 1},
+		{Opp: beforeB, S: 0},
+		{Opp: beforeB, S: 1},
+	})
+	lastOnly := beforeW.UpdateOne(beforeB, 1)
+	got := s.players[whiteID].r
+	if got.R != wantW.R || got.RD != wantW.RD {
+		t.Fatalf("period rating %.6f/%.6f want %.6f/%.6f", got.R, got.RD, wantW.R, wantW.RD)
+	}
+	if got.R == lastOnly.R {
+		t.Fatal("rated only the match winner, not every game")
+	}
+	if s.players[whiteID].games != 1 || s.players[whiteID].wins != 1 {
+		t.Fatalf("match counts as one ladder game, got games=%d wins=%d", s.players[whiteID].games, s.players[whiteID].wins)
+	}
+}
+
 func TestFullSchedulePairsAreEvenAndSeedsStable(t *testing.T) {
 	for a := bg.DiffRandom; a <= bg.DiffMax; a++ {
 		for b := a + 1; b <= bg.DiffMax; b++ {

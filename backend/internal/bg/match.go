@@ -85,9 +85,40 @@ func PlayMatch(whiteBot, blackBot Bot) (winner Color, plies int) {
 // independent dice stream so a colour-swapped pair can reuse exactly the same
 // rolls; botSeed controls Random choices and Rollout simulations separately.
 func PlayMatchSeeded(whiteBot, blackBot Bot, diceSeed, botSeed uint64) (winner Color, plies int) {
-	diceRNG := rand.New(rand.NewPCG(diceSeed, diceSeed^0x9e3779b97f4a7c15))
-	botRNG := rand.New(rand.NewPCG(botSeed, botSeed^0xd1b54a32d192ed03))
-	return playMatch(whiteBot, blackBot, diceRNG, botRNG)
+	r := PlayMatchSeededOpts(whiteBot, blackBot, diceSeed, botSeed, PlayOpts{})
+	return r.Winner, r.Plies
+}
+
+// PlayOpts selects cubeful money or a Crawford match for calibration.
+// The zero value is cubeless money, which keeps the published Glicko priors.
+type PlayOpts struct {
+	Cube        bool // doubling cube via EvaluateCube. Implied when MatchLength > 0.
+	MatchLength int  // 0 is money; 7 is the live match. Crawford is on.
+}
+
+// PlayResult is one calibrated money game or one finished Crawford match.
+type PlayResult struct {
+	Winner     Color
+	Plies      int
+	Games      []Color // each game winner; money is one entry
+	ScoreWhite int
+	ScoreBlack int
+}
+
+func seededRNGs(diceSeed, botSeed uint64) (diceRNG, botRNG *rand.Rand) {
+	diceRNG = rand.New(rand.NewPCG(diceSeed, diceSeed^0x9e3779b97f4a7c15))
+	botRNG = rand.New(rand.NewPCG(botSeed, botSeed^0xd1b54a32d192ed03))
+	return diceRNG, botRNG
+}
+
+// PlayMatchSeededOpts is PlayMatchSeeded with a cube and/or a match length.
+func PlayMatchSeededOpts(whiteBot, blackBot Bot, diceSeed, botSeed uint64, opts PlayOpts) PlayResult {
+	diceRNG, botRNG := seededRNGs(diceSeed, botSeed)
+	if opts.MatchLength <= 0 && !opts.Cube {
+		w, p := playMatch(whiteBot, blackBot, diceRNG, botRNG)
+		return PlayResult{Winner: w, Plies: p, Games: []Color{w}}
+	}
+	return playCubeful(whiteBot, blackBot, diceRNG, botRNG, opts)
 }
 
 func playMatch(whiteBot, blackBot Bot, diceRNG, botRNG *rand.Rand) (winner Color, plies int) {
@@ -155,4 +186,153 @@ func playMatch(whiteBot, blackBot Bot, diceRNG, botRNG *rand.Rand) (winner Color
 		return White, plies
 	}
 	return Black, plies
+}
+
+func playCubeful(whiteBot, blackBot Bot, diceRNG, botRNG *rand.Rand, opts PlayOpts) PlayResult {
+	cube := opts.Cube || opts.MatchLength > 0
+	length := opts.MatchLength
+	if length < 0 {
+		length = 0
+	}
+	roll := func() int8 {
+		if diceRNG != nil {
+			return int8(diceRNG.IntN(6) + 1)
+		}
+		return int8(rand.IntN(6) + 1)
+	}
+	if length <= 0 {
+		w, plies, addW, addB := playOneCubeful(whiteBot, blackBot, roll, botRNG, 0, 0, 0, false, cube)
+		return PlayResult{Winner: w, Plies: plies, Games: []Color{w}, ScoreWhite: addW, ScoreBlack: addB}
+	}
+
+	var sw, sb, plies int
+	crawford := CrawfordNow(length, 0, 0, false)
+	games := make([]Color, 0, length)
+	for sw < length && sb < length {
+		w, p, addW, addB := playOneCubeful(whiteBot, blackBot, roll, botRNG, length, sw, sb, crawford, cube)
+		games = append(games, w)
+		plies += p
+		sw += addW
+		sb += addB
+		if crawford {
+			crawford = false
+		} else {
+			crawford = CrawfordNow(length, sw, sb, false)
+		}
+	}
+	winner := White
+	if sb > sw {
+		winner = Black
+	}
+	return PlayResult{Winner: winner, Plies: plies, Games: games, ScoreWhite: sw, ScoreBlack: sb}
+}
+
+func playOneCubeful(whiteBot, blackBot Bot, roll func() int8, botRNG *rand.Rand, matchLength, scoreW, scoreB int, crawford, cube bool) (winner Color, plies, addW, addB int) {
+	b := NewStartingBoard()
+	b.MatchLength = matchLength
+	b.ScoreWhite = scoreW
+	b.ScoreBlack = scoreB
+	b.Crawford = crawford
+
+	var dW, dB int8
+	for {
+		dW = roll()
+		dB = roll()
+		if dW != dB {
+			break
+		}
+	}
+	if dW > dB {
+		b.Turn = White
+		b.SetDice(dW, dB)
+	} else {
+		b.Turn = Black
+		b.SetDice(dB, dW)
+	}
+
+	finish := func(w Color, points, n int) (Color, int, int, int) {
+		if points < 1 {
+			points = 1
+		}
+		if w == White {
+			return w, n, points, 0
+		}
+		return w, n, 0, points
+	}
+	pointsFor := func(w Color) int {
+		if matchLength > 0 {
+			return b.MatchPoints(w)
+		}
+		return b.MoneyPoints(w)
+	}
+
+	const maxPlies = 400
+	for plies = 0; plies < maxPlies; plies++ {
+		if w := b.Winner(); w != None {
+			return finish(w, pointsFor(w), plies)
+		}
+		if !b.rolled() {
+			if cube {
+				if over, w := decideCube(&b); over {
+					return finish(w, b.CubeStake(), plies)
+				}
+			}
+			b.SetDice(roll(), roll())
+		}
+		moves := b.LegalMoves()
+		if len(moves) == 0 || (len(moves) == 1 && len(moves[0].Plays) == 0) {
+			clearRoll(&b)
+			b.Turn = b.Turn.Opp()
+			continue
+		}
+		bot := whiteBot
+		if b.Turn == Black {
+			bot = blackBot
+		}
+		m := bot.choose(b, botRNG)
+		if len(m.Plays) == 0 {
+			clearRoll(&b)
+			b.Turn = b.Turn.Opp()
+			continue
+		}
+		b.ApplyMoveForced(m)
+		if w := b.Winner(); w != None {
+			return finish(w, pointsFor(w), plies+1)
+		}
+		clearRoll(&b)
+		b.Turn = b.Turn.Opp()
+	}
+
+	w := White
+	if b.PipCount(White) > b.PipCount(Black) {
+		w = Black
+	}
+	return finish(w, b.CubeStake(), plies)
+}
+
+func clearRoll(b *Board) {
+	b.Dice = [2]int8{}
+	b.Remaining = nil
+}
+
+// decideCube offers if the market says double-take or double-pass.
+// A pass ends the game for the current stake; a take turns the cube
+// and the doubler then rolls.
+func decideCube(b *Board) (over bool, winner Color) {
+	d := EvaluateCube(b)
+	if d.Action != ActionDoubleTake && d.Action != ActionDoublePass {
+		return false, None
+	}
+	if err := b.OfferDouble(b.Turn, None); err != nil {
+		return false, None
+	}
+	if d.Action == ActionDoubleTake {
+		_ = b.TakeDouble(b.Turn)
+		return false, None
+	}
+	w, _, err := b.DropResult(b.Turn)
+	if err != nil {
+		return false, None
+	}
+	return true, w
 }

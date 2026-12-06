@@ -44,6 +44,73 @@ func TestPlayMatchSeededIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestPlayMatchCubefulTerminates(t *testing.T) {
+	for i := 0; i < 3; i++ {
+		r := PlayMatchSeededOpts(Bot{Diff: DiffRandom}, Bot{Diff: DiffRandom}, uint64(1000+i), uint64(2000+i), PlayOpts{Cube: true})
+		if r.Winner != White && r.Winner != Black {
+			t.Fatalf("no winner after %d plies", r.Plies)
+		}
+		if len(r.Games) != 1 || r.Games[0] != r.Winner {
+			t.Fatalf("money games %+v winner %v", r.Games, r.Winner)
+		}
+		if r.ScoreWhite+r.ScoreBlack < 1 {
+			t.Fatalf("no points scored: %+v", r)
+		}
+	}
+}
+
+func TestPlayMatchOnePointCrawford(t *testing.T) {
+	r := PlayMatchSeededOpts(Bot{Diff: DiffRandom}, Bot{Diff: DiffRandom}, 11, 22, PlayOpts{MatchLength: 1})
+	if r.Winner != White && r.Winner != Black {
+		t.Fatalf("winner %v", r.Winner)
+	}
+	if len(r.Games) != 1 {
+		t.Fatalf("1-point match played %d games: %+v", len(r.Games), r)
+	}
+	if r.ScoreWhite+r.ScoreBlack < 1 {
+		t.Fatalf("no match points: %+v", r)
+	}
+	if (r.Winner == White && r.ScoreWhite < 1) || (r.Winner == Black && r.ScoreBlack < 1) {
+		t.Fatalf("winner does not lead: %+v", r)
+	}
+}
+
+func TestPlayMatchSevenPointSmoke(t *testing.T) {
+	r := PlayMatchSeededOpts(Bot{Diff: DiffRandom}, Bot{Diff: DiffRandom}, 7, 14, PlayOpts{MatchLength: 7})
+	if r.Winner != White && r.Winner != Black {
+		t.Fatalf("winner %v", r.Winner)
+	}
+	if len(r.Games) == 0 {
+		t.Fatal("no games in 7-point match")
+	}
+	if r.ScoreWhite < 7 && r.ScoreBlack < 7 {
+		t.Fatalf("match did not reach 7: %d–%d", r.ScoreWhite, r.ScoreBlack)
+	}
+	if r.Winner == White && r.ScoreWhite < r.ScoreBlack {
+		t.Fatalf("white won with %d–%d", r.ScoreWhite, r.ScoreBlack)
+	}
+	if r.Winner == Black && r.ScoreBlack < r.ScoreWhite {
+		t.Fatalf("black won with %d–%d", r.ScoreWhite, r.ScoreBlack)
+	}
+}
+
+func TestPlayMatchSeededOptsIsDeterministic(t *testing.T) {
+	opts := PlayOpts{Cube: true, MatchLength: 3}
+	a := PlayMatchSeededOpts(Bot{Diff: DiffRandom}, Bot{Diff: DiffBasic0}, 4242, 99, opts)
+	b := PlayMatchSeededOpts(Bot{Diff: DiffRandom}, Bot{Diff: DiffBasic0}, 4242, 99, opts)
+	if a.Winner != b.Winner || a.Plies != b.Plies || a.ScoreWhite != b.ScoreWhite || a.ScoreBlack != b.ScoreBlack {
+		t.Fatalf("same seeds differed: %+v vs %+v", a, b)
+	}
+	if len(a.Games) != len(b.Games) {
+		t.Fatalf("games %v vs %v", a.Games, b.Games)
+	}
+	for i := range a.Games {
+		if a.Games[i] != b.Games[i] {
+			t.Fatalf("game %d %v vs %v", i, a.Games[i], b.Games[i])
+		}
+	}
+}
+
 func TestPlayMatchStrongerUsuallyWins(t *testing.T) {
 	// Basic should beat random most of the time over a sample
 	wins := 0
