@@ -24,12 +24,11 @@
 		const vw = window.innerWidth;
 		const vh = window.innerHeight;
 		const pad = 8;
-		const mobile = vw <= 720;
 		// Always directly under the theme button
 		const top = Math.round(r.bottom + 6);
 		const spaceBelow = vh - top - pad;
 		const maxH = Math.max(140, Math.floor(spaceBelow));
-		const menuW = mobile ? Math.min(vw - pad * 2, 240) : 220;
+		const menuW = Math.min(vw - pad * 2, 240);
 		let left = r.left;
 		if (left + menuW > vw - pad) left = Math.max(pad, vw - pad - menuW);
 		if (left < pad) left = pad;
@@ -72,28 +71,31 @@
 {#if open}
 	<button type="button" class="backdrop" aria-label="Close theme menu" onclick={() => (open = false)}
 	></button>
-	<ul class="menu" role="listbox" aria-label="Themes" style={menuStyle}>
-		{#each THEMES as t}
-			<li>
-				<button
-					type="button"
-					class="opt"
-					class:active={t.id === value}
-					role="option"
-					aria-selected={t.id === value}
-					onclick={() => pick(t.id)}
-				>
-					<span class="swatch-row">
-						{#each t.swatches as c}
-							<span class="dot" style:background={c}></span>
-						{/each}
-					</span>
-					<span class="name">{t.name}</span>
-					{#if t.id === value}<span class="check">✓</span>{/if}
-				</button>
-			</li>
-		{/each}
-	</ul>
+	<div class="menu" style={menuStyle}>
+		<p id="theme-picker-caption" class="caption">Board colours, not bot personality.</p>
+		<ul class="list" role="listbox" aria-label="Themes" aria-describedby="theme-picker-caption">
+			{#each THEMES as t}
+				<li>
+					<button
+						type="button"
+						class="opt"
+						class:active={t.id === value}
+						role="option"
+						aria-selected={t.id === value}
+						onclick={() => pick(t.id)}
+					>
+						<span class="swatch-row">
+							{#each t.swatches as c}
+								<span class="dot" style:background={c}></span>
+							{/each}
+						</span>
+						<span class="name">{t.name}</span>
+						{#if t.id === value}<span class="check">✓</span>{/if}
+					</button>
+				</li>
+			{/each}
+		</ul>
+	</div>
 {/if}
 
 <style>
@@ -163,9 +165,10 @@
 	.menu {
 		position: fixed;
 		z-index: 20001;
+		display: flex;
+		flex-direction: column;
 		margin: 0;
 		padding: var(--ui-2, 0.5rem);
-		list-style: none;
 		min-width: 13.5rem;
 		background: var(--chrome-0, #241810);
 		border: 1px solid var(--chrome-border, #3d2e22);
@@ -174,6 +177,21 @@
 		-webkit-overflow-scrolling: touch;
 		overscroll-behavior: contain;
 		font-family: inherit;
+	}
+	.list {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.caption {
+		flex-shrink: 0;
+		margin: 0 0.15rem 0.3rem;
+		padding: 0.15rem 0.45rem 0.4rem;
+		border-bottom: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 80%, transparent);
+		font-size: 0.7rem;
+		font-weight: 500;
+		color: var(--muted, #a89888);
+		line-height: 1.35;
 	}
 	.opt {
 		display: flex;
