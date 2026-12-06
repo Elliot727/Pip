@@ -434,8 +434,22 @@ export function getHistory(id: string) {
 	return req<HistoryDetail>(`/api/v1/history/${id}`);
 }
 
+export type OpeningTrainer = {
+	dice: [number, number];
+	index: number;
+	count: number;
+	legalMoves: Move[];
+	preferred: Play[];
+	alternatives?: Play[][];
+	note: string;
+};
+
 export function getOpeningMoves(d1: number, d2: number) {
-	return req<{ legalMoves: Move[] }>(`/api/v1/trainer/opening?d1=${d1}&d2=${d2}`);
+	return req<OpeningTrainer>(`/api/v1/trainer/opening?d1=${d1}&d2=${d2}`);
+}
+
+export function getOpeningByIndex(index: number) {
+	return req<OpeningTrainer>(`/api/v1/trainer/opening?index=${index}`);
 }
 
 export function fetchLegalMoves(board: {

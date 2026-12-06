@@ -80,17 +80,64 @@ func (s *Server) spectate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, bg.PlaySpectatorMatch(bg.Bot{Diff: white}, bg.Bot{Diff: black}))
 }
 
+type openingTrainerResponse struct {
+	Dice         [2]int      `json:"dice"`
+	Index        int         `json:"index"`
+	Count        int         `json:"count"`
+	LegalMoves   []bg.Move   `json:"legalMoves"`
+	Preferred    []bg.Play   `json:"preferred"`
+	Alternatives [][]bg.Play `json:"alternatives,omitempty"`
+	Note         string      `json:"note"`
+}
+
 func (s *Server) openingTrainer(w http.ResponseWriter, r *http.Request) {
-	d1, err1 := strconv.Atoi(r.URL.Query().Get("d1"))
-	d2, err2 := strconv.Atoi(r.URL.Query().Get("d2"))
-	if err1 != nil || err2 != nil || d1 < 1 || d1 > 6 || d2 < 1 || d2 > 6 || d1 == d2 {
-		writeErr(w, http.StatusBadRequest, "opening dice must be two different values from 1 to 6")
-		return
+	q := r.URL.Query()
+	var (
+		lesson bg.OpeningLesson
+		index  int
+		ok     bool
+	)
+	switch {
+	case q.Has("d1") || q.Has("d2"):
+		d1, err1 := strconv.Atoi(q.Get("d1"))
+		d2, err2 := strconv.Atoi(q.Get("d2"))
+		if err1 != nil || err2 != nil || d1 < 1 || d1 > 6 || d2 < 1 || d2 > 6 || d1 == d2 {
+			writeErr(w, http.StatusBadRequest, "opening dice must be two different values from 1 to 6")
+			return
+		}
+		lesson, index, ok = bg.LookupOpening(d1, d2)
+		if !ok {
+			writeErr(w, http.StatusBadRequest, "opening dice must be two different values from 1 to 6")
+			return
+		}
+	default:
+		index = 0
+		if raw := q.Get("index"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, "opening index must be 0–14")
+				return
+			}
+			index = n
+		}
+		lesson, ok = bg.OpeningByIndex(index)
+		if !ok {
+			writeErr(w, http.StatusBadRequest, "opening index must be 0–14")
+			return
+		}
 	}
 	b := bg.NewStartingBoard()
 	b.Turn = bg.White
-	b.SetDice(int8(d1), int8(d2))
-	writeJSON(w, http.StatusOK, map[string]any{"legalMoves": b.LegalMoves()})
+	b.SetDice(int8(lesson.D1), int8(lesson.D2))
+	writeJSON(w, http.StatusOK, openingTrainerResponse{
+		Dice:         [2]int{lesson.D1, lesson.D2},
+		Index:        index,
+		Count:        len(bg.MoneyOpenings),
+		LegalMoves:   b.LegalMoves(),
+		Preferred:    lesson.Preferred,
+		Alternatives: lesson.Alternatives,
+		Note:         lesson.Note,
+	})
 }
 
 func (s *Server) legalMoves(w http.ResponseWriter, r *http.Request) {
