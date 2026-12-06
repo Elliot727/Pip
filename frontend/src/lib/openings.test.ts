@@ -1,90 +1,93 @@
 import { describe, expect, it } from 'vitest';
 import { applyPlays, startingBoard } from './boardLogic';
 import {
-	OPENINGS,
-	findOpening,
 	formatOpeningPlays,
 	gradeOpening,
 	nextOpeningIndex,
 	openingGradeLine,
-	openingKey,
 	openingPoints,
 	openingResultBanner,
 	openingRollLabel,
 	sameOpeningPlays,
-	sortedOpeningDice
+	sortedOpeningDice,
+	type OpeningLesson
 } from './openings';
 
-describe('opening book', () => {
-	it('has the 15 non-double money-play rolls, stored high die first', () => {
-		expect(OPENINGS).toHaveLength(15);
-		const keys = OPENINGS.map((lesson) => openingKey(lesson.dice));
-		expect(new Set(keys).size).toBe(15);
-		for (const lesson of OPENINGS) {
-			const [d1, d2] = lesson.dice;
-			expect(d1).toBeGreaterThan(d2);
-			expect(d1).toBeGreaterThanOrEqual(2);
-			expect(d1).toBeLessThanOrEqual(6);
-			expect(d2).toBeGreaterThanOrEqual(1);
-			expect(d2).toBeLessThanOrEqual(5);
-			expect(lesson.preferred.length).toBeGreaterThan(0);
-			expect(lesson.explanation.length).toBeGreaterThan(0);
-		}
-	});
+const threeOne: OpeningLesson = {
+	dice: [3, 1],
+	preferred: [
+		{ from: 8, to: 5 },
+		{ from: 6, to: 5 }
+	],
+	note: 'Makes the 5-point, the most valuable point in your inner board.'
+};
 
-	it('looks up a lesson from either die order', () => {
+const twoOne: OpeningLesson = {
+	dice: [2, 1],
+	preferred: [
+		{ from: 13, to: 11 },
+		{ from: 6, to: 5 }
+	],
+	alternatives: [
+		[
+			{ from: 24, to: 23 },
+			{ from: 13, to: 11 }
+		]
+	],
+	note: 'Splits a back checker and brings a builder down. The slotting play is the more ambitious alternative.'
+};
+
+const sixFive: OpeningLesson = {
+	dice: [6, 5],
+	preferred: [
+		{ from: 24, to: 18 },
+		{ from: 18, to: 13 }
+	],
+	note: 'Uses both dice to run one back checker all the way to the midpoint.'
+};
+
+describe('opening book display', () => {
+	it('labels rolls high die first', () => {
 		expect(sortedOpeningDice([1, 3])).toEqual([3, 1]);
 		expect(openingRollLabel([1, 3])).toBe('3–1');
-		expect(findOpening([1, 3])?.dice).toEqual([3, 1]);
-		expect(findOpening([6, 6])).toBeUndefined();
 	});
 
 	it('grades preferred even when the hops are in the other order', () => {
-		const lesson = findOpening([3, 1]);
-		if (!lesson) throw new Error('missing 3-1');
-		const reversed = [...lesson.preferred].reverse();
-		expect(sameOpeningPlays(reversed, lesson.preferred)).toBe(true);
-		expect(gradeOpening(lesson, reversed)).toMatchObject({ kind: 'preferred', label: 'preferred' });
-		expect(openingGradeLine(gradeOpening(lesson, reversed))).toBe(
-			`Correct · preferred · ${formatOpeningPlays(lesson.preferred)}`
+		const reversed = [...threeOne.preferred].reverse();
+		expect(sameOpeningPlays(reversed, threeOne.preferred)).toBe(true);
+		expect(gradeOpening(threeOne, reversed)).toMatchObject({ kind: 'preferred', label: 'preferred' });
+		expect(openingGradeLine(gradeOpening(threeOne, reversed))).toBe(
+			`Correct · preferred · ${formatOpeningPlays(threeOne.preferred)}`
 		);
 	});
 
 	it('grades a taught alternative and anything else as a miss', () => {
-		const lesson = findOpening([2, 1]);
-		if (!lesson?.alternatives?.[0]) throw new Error('missing 2-1 alternative');
-		const alt = gradeOpening(lesson, lesson.alternatives[0]);
+		const alt = gradeOpening(twoOne, twoOne.alternatives![0]);
 		expect(alt.kind).toBe('alternative');
 		expect(alt.label).toBe('sound alternative');
 		expect(openingGradeLine(alt)).toContain('Preferred:');
-		const miss = gradeOpening(lesson, [
+		const miss = gradeOpening(twoOne, [
 			{ from: 13, to: 11 },
 			{ from: 13, to: 12 }
 		]);
 		expect(miss.kind).toBe('miss');
-		expect(openingResultBanner(miss, lesson.explanation)).toBe(
-			`Not in the book · Preferred: ${formatOpeningPlays(lesson.preferred)} · ${lesson.explanation}`
+		expect(openingResultBanner(miss, twoOne.note)).toBe(
+			`Not in the book · Preferred: ${formatOpeningPlays(twoOne.preferred)} · ${twoOne.note}`
 		);
 	});
 
 	it('treats the 6-5 run as one checker to the midpoint', () => {
-		const lesson = findOpening([6, 5]);
-		if (!lesson) throw new Error('missing 6-5');
-		expect(lesson.preferred).toEqual([
-			{ from: 24, to: 18 },
-			{ from: 18, to: 13 }
-		]);
-		expect(gradeOpening(lesson, lesson.preferred).kind).toBe('preferred');
-		expect(openingPoints(lesson.preferred).sort((a, b) => a - b)).toEqual([13, 18, 24]);
-		const after = applyPlays(startingBoard(), lesson.preferred);
+		expect(gradeOpening(sixFive, sixFive.preferred).kind).toBe('preferred');
+		expect(openingPoints(sixFive.preferred).sort((a, b) => a - b)).toEqual([13, 18, 24]);
+		const after = applyPlays(startingBoard(), sixFive.preferred);
 		expect(after.points[24]).toBe(1);
 		expect(after.points[18]).toBe(0);
 		expect(after.points[13]).toBe(6);
 	});
 
 	it('walks the book in order and wraps', () => {
-		expect(nextOpeningIndex(0)).toBe(1);
-		expect(nextOpeningIndex(OPENINGS.length - 1)).toBe(0);
-		expect(nextOpeningIndex(-1)).toBe(0);
+		expect(nextOpeningIndex(0, 15)).toBe(1);
+		expect(nextOpeningIndex(14, 15)).toBe(0);
+		expect(nextOpeningIndex(-1, 15)).toBe(0);
 	});
 });

@@ -16,10 +16,9 @@
 		type FlySpec,
 		type LocalBoard
 	} from '$lib/boardLogic';
-	import { describeApiError, getOpeningMoves, type Move, type Play } from '$lib/api';
+	import { describeApiError, getOpeningByIndex, type Move, type Play } from '$lib/api';
 	import { normalizeLegalMoves } from '$lib/analyze';
 	import {
-		OPENINGS,
 		gradeOpening,
 		nextOpeningIndex,
 		openingPoints,
@@ -33,7 +32,8 @@
 	const themeCss = themeStyle(getTheme(loadThemeId()));
 
 	let lessonIndex = $state(0);
-	let lesson = $state(OPENINGS[0] as OpeningLesson | null);
+	let lessonCount = $state(15);
+	let lesson = $state(null as OpeningLesson | null);
 	let board = $state(null as LocalBoard | null);
 	let startBoard = $state(null as LocalBoard | null);
 	let moves = $state([] as Move[]);
@@ -64,7 +64,7 @@
 	const playedPoints = $derived(grade ? openingPoints(played) : []);
 	const bannerMsg = $derived.by(() => {
 		if (errMsg) return errMsg;
-		if (grade && lesson) return openingResultBanner(grade, lesson.explanation);
+		if (grade && lesson) return openingResultBanner(grade, lesson.note);
 		if (lesson) return `Play the ${openingRollLabel(lesson.dice)} opening`;
 		return 'Loading the opening book…';
 	});
@@ -99,8 +99,6 @@
 	}
 
 	async function loadOpening(index: number) {
-		const next = OPENINGS[index];
-		if (!next) return;
 		partial = [];
 		selectedFrom = null;
 		grade = null;
@@ -109,19 +107,27 @@
 		statusLine = '';
 		fly = null;
 		lessonIndex = index;
-		lesson = next;
 		loading = true;
 		try {
-			const legal = await getOpeningMoves(next.dice[0], next.dice[1]);
-			moves = normalizeLegalMoves(legal.legalMoves);
+			const data = await getOpeningByIndex(index);
+			lesson = {
+				dice: data.dice,
+				preferred: data.preferred,
+				alternatives: data.alternatives,
+				note: data.note
+			};
+			lessonIndex = data.index;
+			lessonCount = data.count;
+			moves = normalizeLegalMoves(data.legalMoves);
 			startBoard = startingBoard();
 			board = cloneBoard(startBoard);
-			displayDice = [...next.dice];
+			displayDice = [...data.dice];
 			diceRollId += 1;
 		} catch (e) {
 			moves = [];
 			startBoard = null;
 			board = null;
+			lesson = null;
 			errMsg = describeApiError(e);
 		} finally {
 			loading = false;
@@ -129,7 +135,7 @@
 	}
 
 	function loadNext() {
-		void loadOpening(nextOpeningIndex(lessonIndex));
+		void loadOpening(nextOpeningIndex(lessonIndex, lessonCount));
 	}
 
 	function score(plays: Play[]) {
@@ -198,7 +204,7 @@
 		<div class="hud">
 			<div class="hud-card quiet">
 				<strong>Opening book</strong>
-				<span>{lesson ? `${openingRollLabel(lesson.dice)} · ${lessonIndex + 1} of ${OPENINGS.length}` : '15 money-play rolls'}</span>
+				<span>{lesson ? `${openingRollLabel(lesson.dice)} · ${lessonIndex + 1} of ${lessonCount}` : `${lessonCount} money-play rolls`}</span>
 			</div>
 		</div>
 		<div class="actions">
