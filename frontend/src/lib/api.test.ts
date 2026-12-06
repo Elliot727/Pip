@@ -78,4 +78,29 @@ describe('API errors', () => {
 		);
 		await expect(startGame()).rejects.toThrow(/restart the Go backend/);
 	});
+
+	it('treats an empty Vite proxy 502 as unreachable, not as a 4xx', async () => {
+		vi.stubGlobal('fetch', async () => new Response('', { status: 502, statusText: 'Bad Gateway' }));
+		await expect(startGame()).rejects.toMatchObject({
+			kind: 'network',
+			message: NETWORK_ERROR_MESSAGE
+		});
+	});
+
+	it('keeps a JSON 502 from the API as an HTTP error', async () => {
+		vi.stubGlobal(
+			'fetch',
+			async () =>
+				new Response(JSON.stringify({ error: 'engine crashed' }), {
+					status: 502,
+					statusText: 'Bad Gateway',
+					headers: { 'Content-Type': 'application/json' }
+				})
+		);
+		await expect(startGame()).rejects.toMatchObject({
+			kind: 'http',
+			status: 502,
+			message: 'engine crashed'
+		});
+	});
 });

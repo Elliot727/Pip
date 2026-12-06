@@ -27,6 +27,43 @@ export function describeApiError(err: unknown): string {
 	return String(err);
 }
 
+function jsonErrorMessage(data: unknown): string | null {
+	if (data && typeof data === 'object' && data !== null && 'error' in data) {
+		return String((data as { error: unknown }).error);
+	}
+	return null;
+}
+
+/** Vite's /api proxy returns an empty 502/503/504 when :8080 is down. */
+export function apiErrorFromStatus(
+	status: number,
+	data: unknown,
+	text = '',
+	path = '',
+	statusText = ''
+): ApiError {
+	const jsonErr = jsonErrorMessage(data);
+	if (jsonErr) return new ApiError(jsonErr, 'http', status);
+	if (status === 502 || status === 503 || status === 504) return networkApiError();
+	if (status === 404) {
+		return new ApiError(
+			`${status} ${statusText || 'error'} on ${path}` +
+				(text.trim() ? `: ${text.trim().slice(0, 120)}` : '') +
+				' — restart the Go backend (new routes like /ratings need a rebuild).',
+			'http',
+			status
+		);
+	}
+	if (text.trim()) {
+		return new ApiError(
+			`${status} ${statusText || 'error'} on ${path}` + `: ${text.trim().slice(0, 120)}`,
+			'http',
+			status
+		);
+	}
+	return new ApiError(statusText || `HTTP ${status}`, 'http', status);
+}
+
 export type Play = { from: number; to: number };
 export type Move = { plays: Play[] };
 
@@ -197,32 +234,22 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 	}
 	const text = await res.text();
 	let data: unknown = null;
+	let parsed = false;
 	if (text) {
 		try {
 			data = JSON.parse(text);
+			parsed = true;
 		} catch {
 			// Safari: non-JSON body (e.g. plain "404 page not found") throws
 			// "The string did not match the expected pattern." — surface status instead.
-			if (!res.ok) {
-				throw new ApiError(
-					`${res.status} ${res.statusText || 'error'} on ${path}` +
-						(text.trim() ? `: ${text.trim().slice(0, 120)}` : '') +
-						(res.status === 404
-							? ' — restart the Go backend (new routes like /ratings need a rebuild).'
-							: ''),
-					'http',
-					res.status
-				);
-			}
-			throw new ApiError(`Invalid JSON from ${path}`, 'http');
+			data = null;
 		}
 	}
 	if (!res.ok) {
-		const errMsg =
-			data && typeof data === 'object' && data !== null && 'error' in data
-				? String((data as { error: unknown }).error)
-				: res.statusText || `HTTP ${res.status}`;
-		throw new ApiError(errMsg, 'http', res.status);
+		throw apiErrorFromStatus(res.status, parsed ? data : null, text, path, res.statusText);
+	}
+	if (text && !parsed) {
+		throw new ApiError(`Invalid JSON from ${path}`, 'http');
 	}
 	return data as T;
 }

@@ -1,4 +1,4 @@
-import { ApiError, networkApiError, type Move, type Play } from './api';
+import { ApiError, apiErrorFromStatus, networkApiError, type Move, type Play } from './api';
 import { encodeXGID, type LocalBoard } from './boardLogic';
 import { applyReview, loadBank, saveBank, updateCard, type BlunderBank } from './blunderBank';
 import { ratingFromLoss, type Rating } from './fsrs';
@@ -93,7 +93,7 @@ export function quizNextPath(source: string = QUIZ_SOURCE): string {
 
 export function parseQuizNext(status: number, body: unknown): QuizNextResult {
 	if (status === 204) return { kind: 'empty' };
-	if (status !== 200) throw new ApiError(errorText(body, status), 'http', status);
+	if (status !== 200) throw apiErrorFromStatus(status, body);
 	return { kind: 'position', position: readPosition(body) };
 }
 
@@ -191,7 +191,7 @@ export async function submitQuizAnswer(
 		body: JSON.stringify(quizAnswerBody(position, plays))
 	});
 	const body = await readBody(res, path);
-	if (!res.ok) throw new ApiError(errorText(body, res.status), 'http', res.status);
+	if (!res.ok) throw apiErrorFromStatus(res.status, body, '', path, res.statusText);
 	return parseQuizGrade(body);
 }
 
@@ -252,7 +252,7 @@ async function postJSON<T>(path: string, body: unknown, fetchFn: FetchLike): Pro
 		body: JSON.stringify(body)
 	});
 	const data = await readBody(res, path);
-	if (!res.ok) throw new ApiError(errorText(data, res.status), 'http', res.status);
+	if (!res.ok) throw apiErrorFromStatus(res.status, data, '', path, res.statusText);
 	return data as T;
 }
 
@@ -270,7 +270,7 @@ async function readBody(res: Response, path: string): Promise<unknown> {
 	try {
 		return JSON.parse(text) as unknown;
 	} catch {
-		if (!res.ok) throw new ApiError(`${res.status} on ${path}`, 'http', res.status);
+		if (!res.ok) throw apiErrorFromStatus(res.status, null, text, path, res.statusText);
 		throw new ApiError(`Invalid JSON from ${path}`, 'http');
 	}
 }
@@ -294,9 +294,4 @@ function readPosition(body: unknown): QuizPosition {
 
 function isDie(value: unknown): value is number {
 	return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 6;
-}
-
-function errorText(body: unknown, status: number): string {
-	if (body && typeof body === 'object' && 'error' in body) return String((body as { error: unknown }).error);
-	return `HTTP ${status}`;
 }
