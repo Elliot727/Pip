@@ -69,6 +69,9 @@ type Session struct {
 	PostCrawford bool `json:"-"`
 	GameNumber   int  `json:"-"`
 	MatchOver    bool `json:"-"`
+	// matchWinners is each finished game in this match, white or black.
+	// One Glicko-2 period at match end uses the whole list.
+	matchWinners []string
 }
 
 // MoveGrade is the live after-move evaluation shown to the human.
@@ -566,7 +569,8 @@ func (s *Store) Resign(id string) (*Session, error) {
 // A match adds the stake to the winner. The next game starts in this same
 // session until someone reaches the match length. Caller holds mu.
 // Match history is not stored: the database row is the last game only,
-// written when the match ends.
+// written when the match ends. Glicko-2 waits for the match and then
+// applies every game as one rating period.
 func (s *Store) endGameLocked(sess *Session) {
 	if sess.MatchLength <= 0 {
 		s.finishLocked(sess)
@@ -575,8 +579,10 @@ func (s *Store) endGameLocked(sess *Session) {
 	switch sess.Winner {
 	case bg.White.String():
 		sess.ScoreWhite += sess.Points
+		sess.matchWinners = append(sess.matchWinners, sess.Winner)
 	case bg.Black.String():
 		sess.ScoreBlack += sess.Points
+		sess.matchWinners = append(sess.matchWinners, sess.Winner)
 	}
 	if sess.ScoreWhite >= sess.MatchLength || sess.ScoreBlack >= sess.MatchLength {
 		sess.MatchOver = true
@@ -651,14 +657,19 @@ func (s *Store) finishLocked(sess *Session) {
 }
 
 // recordHumanResult updates Glicko-2 for human (White) vs the bot (Black).
+// Money games are one result. A match is one period of every finished game.
 func (s *Store) recordHumanResult(sess *Session) {
 	if s.db == nil || sess.Winner == "" || sess.Winner == "none" {
 		return
 	}
+	winners := sess.matchWinners
+	if len(winners) == 0 {
+		winners = []string{sess.Winner}
+	}
 	botID := rating.BotID(sess.Diff)
 	// Snapshot human rating before for delta display
 	before, _ := s.db.GetRating(rating.HumanID)
-	if err := rating.ApplyMatch(s.db, rating.HumanID, botID, sess.Winner, "human", true); err != nil {
+	if err := rating.ApplyPeriod(s.db, rating.HumanID, botID, winners, "human", true); err != nil {
 		log.Printf("apply match: game %s player %s: %v", sess.ID, rating.HumanID, err)
 		return
 	}

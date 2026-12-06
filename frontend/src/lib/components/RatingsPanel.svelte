@@ -106,7 +106,7 @@
 		<header>
 			<div>
 				<h2 id="ratings-title">Ratings</h2>
-				<p class="sub">Glicko-2 · you + bot ladder · updated after every game</p>
+				<p class="sub">Glicko-2 · you + bot ladder · updated after every money game or finished match</p>
 			</div>
 			<button type="button" class="ghost" onclick={onClose}>Close</button>
 		</header>
