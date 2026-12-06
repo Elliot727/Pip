@@ -150,6 +150,7 @@
 	let analyzeChosen = $state(0);
 	let analyzeGameOver = $state(false);
 	let analyzeWinner = $state(null as string | null);
+	let analyzeListCollapsed = $state(false);
 	/** Mobile overflow menu (History / Ratings / XGID / Theme) */
 	let moreOpen = $state(false);
 	let raceSeen = $state(false);
@@ -965,6 +966,7 @@
 		if (!analyzeXgid.trim()) analyzeXgid = encodeXGID(startingBoard(), 'white');
 		if (!analyzeBoard) analyzeBoard = startingBoard();
 		analyzeOpen = true;
+		analyzeListCollapsed = true;
 		await loadAnalyzePosition(analyzeXgid);
 	}
 
@@ -1701,7 +1703,14 @@
 				pendingDouble={analyzeOpen || trainerOpen || spectatorOpen ? '' : (game?.pendingDouble ?? '')}
 			/>
 			{#if analyzeOpen}
-				<aside class="cand-pane" aria-label="Ranked moves">
+				<aside class="cand-pane" class:collapsed={analyzeListCollapsed} aria-label="Ranked moves">
+					<button
+						type="button"
+						class="ghost cand-toggle"
+						onclick={() => (analyzeListCollapsed = !analyzeListCollapsed)}
+					>
+						{analyzeListCollapsed ? 'Show moves' : 'Hide moves'}
+					</button>
 					{#if analyzeResult}
 						<div class="analysis-legend" aria-label="Board comparison legend">
 							<span><i class="legend-swatch best"></i>Best move</span>
@@ -2325,14 +2334,50 @@
 		font-size: 0.85rem;
 		padding: var(--ui-3);
 	}
-	@media (max-width: 800px) {
+	.cand-toggle {
+		display: none;
+	}
+	@media (max-width: 720px) {
 		.stage.split {
 			grid-template-columns: 1fr;
-			grid-template-rows: minmax(0, 1fr) min(32vh, 16rem);
+			grid-template-rows: minmax(0, 1fr) auto;
 		}
 		.cand-pane {
+			position: relative;
+			left: auto;
+			right: auto;
+			bottom: auto;
+			z-index: 8;
+			height: auto;
+			max-height: min(28vh, 12.5rem);
 			border-left: none;
 			border-top: 1px solid var(--chrome-border);
+			background: color-mix(in srgb, var(--chrome-0) 94%, transparent);
+			padding-bottom: max(var(--ui-2), env(safe-area-inset-bottom));
+		}
+		.cand-pane.collapsed {
+			max-height: none;
+			overflow: hidden;
+			padding-bottom: max(var(--ui-1), env(safe-area-inset-bottom));
+		}
+		.cand-pane.collapsed .analysis-legend,
+		.cand-pane.collapsed .cand-list,
+		.cand-pane.collapsed .cand-empty {
+			display: none;
+		}
+		.cand-toggle {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 100%;
+			min-height: 44px;
+			margin-bottom: 0;
+		}
+		.cand-pane:not(.collapsed) .cand-toggle {
+			margin-bottom: var(--ui-2);
+		}
+		.cand-list button {
+			min-height: 44px;
 		}
 	}
 
@@ -2415,23 +2460,27 @@
 	/* ========== MOBILE only ========== */
 	@media (max-width: 720px) {
 		.app {
+			--control-h: 2.75rem;
 			grid-template-rows: auto auto minmax(0, 1fr);
 			padding-top: env(safe-area-inset-top, 0);
+		}
+		.app.analyze {
+			grid-template-rows: auto auto auto minmax(0, 1fr);
 		}
 		.chrome {
 			display: flex;
 			flex-wrap: wrap;
 			align-items: center;
-			gap: 0.4rem 0.5rem;
-			padding: 0.45rem 0.6rem;
-			padding-left: max(0.6rem, env(safe-area-inset-left));
-			padding-right: max(0.6rem, env(safe-area-inset-right));
+			gap: 0.3rem 0.45rem;
+			padding: 0.35rem 0.55rem;
+			padding-left: max(0.55rem, env(safe-area-inset-left));
+			padding-right: max(0.55rem, env(safe-area-inset-right));
 			min-height: 0;
 		}
 		.brand {
-			flex: 1 1 auto;
+			flex: 0 1 auto;
 			min-width: 0;
-			gap: 0.4rem;
+			gap: 0.35rem;
 		}
 		.logo {
 			font-size: 1.05rem;
@@ -2444,28 +2493,65 @@
 			order: 3;
 			flex: 1 1 100%;
 			width: 100%;
+			min-width: 0;
 		}
 		.hud-card {
 			width: 100%;
+			max-width: 100%;
 			justify-content: space-between;
 			border-radius: 10px;
-			padding: 0.35rem 0.65rem;
-			gap: 0.5rem;
+			padding: 0.18rem 0.55rem;
+			gap: 0.45rem;
+			overflow: hidden;
+		}
+		.hud-card.quiet {
+			gap: 0.35rem;
+			font-size: 0.72rem;
+		}
+		.hud-card.quiet span {
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+		.race {
+			gap: 0.4rem;
+			min-width: 0;
+			flex: 1 1 auto;
+		}
+		.you-lab,
+		.bot-lab {
+			font-size: 0.72rem;
+		}
+		.eq-wgb {
+			display: none;
 		}
 		.race-mid {
 			display: none;
 		}
 		.race-bar {
-			width: 3.5rem;
-			min-width: 2.8rem;
-			max-width: 5rem;
-			height: 5px;
+			width: auto;
+			min-width: 5.5rem;
+			max-width: 12rem;
+			height: 6px;
+			flex: 1 1 7rem;
+		}
+		.equity {
+			min-width: 0;
+			flex-shrink: 0;
+			gap: 0.25rem;
 		}
 		.actions {
 			flex: 0 0 auto;
 			flex-wrap: wrap;
+			justify-content: flex-end;
 			gap: 0.35rem;
 			margin-left: auto;
+		}
+		.new,
+		.ghost,
+		.speed,
+		.more-btn {
+			min-height: 44px;
+			min-width: 44px;
 		}
 		.new {
 			padding: 0.38rem 0.65rem;
@@ -2484,6 +2570,35 @@
 			min-width: 0;
 			flex: 1 1 100%;
 			font-size: 0.7rem;
+			min-height: 44px;
+		}
+		.result-stats {
+			grid-template-columns: 1fr;
+		}
+		.more-backdrop {
+			background: #0008;
+		}
+		.more-menu {
+			position: fixed;
+			top: auto;
+			right: 0;
+			left: 0;
+			bottom: 0;
+			min-width: 0;
+			width: auto;
+			max-height: min(70vh, 28rem);
+			border-radius: 10px 10px 0 0;
+			padding: var(--ui-3) var(--ui-3) max(var(--ui-4), env(safe-area-inset-bottom));
+			box-shadow: 0 -12px 32px #000c;
+		}
+		.more-menu button,
+		.more-menu a {
+			min-height: 44px;
+			display: flex;
+			align-items: center;
+		}
+		.more-theme {
+			min-height: 44px;
 		}
 	}
 

@@ -1293,7 +1293,7 @@
 			grid-template-columns: 1fr clamp(28px, 4vw, 44px) 1fr;
 		}
 		.mid {
-			min-height: 36px;
+			min-height: 44px;
 			padding: 0.15rem 0.25rem;
 			gap: 0.35rem;
 		}
@@ -1309,8 +1309,8 @@
 			font-size: 0.55rem;
 		}
 		.die {
-			width: 30px;
-			height: 30px;
+			width: 44px;
+			height: 44px;
 			border-radius: 6px;
 			padding: 4px;
 		}
@@ -1356,6 +1356,98 @@
 		.chk {
 			width: min(40px, 72%);
 			margin-left: calc(min(40px, 72%) / -2);
+		}
+	}
+
+	/* Portrait phone: full-width board, trays under it, larger checkers. */
+	@media (max-width: 720px) and (orientation: portrait) {
+		.table {
+			grid-template-columns: 1fr;
+			grid-template-rows: minmax(0, 1fr) 2.75rem;
+			gap: 4px;
+			padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
+		}
+		.offs {
+			grid-template-columns: 1fr 1fr;
+			grid-template-rows: 1fr;
+			gap: 0.35rem;
+			height: 2.75rem;
+		}
+		.tray {
+			flex-direction: row;
+			padding: 0.15rem 0.4rem;
+			border-width: 2px;
+			border-radius: 8px;
+			gap: 0.35rem;
+			height: 100%;
+		}
+		.tray-lab {
+			font-size: 0.58rem;
+		}
+		.tray-n {
+			font-size: 0.8rem;
+		}
+		.tray-chks {
+			flex-direction: row;
+			width: auto;
+			flex: 1;
+			padding: 0;
+			justify-content: flex-start;
+		}
+		.you-tray .tray-chks {
+			justify-content: flex-end;
+		}
+		.tray-chks.dense {
+			justify-content: center;
+		}
+		.tray-chks.dense .chk:not(:first-child) {
+			margin-top: 0;
+			margin-left: -0.45rem;
+		}
+		.tray-chks.full {
+			display: flex;
+			flex-direction: row;
+			flex-wrap: wrap;
+			grid-template-columns: none;
+			align-content: center;
+			padding: 0;
+			gap: 1px;
+		}
+		.tray-chks.full .chk {
+			max-width: 18px;
+			width: 18px;
+		}
+		.tray-chks .chk {
+			max-width: 22px;
+			width: clamp(12px, 4vw, 22px);
+		}
+		.row {
+			grid-template-columns: 1fr 36px 1fr;
+		}
+		.mid {
+			min-height: 44px;
+			padding: 0.2rem 0.35rem;
+			gap: 0.45rem;
+		}
+		.die {
+			width: 44px;
+			height: 44px;
+		}
+		.chk {
+			width: min(48px, 92%);
+			margin-left: calc(min(48px, 92%) / -2);
+		}
+		.pt.top .chk {
+			top: calc(8% + var(--j, 0) * clamp(16px, 3.8vw, 34px));
+		}
+		.pt.bot .chk {
+			bottom: calc(8% + var(--j, 0) * clamp(16px, 3.8vw, 34px));
+		}
+		.cnt.topc {
+			top: calc(8% + 5 * clamp(16px, 3.8vw, 34px));
+		}
+		.cnt.botc {
+			bottom: calc(8% + 5 * clamp(16px, 3.8vw, 34px));
 		}
 	}
 </style>
