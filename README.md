@@ -52,7 +52,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - Every game is stored as a compact binary log in SQLite (gamelog v6 records cube grades on top of v5 cube/match events)
 - Post-game review with an equity graph, grades (checker and cube), coach skill tags (hit, prime, race, bear off, anchor and so on), a copyable XGID for any step, and Play from here to start a live game from that replay position
 - History Analytics blunder bank opens Drill on a missed position
-- **Copy position**, **Copy moves**, and **Export all (.md)** print cube and match when those fields exist. They do not say "no doubling cube"
+- **Copy position**, **Copy moves**, and **Export all (.md)** print cube and match from v5 logs. Older v4 logs say Pip currently ignores cube fields instead of claiming there is no cube
 - Filter history by bot, result, date, and minimum grade
 - **Import match** in History: paste or load a GNU/Jellyfish `.mat` file or an XG text dump (XGID sequence). Plays are graded and stored unrated. Cube actions in `.mat` files are skipped. Binary `.xg` is not parsed
 - Checker PR (average equity loss on your checker decisions, x1000)

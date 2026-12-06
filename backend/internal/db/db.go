@@ -48,7 +48,10 @@ type GradeCounts struct {
 
 type GameDetail struct {
 	GameSummary
-	Log *gamelog.Log `json:"log"`
+	Log       *gamelog.Log       `json:"log"`
+	CubeValue int                `json:"cubeValue,omitempty"`
+	CubeOwner string             `json:"cubeOwner,omitempty"`
+	Match     *gamelog.MatchInfo `json:"match,omitempty"`
 }
 
 func Open(path string) (*DB, error) {
@@ -265,6 +268,12 @@ FROM game WHERE id=?`, id).Scan(
 	}
 	g.Log = log
 	g.GradeCounts = countsFromEvents(log.Events)
+	if log.Header.Version >= gamelog.VersionV5 {
+		cube, owner := gamelog.CubeFromLog(log)
+		g.CubeValue = cube
+		g.CubeOwner = gamelog.CubeOwnerName(owner)
+		g.Match = log.Header.Match()
+	}
 	return &g, nil
 }
 

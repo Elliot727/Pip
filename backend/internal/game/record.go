@@ -209,6 +209,14 @@ func (s *Store) persist(sess *Session, status string) error {
 		winner = gamelog.SideBlack
 	}
 	eq := bg.Cubeless(&sess.Board)
+	if sess.MatchLength > 0 {
+		sess.LogHeader.Flags |= gamelog.FlagMatch
+	} else {
+		sess.LogHeader.Flags &^= gamelog.FlagMatch
+	}
+	sess.LogHeader.MatchLength = u8(sess.MatchLength)
+	sess.LogHeader.ScoreWhite = u8(sess.ScoreWhite)
+	sess.LogHeader.ScoreBlack = u8(sess.ScoreBlack)
 	if err := s.db.UpsertGame(
 		sess.ID,
 		sess.Created,

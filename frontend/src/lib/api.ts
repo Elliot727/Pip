@@ -538,6 +538,9 @@ export type HistoryEvent = {
 	noDoubleMilli?: number;
 	doubleTakeMilli?: number;
 	doublePassMilli?: number;
+	cube?: number;
+	owner?: number;
+	points?: number;
 };
 
 export type HistoryDetail = HistorySummary & {

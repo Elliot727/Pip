@@ -86,7 +86,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 ### History and improvement
 
-- **Game history** — SQLite (`~/.pip/pip.db`, or `PIP_DB`). Each game’s moves are a custom binary log (`internal/gamelog`, magic `PIP1`, current version 6): turns, passes, cube actions (double / take / drop / no-double) with grades, cubeless equity, roll luck, and the candidate list. v1–v5 logs still decode. `GET /api/v1/history` filters by bot, result (`win` / `loss` / `resigned`), date, and minimum grade; `GET /api/v1/history/{id}` returns the decoded log
+- **Game history** — SQLite (`~/.pip/pip.db`, or `PIP_DB`). Each game’s moves are a custom binary log (`internal/gamelog`, magic `PIP1`, current version 6): turns, passes, cube actions (double / take / drop / no-double) with grades, cubeless equity, roll luck, and the candidate list. v1–v5 logs still decode. `GET /api/v1/history` filters by bot, result (`win` / `loss` / `resigned`), date, and minimum grade; `GET /api/v1/history/{id}` returns the decoded log plus cube and match when the log is v5 or later
 - **Personal blunder bank** — doubtful-or-worse decisions, kept in the browser (`localStorage`) and scheduled with FSRS-4.5. Drill mode replays those cards on the board
 - **Coach skill tags** — each graded decision is tagged from the play (hit, prime, race, bear off, anchor, and the rest). History summarises accuracy and average loss per tag
 - **Checker PR** — average equity loss on your checker decisions, ×1000 (lower is better), from the saved log. Not a match PR

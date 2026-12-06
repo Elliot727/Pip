@@ -147,6 +147,12 @@ export function cubeEventLabel(kind: number, cubeAction?: string): string {
   return `k${kind}`;
 }
 
+function cubeOwnerName(owner?: number | string): string {
+  if (owner === 1 || owner === 'white') return 'white';
+  if (owner === 2 || owner === 'black') return 'black';
+  return 'centre';
+}
+
 function sideOf(ev: HistoryEvent): Side {
   return ev.side === 2 ? 'black' : 'white';
 }
@@ -176,11 +182,12 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
       ? [detail.openB || 0, detail.openW || 0]
       : [detail.openW || 0, detail.openB || 0];
 
-  const cubeMatch = {
-    cubeValue: detail.cubeValue,
-    cubeOwner: detail.cubeOwner,
-    match: detail.match
-  };
+  const hasCubeEvents = events.some((ev) => isCubeKind(ev.kind));
+  let cubeValue = hasCubeEvents ? 1 : detail.cubeValue;
+  let cubeOwner = hasCubeEvents ? 'centre' : detail.cubeOwner;
+  const match = detail.match;
+
+  const cubeMatch = () => ({ cubeValue, cubeOwner, match });
 
   frames.push({
     eventIndex: -1,
@@ -190,7 +197,7 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
     side: detail.first === 'black' ? 'black' : 'white',
     kind: 'start',
     label: 'Opening position',
-    ...cubeMatch
+    ...cubeMatch()
   });
 
   let step = 0;
@@ -207,12 +214,14 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
         label:
           ev.winner === 1 ? 'You win' : ev.winner === 2 ? 'Bot wins' : 'Game over',
         equity: ev.equityMilli != null ? ev.equityMilli / 1000 : detail.equity,
-        ...cubeMatch
+        ...cubeMatch()
       });
       continue;
     }
 
     if (isCubeKind(ev.kind)) {
+      if (ev.cube && ev.cube > 0) cubeValue = ev.cube;
+      if (ev.owner != null) cubeOwner = cubeOwnerName(ev.owner);
       step++;
       const side = sideOf(ev);
       const who = side === 'white' ? 'You' : 'Bot';
@@ -227,7 +236,7 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
         side,
         kind: 'cube',
         label: `${who} ${action}${best}`,
-        ...cubeMatch
+        ...cubeMatch()
       });
       continue;
     }
@@ -256,7 +265,7 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
       equity: ev.equityMilli != null ? ev.equityMilli / 1000 : undefined,
       delta: ev.deltaMilli != null ? ev.deltaMilli / 1000 : undefined,
       plays: ev.plays,
-      ...cubeMatch
+      ...cubeMatch()
     });
   }
 
@@ -311,7 +320,11 @@ export function formatGameMoves(detail: HistoryDetail): string {
       const best =
         ev.bestAction && ev.bestAction !== action ? ` · best ${ev.bestAction}` : '';
       const loss = ev.decision ? ` · loss ${((ev.lossMilli ?? 0) / 1000).toFixed(3)}` : '';
-      lines.push(`${n}. ${who} ${action}${best}${loss}`);
+      const face =
+        ev.cube && ev.cube > 0
+          ? ` · cube ${ev.cube}, ${cubeOwnerPhrase(cubeOwnerName(ev.owner))}`
+          : '';
+      lines.push(`${n}. ${who} ${action}${best}${loss}${face}`);
       continue;
     }
 
