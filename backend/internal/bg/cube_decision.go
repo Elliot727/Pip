@@ -3,11 +3,19 @@ package bg
 import "math"
 
 // JanowskiCubeLife is the cube-life index x in Rick Janowski's model
-// (0 dead, 1 fully live). 0.68 is the value GNU Backgammon uses for
-// contact positions. Most positions fall between about 0.6 and 0.8.
+// (0 dead, 1 fully live). 0.68 is GNU Backgammon's contact default.
+// Races sit lower; long primes sit higher. Crawford and a stake that
+// already wins the match are dead (x=0).
 // Rick Janowski, "Take Points in Money Games":
 // https://www.bkgm.com/articles/Janowski/cubeformulae.pdf
 const JanowskiCubeLife = 0.68
+
+const (
+	raceCubeLifeEven  = 0.60
+	raceCubeLifeMin   = 0.40
+	primeCubeLifeMax  = 0.80
+	primeCubeLifeStep = 0.06
+)
 
 const (
 	ActionNoDouble   = "no double"
@@ -25,6 +33,9 @@ type CubeDecision struct {
 	DoubleTake float64
 	DoublePass float64
 	Action     string
+	X          float64
+	TakePoint  float64
+	CashPoint  float64
 }
 
 // EvaluateCube prices no-double, double-take, and double-pass from the
@@ -39,7 +50,7 @@ func EvaluateCube(b *Board) CubeDecision {
 		d = matchMarket(b, p)
 	} else {
 		turned := b.normalizedCube() > 1
-		d = moneyMarket(p, cubeAccessOf(b), b.Jacoby() && !turned)
+		d = moneyMarket(p, cubeAccessOf(b), b.Jacoby() && !turned, cubeLife(b))
 	}
 	if !canOfferCube(b) {
 		d.Action = ActionNoDouble
@@ -112,12 +123,15 @@ func canOfferCube(b *Board) bool {
 // moneyMarket. jacobyVoid is set only while the stake is still 1: a pass
 // or an unturned game scores no gammon. Taking turns the cube, so the take
 // price always includes gammons.
-func moneyMarket(p Probs, access cubeAccess, jacobyVoid bool) CubeDecision {
+func moneyMarket(p Probs, access cubeAccess, jacobyVoid bool, x float64) CubeDecision {
 	np, nW, nL := winLoss(p, jacobyVoid)
-	player, center, opp := janowski(np, nW, nL, JanowskiCubeLife)
+	player, center, opp := janowski(np, nW, nL, x)
 	tp, tW, tL := winLoss(p, false)
-	_, _, takeOpp := janowski(tp, tW, tL, JanowskiCubeLife)
-	return finishMarket(noDoubleEquity(player, center, opp, access), 2*takeOpp, 1)
+	_, _, takeOpp := janowski(tp, tW, tL, x)
+	d := finishMarket(noDoubleEquity(player, center, opp, access), 2*takeOpp, 1)
+	d.X = x
+	d.TakePoint, d.CashPoint = janowskiPoints(tW, tL, x)
+	return d
 }
 
 func winLoss(p Probs, singles bool) (prob, W, L float64) {
@@ -189,9 +203,15 @@ func matchMarket(b *Board, p Probs) CubeDecision {
 	pAway, oAway := playerAways(b)
 	crawford, post := cubePhase(b)
 	c := int(b.normalizedCube())
-	noDouble, pass := cubefulOwn(p, pAway, oAway, c, cubeAccessOf(b), crawford, post)
-	take := cubefulOpp(p, pAway, oAway, 2*c, crawford, post)
-	return finishMarket(noDouble, take, pass)
+	xOwn := cubeLifeAt(b, c)
+	xTake := cubeLifeAt(b, 2*c)
+	noDouble, pass := cubefulOwn(p, pAway, oAway, c, cubeAccessOf(b), xOwn, crawford, post)
+	take := cubefulOpp(p, pAway, oAway, 2*c, xTake, crawford, post)
+	d := finishMarket(noDouble, take, pass)
+	d.X = xOwn
+	_, W, L, _, _ := matchNorm(p, pAway, oAway, c, crawford, post)
+	d.TakePoint, d.CashPoint = janowskiPoints(W, L, xOwn)
+	return d
 }
 
 func playerAways(b *Board) (player, opp int) {
@@ -215,24 +235,84 @@ func cubePhase(b *Board) (crawford, post bool) {
 	return false, one
 }
 
-// A stake that already wins the match for whoever wins the game is dead.
-func cubeLife(pAway, oAway, stake int, crawford bool) float64 {
-	if crawford || (stake >= pAway && stake >= oAway) {
-		return 0
-	}
-	return JanowskiCubeLife
+// cubeLife is x for the current stake. Crawford and a cube that already
+// wins the match for either side are dead. Otherwise the index follows
+// contact (0.68), pip lead in a race, and prime length.
+func cubeLife(b *Board) float64 {
+	return cubeLifeAt(b, int(b.normalizedCube()))
 }
 
-func cubefulOwn(p Probs, pAway, oAway, stake int, access cubeAccess, crawford, post bool) (noDouble, pass float64) {
+func cubeLifeAt(b *Board, stake int) float64 {
+	if b.MatchLength > 0 {
+		pAway, oAway := playerAways(b)
+		if b.Crawford || (stake >= pAway && stake >= oAway) {
+			return 0
+		}
+	}
+	return positionCubeLife(b)
+}
+
+func positionCubeLife(b *Board) float64 {
+	if !hasContact(b) {
+		return raceCubeLife(b)
+	}
+	return contactCubeLife(b)
+}
+
+func raceCubeLife(b *Board) float64 {
+	wp, bp := b.PipCount(White), b.PipCount(Black)
+	sum := wp + bp
+	if sum <= 0 {
+		return 0
+	}
+	lead := math.Abs(float64(wp-bp)) / float64(sum)
+	return raceCubeLifeEven - (raceCubeLifeEven-raceCubeLifeMin)*lead
+}
+
+func contactCubeLife(b *Board) float64 {
+	prime := longestMadeRun(b, White)
+	if n := longestMadeRun(b, Black); n > prime {
+		prime = n
+	}
+	if prime <= 4 {
+		return JanowskiCubeLife
+	}
+	x := JanowskiCubeLife + primeCubeLifeStep*float64(prime-4)
+	if x > primeCubeLifeMax {
+		return primeCubeLifeMax
+	}
+	return x
+}
+
+// janowskiPoints is equation (3) and the cash-point row from Janowski:
+// TP = (L−0.5)/(W+L+0.5x), CP = (L+0.5+0.5x)/(W+L+0.5x).
+func janowskiPoints(W, L, x float64) (take, cash float64) {
+	if W < 1 {
+		W = 1
+	}
+	if L < 1 {
+		L = 1
+	}
+	if x < 0 {
+		x = 0
+	}
+	den := W + L + 0.5*x
+	if den <= 0 {
+		return 0, 1
+	}
+	return clamp01((L - 0.5) / den), clamp01((L + 0.5 + 0.5*x) / den)
+}
+
+func cubefulOwn(p Probs, pAway, oAway, stake int, access cubeAccess, x float64, crawford, post bool) (noDouble, pass float64) {
 	prob, W, L, hi, lo := matchNorm(p, pAway, oAway, stake, crawford, post)
-	player, center, opp := janowski(prob, W, L, cubeLife(pAway, oAway, stake, crawford))
+	player, center, opp := janowski(prob, W, L, x)
 	e := noDoubleEquity(player, center, opp, access)
 	return toMWC(e, hi, lo), hi
 }
 
-func cubefulOpp(p Probs, pAway, oAway, stake int, crawford, post bool) float64 {
+func cubefulOpp(p Probs, pAway, oAway, stake int, x float64, crawford, post bool) float64 {
 	prob, W, L, hi, lo := matchNorm(p, pAway, oAway, stake, crawford, post)
-	_, _, opp := janowski(prob, W, L, cubeLife(pAway, oAway, stake, crawford))
+	_, _, opp := janowski(prob, W, L, x)
 	return toMWC(opp, hi, lo)
 }
 

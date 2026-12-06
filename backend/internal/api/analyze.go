@@ -56,6 +56,9 @@ type cubeDecisionResponse struct {
 	DoubleTake float64 `json:"doubleTake"`
 	DoublePass float64 `json:"doublePass"`
 	Action     string  `json:"action"`
+	X          float64 `json:"x"`
+	TakePoint  float64 `json:"takePoint"`
+	CashPoint  float64 `json:"cashPoint"`
 }
 
 type playedReq struct {
@@ -92,6 +95,9 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 			DoubleTake: d.DoubleTake,
 			DoublePass: d.DoublePass,
 			Action:     d.Action,
+			X:          d.X,
+			TakePoint:  d.TakePoint,
+			CashPoint:  d.CashPoint,
 		})
 		return
 	}
@@ -143,26 +149,26 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 
 func parseAnalyzeRequest(raw []byte) (bg.Board, *bg.Move, int, string, string, bool, error) {
 	var env struct {
-		Position *positionReq `json:"position"`
-		XGID     string       `json:"xgid"`
-		Dice     *[2]int      `json:"dice"`
-		Played   *playedReq   `json:"played"`
-		Limit    *int         `json:"limit"`
-		Depth    *string      `json:"depth"`
-		Mode     *string      `json:"mode"`
-		Ranked   *bool        `json:"ranked"`
-		Points      []int  `json:"points"`
-		BarWhite    int    `json:"barWhite"`
-		BarBlack    int    `json:"barBlack"`
-		OffWhite    int    `json:"offWhite"`
-		OffBlack    int    `json:"offBlack"`
-		Turn        string `json:"turn"`
-		CubeValue   int    `json:"cubeValue"`
-		CubeOwner   string `json:"cubeOwner"`
-		MatchLength int    `json:"matchLength"`
-		ScoreWhite  int    `json:"scoreWhite"`
-		ScoreBlack  int    `json:"scoreBlack"`
-		Crawford    bool   `json:"crawford"`
+		Position    *positionReq `json:"position"`
+		XGID        string       `json:"xgid"`
+		Dice        *[2]int      `json:"dice"`
+		Played      *playedReq   `json:"played"`
+		Limit       *int         `json:"limit"`
+		Depth       *string      `json:"depth"`
+		Mode        *string      `json:"mode"`
+		Ranked      *bool        `json:"ranked"`
+		Points      []int        `json:"points"`
+		BarWhite    int          `json:"barWhite"`
+		BarBlack    int          `json:"barBlack"`
+		OffWhite    int          `json:"offWhite"`
+		OffBlack    int          `json:"offBlack"`
+		Turn        string       `json:"turn"`
+		CubeValue   int          `json:"cubeValue"`
+		CubeOwner   string       `json:"cubeOwner"`
+		MatchLength int          `json:"matchLength"`
+		ScoreWhite  int          `json:"scoreWhite"`
+		ScoreBlack  int          `json:"scoreBlack"`
+		Crawford    bool         `json:"crawford"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return bg.Board{}, nil, 0, "", "", false, errors.New("invalid json")
