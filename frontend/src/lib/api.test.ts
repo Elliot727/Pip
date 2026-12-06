@@ -6,6 +6,7 @@ import {
 	historyListPath,
 	HUMAN_RATING_HISTORY_LIMIT,
 	humanRatingHistoryPath,
+	importXG,
 	NETWORK_ERROR_MESSAGE,
 	parseDiceSeed,
 	readJsonSeed,
@@ -258,5 +259,25 @@ describe('startGame / resignGame', () => {
 			jsonResponse(200, `{"id":"g1","seed":${seed},"gameOver":false}`)
 		);
 		await expect(startGame('random', { seed })).resolves.toMatchObject({ seed });
+	});
+});
+
+describe('importXG', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('POSTs the dump to /api/v1/import/xg', async () => {
+		vi.stubGlobal(
+			'fetch',
+			async (url: string, init?: RequestInit) => {
+				expect(url).toBe('/api/v1/import/xg');
+				expect(init?.method).toBe('POST');
+				expect(init?.body).toBe(JSON.stringify({ text: 'XGID=abc' }));
+				return jsonResponse(200, { id: 'imp1', botName: 'XG import', plyCount: 1 });
+			}
+		);
+		await expect(importXG('XGID=abc')).resolves.toMatchObject({ id: 'imp1', botName: 'XG import' });
 	});
 });

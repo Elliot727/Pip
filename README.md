@@ -50,6 +50,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - Post-game review with an equity graph, grades, coach skill tags (hit, prime, race, bear off, anchor and so on), a copyable XGID for any step, and Play from here to start a live game from that replay position
 - **Copy position**, **Copy moves**, and **Export all (.md)** print cube and match when those fields exist. They do not say "no doubling cube"
 - Filter history by bot, result, date, and minimum grade
+- **Import XGID** in History: paste or load an XG text dump (XGID sequence). Plays are graded and stored unrated. Binary `.xg` is not parsed
 - Checker PR (average equity loss on your checker decisions, x1000)
 - Glicko-2 ratings for you and every bot on the ladder, updated once per money game or finished match
 - Ratings → **You** plots **Your Glicko rating over time**
@@ -212,6 +213,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | POST | `/api/v1/analyze` | Ranked moves, losses, and grades. Omitted `depth` is static; a ladder id ranks with that bot's search |
 | GET | `/api/v1/history` | Saved games, filterable |
 | GET | `/api/v1/history/{id}` | One game with its decoded move log |
+| POST | `/api/v1/import/xg` | Import an XGID sequence / XG text dump into unrated history |
 | GET | `/api/v1/ratings` | Glicko-2 table plus head-to-head |
 | GET | `/api/v1/ratings/human/history` | Human rating after each rated game |
 | GET | `/api/v1/bots` | The ladder with ratings |
@@ -234,7 +236,7 @@ All routes are registered in `backend/internal/api/server.go`.
 - Take/drop chrome for a bot double, and a cube decision trainer
 - Cubeful checker search
 - Bot styles such as passive priming or pure race
-- Match file import (`.mat` / XG) to extract quiz positions
+- Jellyfish `.mat` match import
 - Theme packs such as holding games and backgames
 - User accounts and cloud sync
 

@@ -1,0 +1,143 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/game"
+	"github.com/Elliot727/pip-backend/internal/gamelog"
+	"github.com/Elliot727/pip-backend/internal/rating"
+)
+
+func TestImportXGFixture(t *testing.T) {
+	store, h := newHandler(t)
+	raw, err := os.ReadFile(filepath.Join("testdata", "xg", "opening-31.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import/xg", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "text/plain")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+	}
+	var detail struct {
+		ID          string `json:"id"`
+		BotName     string `json:"botName"`
+		PlyCount    int    `json:"plyCount"`
+		GradeCounts struct {
+			Top int `json:"top"`
+		} `json:"gradeCounts"`
+		Log struct {
+			Events []struct {
+				Kind     int  `json:"kind"`
+				Side     int  `json:"side"`
+				Decision bool `json:"decision"`
+			} `json:"events"`
+		} `json:"log"`
+	}
+	decodeJSON(t, rec, &detail)
+	if detail.ID == "" || detail.BotName != game.ImportBotName {
+		t.Fatalf("detail %+v", detail)
+	}
+	if detail.PlyCount != 1 {
+		t.Fatalf("plyCount %d", detail.PlyCount)
+	}
+	if detail.GradeCounts.Top < 1 {
+		t.Fatalf("expected a graded White decision, grades %+v events %+v", detail.GradeCounts, detail.Log.Events)
+	}
+	got, err := store.GetHistory(detail.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Log == nil || len(got.Log.Events) < 2 {
+		t.Fatalf("log %+v", got.Log)
+	}
+	var turn gamelog.Event
+	for _, e := range got.Log.Events {
+		if e.Kind == gamelog.KindTurn {
+			turn = e
+			break
+		}
+	}
+	if turn.Side != gamelog.SideWhite || !turn.Decision || len(turn.Candidates) == 0 {
+		t.Fatalf("turn %+v", turn)
+	}
+	sum, err := store.Ratings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range sum.Players {
+		if p.ID == rating.HumanID && p.Games != 0 {
+			t.Fatalf("import rated the human: games=%d", p.Games)
+		}
+	}
+}
+
+func TestImportXGMalformed(t *testing.T) {
+	_, h := newHandler(t)
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/import/xg", map[string]string{"text": "XGID=nope"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "XGID") && !strings.Contains(rec.Body.String(), "no XGID") {
+		t.Fatalf("body %s", rec.Body.String())
+	}
+}
+
+func TestImportXGIllegalMove(t *testing.T) {
+	_, h := newHandler(t)
+	before := bg.NewStartingBoard()
+	before.Turn = bg.White
+	before.SetDice(3, 1)
+	after := bg.NewStartingBoard()
+	after.Turn = bg.Black
+	after.Points[24] = 0
+	dump := bg.EncodeXGID(&before) + "\n" + bg.EncodeXGID(&after) + "\n"
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import/xg", strings.NewReader(dump))
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "XGID 2") {
+		t.Fatalf("body %s", rec.Body.String())
+	}
+}
+
+func TestImportXGBinary(t *testing.T) {
+	_, h := newHandler(t)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import/xg", bytes.NewReader([]byte{'X', 'G', 0, 1, 2}))
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "binary") {
+		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestImportXGJSONBody(t *testing.T) {
+	_, h := newHandler(t)
+	raw, err := os.ReadFile(filepath.Join("testdata", "xg", "opening-31.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]string{"text": string(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import/xg", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+	}
+}
