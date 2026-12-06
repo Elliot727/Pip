@@ -121,6 +121,7 @@ export type GameState = {
 	/** Dice seed for this live session, as decimal digits. History does not store it. */
 	seed?: string;
 	botLevel?: string;
+	botStyle?: BotStyle;
 	/** Glicko-2 display rating (you) */
 	yourElo?: number;
 	yourRd?: number;
@@ -220,6 +221,11 @@ export type Difficulty =
 	| 'hard'
 	| 'expert';
 
+/** Eval mix on a ladder bot. Omitted / standard is the default eval. */
+export type BotStyle = 'standard' | 'prime' | 'race' | 'contact';
+
+export const BOT_STYLES: BotStyle[] = ['standard', 'prime', 'race', 'contact'];
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
 	let res: Response;
 	try {
@@ -255,7 +261,12 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 	return attachExactSeed(data as T, text);
 }
 
-export type StartGameOpts = { seed?: number | string; matchLength?: number; humanColor?: 'white' | 'black' };
+export type StartGameOpts = {
+	seed?: number | string;
+	matchLength?: number;
+	humanColor?: 'white' | 'black';
+	style?: BotStyle;
+};
 
 const SEED_DIGITS = /^-?\d+$/;
 
@@ -286,11 +297,15 @@ export function startGamePayload(difficulty: Difficulty, opts?: StartGameOpts): 
 		opts?.matchLength != null && opts.matchLength > 0 ? opts.matchLength : undefined;
 	const humanColor =
 		opts?.humanColor === 'black' || opts?.humanColor === 'white' ? opts.humanColor : undefined;
-	if (seed == null && matchLength == null && humanColor == null) return JSON.stringify({ difficulty });
+	const style = opts?.style && opts.style !== 'standard' ? opts.style : undefined;
+	if (seed == null && matchLength == null && humanColor == null && style == null) {
+		return JSON.stringify({ difficulty });
+	}
 	const parts = [`"difficulty":${JSON.stringify(difficulty)}`];
 	if (seed != null) parts.push(`"seed":${seed}`);
 	if (matchLength != null) parts.push(`"matchLength":${matchLength}`);
 	if (humanColor != null) parts.push(`"humanColor":${JSON.stringify(humanColor)}`);
+	if (style != null) parts.push(`"style":${JSON.stringify(style)}`);
 	return `{${parts.join(',')}}`;
 }
 
@@ -300,6 +315,7 @@ export function startGameBody(difficulty: Difficulty, opts?: StartGameOpts) {
 		seed?: number | string;
 		matchLength?: number;
 		humanColor?: 'white' | 'black';
+		style?: BotStyle;
 	} = {
 		difficulty
 	};
@@ -307,6 +323,7 @@ export function startGameBody(difficulty: Difficulty, opts?: StartGameOpts) {
 	if (seed != null) body.seed = seed;
 	if (opts?.matchLength != null && opts.matchLength > 0) body.matchLength = opts.matchLength;
 	if (opts?.humanColor === 'black' || opts?.humanColor === 'white') body.humanColor = opts.humanColor;
+	if (opts?.style && opts.style !== 'standard') body.style = opts.style;
 	return body;
 }
 
@@ -334,13 +351,20 @@ export function resignGame(id: string, level: ResignLevel = 1) {
 export function loadXGID(
 	xgid: string,
 	difficulty: Difficulty = 'ply2-full',
-	humanColor?: 'white' | 'black'
+	humanColor?: 'white' | 'black',
+	style?: BotStyle
 ) {
-	const body: { xgid: string; difficulty: Difficulty; humanColor?: 'white' | 'black' } = {
+	const body: {
+		xgid: string;
+		difficulty: Difficulty;
+		humanColor?: 'white' | 'black';
+		style?: BotStyle;
+	} = {
 		xgid,
 		difficulty
 	};
 	if (humanColor === 'black' || humanColor === 'white') body.humanColor = humanColor;
+	if (style && style !== 'standard') body.style = style;
 	return req<GameState>('/api/v1/game/xgid', {
 		method: 'POST',
 		body: JSON.stringify(body)

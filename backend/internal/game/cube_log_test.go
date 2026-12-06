@@ -11,7 +11,7 @@ func TestDoubleTakeIsLoggedAndRoundTrips(t *testing.T) {
 	store := NewStore(nil)
 	board := bg.NewStartingBoard()
 	board.Turn = bg.White
-	sess, err := store.LoadXGID(bg.EncodeXGID(&board), bg.DiffRandom, bg.White)
+	sess, err := store.LoadXGID(bg.EncodeXGID(&board), bg.DiffRandom, bg.White, bg.StyleStandard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestDoubleTakeIsLoggedAndRoundTrips(t *testing.T) {
 
 func TestMatchLogHeaderFlags(t *testing.T) {
 	store := NewStore(nil)
-	sess, err := store.Start(bg.DiffRandom, nil, 7, bg.White)
+	sess, err := store.Start(bg.DiffRandom, nil, 7, bg.White, bg.StyleStandard)
 	if err != nil {
 		t.Fatal(err)
 	}

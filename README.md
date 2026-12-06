@@ -41,6 +41,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - Result card: seed in the stats row, **Copy seed**, **Rematch (same dice)**. **Export result card** includes the seed. The XGID bar has a **Seed** field and **Play seed**. Seeds stay as decimal digits so int64 values are not rounded
 - When the API is down, **New game** reads **Retry** (same on the loading overlay)
 - Bot picker shows live Glicko as `1670 ±80` from `GET /api/v1/bots`; ply labels stay until that answers
+- **Bot style** next to the bot picker: **Std**, **Prime**, **Race**, or **Contact**. Same ladder bot, different eval mix. Not a board theme
 - Theme picker caption: **Board colours, not bot personality.**
 - Bot-vs-bot spectator mode, with optional dice `seed` and the same **Money** / **7-pt** length as live play. Bots double, take, or drop using the cube market. Cube face on the spectator board is a later ticket
 - Phone layout: 44px chrome controls, more menu as a bottom sheet, HUD that leaves the board the remaining height
@@ -59,7 +60,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - Idle ratings age RD on backend start (seven-day Glicko periods, RD capped at 350)
 - Keyboard: Escape deselects, `u` / `z` undo a partial play, spectator arrows step replay. Ignored while typing in a field
 - Replay chrome is named (**Previous turn**, **Pause replay** / **Play replay**, **Next turn**, **Exit spectator**). Result and ratings dialogs trap focus; board points have labels
-- Vitest coverage includes BotPicker, ThemePicker, and EquityGraph plus the API, keyboard, and a11y helpers
+- Vitest coverage includes BotPicker, StylePicker, ThemePicker, and EquityGraph plus the API, keyboard, and a11y helpers
 
 ## Bot ladder
 
@@ -82,7 +83,7 @@ Defined in `backend/internal/bg/bot_levels.go`, weakest to strongest. If you don
 | 13 | `ply4-narrow` | 4-ply, last leaf is static |
 | 14 | `ply3-rollout` | 3-ply shortlist, then Monte Carlo |
 
-Narrow, standard, and wide are wider beams at the same depth, not different evaluations.
+Narrow, standard, and wide are wider beams at the same depth, not different evaluations. Optional `style` (`prime`, `race`, `contact`) remixes the leaf eval on those same ids.
 
 ## Move grades
 
@@ -198,7 +199,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/health` | Liveness |
-| POST | `/api/v1/game/start` | Start a game vs a ladder bot. Optional dice `seed` (JSON number, int64 digits), `matchLength` (7 for Crawford), and `humanColor` |
+| POST | `/api/v1/game/start` | Start a game vs a ladder bot. Optional dice `seed` (JSON number, int64 digits), `matchLength` (7 for Crawford), `humanColor`, and `style` (`prime`, `race`, `contact`) |
 | GET | `/api/v1/game/{id}` | Current game state |
 | POST | `/api/v1/game/{id}/move` | Human move; server answers with the bot |
 | POST | `/api/v1/game/{id}/double` | Offer the cube before rolling; the bot takes or drops |
@@ -206,7 +207,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | POST | `/api/v1/game/{id}/take` | Take a bot double |
 | POST | `/api/v1/game/{id}/drop` | Drop a bot double |
 | POST | `/api/v1/game/{id}/resign` | Resign `{level: 1, 2, or 3}` (single, gammon, backgammon); omitted level is a single. Recorded as a rated loss |
-| POST | `/api/v1/game/xgid` | Start a session from an XGID; optional `humanColor` |
+| POST | `/api/v1/game/xgid` | Start a session from an XGID; optional `humanColor` and `style` |
 | POST | `/api/v1/xgid/encode` | XGID for a live game |
 | POST | `/api/v1/position/parse` | XGID to position and pip counts |
 | POST | `/api/v1/position/encode` | Position to XGID |
@@ -237,7 +238,6 @@ All routes are registered in `backend/internal/api/server.go`.
 
 - Take/drop chrome for a bot double, and the cube decision trainer UI
 - Cubeful checker search
-- Bot styles such as passive priming or pure race
 - Jellyfish `.mat` match import
 - Theme packs such as holding games and backgames
 - User accounts and cloud sync

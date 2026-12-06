@@ -50,24 +50,49 @@ func EvaluateAggressive(b *Board) float64 {
 	return score
 }
 
+type evalMix struct {
+	pip, off, barW, barB, contact, blot, primes, race float64
+}
+
+var defaultMix = evalMix{pip: 0.11, off: 4.5, barW: 7.5, barB: 7.5, contact: 1, blot: 1, primes: 1.15, race: 1}
+
 func evaluateFull(b *Board) float64 {
-	if w := b.Winner(); w == White {
+	return evaluateMix(b, defaultMix)
+}
+
+// EvaluateStyled is the full eval with a prime, race, or contact mix.
+// Standard is Evaluate / evaluateFull.
+func EvaluateStyled(b *Board, style Style) float64 {
+	switch style {
+	case StylePrime:
+		return evaluateMix(b, evalMix{pip: 0.05, off: 3.2, barW: 6.5, barB: 6.5, contact: 0.45, blot: 1, primes: 4.2, race: 0.12})
+	case StyleRace:
+		return evaluateMix(b, evalMix{pip: 0.38, off: 6.8, barW: 5.0, barB: 5.0, contact: 0.18, blot: 0.7, primes: 0.2, race: 4.5})
+	case StyleContact:
+		return evaluateMix(b, evalMix{pip: 0.06, off: 3.4, barW: 9.5, barB: 11.0, contact: 2.6, blot: 1.15, primes: 0.45, race: 0.08})
+	default:
+		return evaluateFull(b)
+	}
+}
+
+func evaluateMix(b *Board, w evalMix) float64 {
+	if win := b.Winner(); win == White {
 		return 1000
-	} else if w == Black {
+	} else if win == Black {
 		return -1000
 	}
 
 	score := 0.0
 	wp, bp := float64(b.PipCount(White)), float64(b.PipCount(Black))
-	score += (bp - wp) * 0.11
-	score += float64(b.OffWhite-b.OffBlack) * 4.5
-	score -= float64(b.BarWhite) * 7.5
-	score += float64(b.BarBlack) * 7.5
-	score += contactShape(b, White) - contactShape(b, Black)
-	score -= blotScore(b, White)
-	score += blotScore(b, Black)
-	score += primes(b, White)*1.15 - primes(b, Black)*1.15
-	score += raceBonus(b)
+	score += (bp - wp) * w.pip
+	score += float64(b.OffWhite-b.OffBlack) * w.off
+	score -= float64(b.BarWhite) * w.barW
+	score += float64(b.BarBlack) * w.barB
+	score += (contactShape(b, White) - contactShape(b, Black)) * w.contact
+	score -= blotScore(b, White) * w.blot
+	score += blotScore(b, Black) * w.blot
+	score += (primes(b, White) - primes(b, Black)) * w.primes
+	score += raceBonus(b) * w.race
 	return score
 }
 
