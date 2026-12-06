@@ -328,6 +328,19 @@ export function offTrayPoint(
 	return 25;
 }
 
+/**
+ * Live play keeps YOU on White. Analyze/quiz set `youOnRoll` so YOU is the
+ * side to move, without rotating the board.
+ */
+export function trayLabel(
+	tray: 'white' | 'black',
+	turn: string,
+	youOnRoll = false
+): 'YOU' | 'BOT' {
+	const you = youOnRoll && turn === 'black' ? 'black' : 'white';
+	return tray === you ? 'YOU' : 'BOT';
+}
+
 export function formatPlay(p: Play): string {
 	const f = p.from === 0 ? 'bar' : String(p.from);
 	const t = p.to === 0 ? 'off' : String(p.to);

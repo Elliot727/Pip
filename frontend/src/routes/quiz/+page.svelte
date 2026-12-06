@@ -52,6 +52,7 @@
 	let statusLine = $state('');
 	let displayDice = $state([1, 1] as [number, number]);
 	let diceRollId = $state(0);
+	let quizTurn = $state('white' as 'white' | 'black');
 	let liveRating = $state(null as number | null);
 	let lastChange = $state(null as number | null);
 	let ratingSeq = 0;
@@ -137,6 +138,7 @@
 				moves = [];
 				startBoard = null;
 				board = startingBoard();
+				quizTurn = 'white';
 				empty = 'The ranked quiz bank is empty. Curated positions will appear here once the bank is populated.';
 				return;
 			}
@@ -145,6 +147,7 @@
 			moves = loaded.legalMoves;
 			startBoard = loaded.board;
 			board = cloneBoard(loaded.board);
+			quizTurn = loaded.turn;
 			displayDice = [...next.position.dice];
 			diceRollId += 1;
 		} catch (e) {
@@ -152,6 +155,7 @@
 			moves = [];
 			startBoard = null;
 			board = null;
+			quizTurn = 'white';
 			errMsg = describeApiError(e);
 		} finally {
 			loading = false;
@@ -290,7 +294,8 @@
 				{selectableFrom}
 				{selectableTo}
 				{selectedFrom}
-				turn="white"
+				turn={quizTurn}
+				youOnRoll={true}
 				gameOver={false}
 				disabled={!yourTurn}
 				{fly}

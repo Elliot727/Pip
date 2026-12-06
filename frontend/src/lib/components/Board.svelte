@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { offTrayPoint, type FlySpec, type LocalBoard } from '$lib/boardLogic';
+	import { offTrayPoint, trayLabel, type FlySpec, type LocalBoard } from '$lib/boardLogic';
 	import type { Play } from '$lib/api';
 	import { cubeFaceLabel, cubeOwnerOf, normalizedCubeValue } from '$lib/cube';
 	import { barAriaLabel, diceLiveText, pointAriaLabel, trayAriaLabel } from '$lib/a11y';
@@ -24,6 +24,8 @@
 		onFlyEnd?: () => void;
 		onPoint: (id: number) => void;
 		statusLine?: string;
+		/** Analyze/quiz: YOU is the side on roll. Live play keeps YOU as White. */
+		youOnRoll?: boolean;
 		/** 1–64 face. Centre sits in the mid-bar; white/black dock on that side's tray. */
 		cubeValue?: number;
 		cubeOwner?: string;
@@ -48,6 +50,7 @@
 		onFlyEnd,
 		onPoint,
 		statusLine = '',
+		youOnRoll = false,
 		cubeValue,
 		cubeOwner = 'centre',
 		pendingDouble = ''
@@ -68,6 +71,8 @@
 
 	const whiteOff = $derived(offTrayPoint(turn, selectableTo, 'white'));
 	const blackOff = $derived(offTrayPoint(turn, selectableTo, 'black'));
+	const whiteLab = $derived(trayLabel('white', turn, youOnRoll));
+	const blackLab = $derived(trayLabel('black', turn, youOnRoll));
 
 	const topLeft = [13, 14, 15, 16, 17, 18];
 	const topRight = [19, 20, 21, 22, 23, 24];
@@ -541,7 +546,7 @@
 					: 'Black bears off only when all checkers are in home (points 19–24)'
 				: undefined}
 		>
-			<span class="tray-lab">BOT</span>
+			<span class="tray-lab">{blackLab}</span>
 			<div
 				class="tray-chks"
 				class:dense={offB > 5}
@@ -583,7 +588,7 @@
 					? 'Bear off'
 					: 'Bear off only when all checkers are in home (points 1–6)'}
 		>
-			<span class="tray-lab">YOU</span>
+			<span class="tray-lab">{whiteLab}</span>
 			<div
 				class="tray-chks"
 				class:dense={offW > 5}
