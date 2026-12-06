@@ -197,6 +197,35 @@ func TestCubeTransitions(t *testing.T) {
 			owner:   CubeBlack,
 		},
 		{
+			name: "beaver when bit set",
+			board: func() Board {
+				b := fresh(White, 1, CubeCentre)
+				b.Rules = RuleBeavers
+				return b
+			}(),
+			pending: Black,
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return None, 0, b.OfferDouble(White, pending)
+			},
+			value: 1,
+			owner: CubeCentre,
+		},
+		{
+			name: "beaver at 32 cannot go past 64",
+			board: func() Board {
+				b := fresh(White, 32, CubeBlack)
+				b.Rules = RuleJacoby | RuleBeavers
+				return b
+			}(),
+			pending: Black,
+			run: func(b *Board, pending Color) (Color, int, error) {
+				return None, 0, b.OfferDouble(White, pending)
+			},
+			wantErr: "cube cannot go past 64",
+			value:   32,
+			owner:   CubeBlack,
+		},
+		{
 			name:  "past 64",
 			board: fresh(White, 64, CubeWhite),
 			run: func(b *Board, pending Color) (Color, int, error) {
@@ -263,23 +292,23 @@ func TestCubeTransitions(t *testing.T) {
 
 func TestMoneyPointsJacoby(t *testing.T) {
 	gammon := func(cube int8, owner CubeOwner) Board {
-		b := Board{OffWhite: 15, CubeValue: cube, CubeOwner: owner}
+		b := Board{OffWhite: 15, CubeValue: cube, CubeOwner: owner, Rules: RuleJacoby}
 		b.Points[12] = -15
 		return b
 	}
 	backgammon := func(cube int8, owner CubeOwner) Board {
-		b := Board{OffWhite: 15, CubeValue: cube, CubeOwner: owner}
+		b := Board{OffWhite: 15, CubeValue: cube, CubeOwner: owner, Rules: RuleJacoby}
 		b.Points[2] = -1
 		b.Points[12] = -14
 		return b
 	}
 	single := func(cube int8, owner CubeOwner) Board {
-		b := Board{OffWhite: 15, OffBlack: 1, CubeValue: cube, CubeOwner: owner}
+		b := Board{OffWhite: 15, OffBlack: 1, CubeValue: cube, CubeOwner: owner, Rules: RuleJacoby}
 		b.Points[12] = -14
 		return b
 	}
 	blackGammon := func(cube int8) Board {
-		b := Board{OffBlack: 15, CubeValue: cube, CubeOwner: CubeBlack}
+		b := Board{OffBlack: 15, CubeValue: cube, CubeOwner: CubeBlack, Rules: RuleJacoby}
 		b.Points[13] = 15
 		return b
 	}
@@ -301,6 +330,32 @@ func TestMoneyPointsJacoby(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tc.board.MoneyPoints(tc.winner); got != tc.want {
+				t.Fatalf("points %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMoneyPointsHonorsRules(t *testing.T) {
+	gammon := func(rules int) Board {
+		b := Board{OffWhite: 15, CubeValue: 1, CubeOwner: CubeCentre, Rules: rules}
+		b.Points[12] = -15
+		return b
+	}
+	tests := []struct {
+		name  string
+		rules int
+		want  int
+	}{
+		{name: "no bits: centred gammon is 2", rules: 0, want: 2},
+		{name: "jacoby: centred gammon is 1", rules: RuleJacoby, want: 1},
+		{name: "beavers only: centred gammon is 2", rules: RuleBeavers, want: 2},
+		{name: "both: centred gammon is 1", rules: RuleJacoby | RuleBeavers, want: 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := gammon(tc.rules)
+			if got := b.MoneyPoints(White); got != tc.want {
 				t.Fatalf("points %d, want %d", got, tc.want)
 			}
 		})

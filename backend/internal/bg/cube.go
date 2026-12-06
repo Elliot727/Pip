@@ -12,8 +12,24 @@ const (
 	CubeBlack
 )
 
-// CubeMax is the highest money-cube value. Beavers are off, so nothing turns it further.
+// CubeMax is the highest money-cube value. Nothing turns the cube past 64.
 const CubeMax int8 = 64
+
+// XGID money rules bits (match length 0). Bit 0 is Jacoby, bit 1 is beavers.
+const (
+	RuleJacoby  = 1
+	RuleBeavers = 2
+)
+
+// Jacoby is true for a money game whose rules bit includes Jacoby.
+func (b *Board) Jacoby() bool {
+	return b.MatchLength == 0 && b.Rules&RuleJacoby != 0
+}
+
+// Beavers is true for a money game whose rules bit includes beavers.
+func (b *Board) Beavers() bool {
+	return b.MatchLength == 0 && b.Rules&RuleBeavers != 0
+}
 
 func (o CubeOwner) String() string {
 	switch o {
@@ -108,11 +124,11 @@ func (b *Board) SetCube(value int, owner string) error {
 }
 
 // OfferDouble reports whether by may double. pending is the player who already
-// offered, or None. A live offer cannot be redoubled: beavers are off.
+// offered, or None. A live offer cannot be redoubled unless Beavers() is set.
 // The cube itself does not change until TakeDouble.
 func (b *Board) OfferDouble(by, pending Color) error {
 	if pending != None {
-		return IllegalCube("beavers are not allowed")
+		return b.offerBeaver(by, pending)
 	}
 	if (by != White && by != Black) || b.Turn != by {
 		return IllegalCube("not your turn")
@@ -128,6 +144,26 @@ func (b *Board) OfferDouble(by, pending Color) error {
 		return IllegalCube("cube value must be 1, 2, 4, ..., 64")
 	}
 	if v >= CubeMax {
+		return IllegalCube("cube cannot go past 64")
+	}
+	return nil
+}
+
+func (b *Board) offerBeaver(by, pending Color) error {
+	if !b.Beavers() {
+		return IllegalCube("beavers are not allowed")
+	}
+	if (by != White && by != Black) || by != pending.Opp() {
+		return IllegalCube("not your turn")
+	}
+	if b.rolled() {
+		return IllegalCube("double only before rolling")
+	}
+	v := b.normalizedCube()
+	if v&(v-1) != 0 {
+		return IllegalCube("cube value must be 1, 2, 4, ..., 64")
+	}
+	if int(v)*4 > int(CubeMax) {
 		return IllegalCube("cube cannot go past 64")
 	}
 	return nil
@@ -167,9 +203,9 @@ func (b *Board) CubeStake() int {
 
 // MoneyPoints is what winner collects for a finished checker game.
 // Points = cube × (1 single / 2 gammon / 3 backgammon).
-// Jacoby is on: if the cube was never turned, a gammon or backgammon scores 1.
+// Jacoby, when set, scores an unturned cube as 1 even for a gammon or backgammon.
 func (b *Board) MoneyPoints(winner Color) int {
-	return b.scorePoints(winner, true)
+	return b.scorePoints(winner, b.Jacoby())
 }
 
 // MatchPoints is the same stake without Jacoby. A centred cube still pays

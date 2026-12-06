@@ -30,7 +30,8 @@ type CubeDecision struct {
 // EvaluateCube prices no-double, double-take, and double-pass from the
 // cubeless probs (the PIP-21 model), then Janowski. Match play swaps point
 // values for our match equity table. Crawford cannot double. Money games
-// use Jacoby: gammons count only once the cube has been turned.
+// use Jacoby when the rules bit is set: gammons count only once the cube
+// has been turned.
 func EvaluateCube(b *Board) CubeDecision {
 	p := sideProbs(b)
 	var d CubeDecision
@@ -38,7 +39,7 @@ func EvaluateCube(b *Board) CubeDecision {
 		d = matchMarket(b, p)
 	} else {
 		turned := b.normalizedCube() > 1
-		d = moneyMarket(p, turned && exclusiveOwner(b), !turned)
+		d = moneyMarket(p, turned && exclusiveOwner(b), b.Jacoby() && !turned)
 	}
 	if !canOfferCube(b) {
 		d.Action = ActionNoDouble

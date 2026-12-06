@@ -153,7 +153,7 @@ type State struct {
 
 // GameResult is the stake returned with a finished game.
 // Points is cube × (1 single / 2 gammon / 3 backgammon).
-// Jacoby applies in money games only: an unturned cube scores 1.
+// Jacoby applies in money games when the board's Jacoby bit is set.
 type GameResult struct {
 	Winner string `json:"winner"`
 	Points int    `json:"points"`

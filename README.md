@@ -185,7 +185,7 @@ All routes are registered in `backend/internal/api/server.go`.
 ## Roadmap
 
 - Doubling cube and cube decision trainer
-- 7-point Crawford matches (opt-in), with Jacoby on and beavers off
+- 7-point Crawford matches (opt-in), with Jacoby on and beavers off for live play. Imported money XGID rules bits are honored.
 - Bot styles such as passive priming or pure race
 - Match file import (`.mat` / XG) to extract quiz positions
 - Theme packs such as holding games and backgames

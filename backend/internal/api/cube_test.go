@@ -218,7 +218,7 @@ func TestJacobyGammonScoresOne(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			_, h := newHandler(t)
-			b := bg.Board{OffWhite: 14, Turn: bg.White, CubeValue: tc.cube, CubeOwner: tc.owner}
+			b := bg.Board{OffWhite: 14, Turn: bg.White, CubeValue: tc.cube, CubeOwner: tc.owner, Rules: bg.RuleJacoby}
 			b.Points[1] = 1
 			b.Points[12] = -15
 			b.SetDice(1, 2)
@@ -247,6 +247,35 @@ func TestJacobyGammonScoresOne(t *testing.T) {
 				t.Fatalf("result %+v, want %d", st.Result, tc.points)
 			}
 		})
+	}
+}
+
+func TestJacobyOffXGIDGammonScoresTwo(t *testing.T) {
+	_, h := newHandler(t)
+	b := bg.Board{OffWhite: 14, Turn: bg.White, CubeValue: 1, CubeOwner: bg.CubeCentre}
+	b.Points[1] = 1
+	b.Points[12] = -15
+	b.SetDice(1, 2)
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/xgid", map[string]string{
+		"xgid":       bg.EncodeXGID(&b),
+		"difficulty": "random",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("load %d %s", rec.Code, rec.Body.String())
+	}
+	var started struct {
+		ID string `json:"id"`
+	}
+	decodeJSON(t, rec, &started)
+	rec = doJSON(t, h, http.MethodPost, "/api/v1/game/"+started.ID+"/move", map[string]any{
+		"plays": []bg.Play{{From: 1, To: 0}},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("move %d %s", rec.Code, rec.Body.String())
+	}
+	st := decodeState(t, rec)
+	if !st.GameOver || st.Result == nil || st.Result.Points != 2 || st.Result.Winner != "white" {
+		t.Fatalf("result %+v, want jacoby-off gammon 2", st.Result)
 	}
 }
 

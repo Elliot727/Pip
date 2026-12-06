@@ -22,7 +22,8 @@ import (
 // Cube position: 0 centred, 1 bottom (White), -1 top (Black).
 // Score is bottom then top. Match length 0 is money.
 // Rules, when the match length is 0: 0 none, 1 Jacoby, 2 beavers, 3 both.
-// Those bits round-trip. Money scoring in Pip still always uses Jacoby and never beavers.
+// Those bits round-trip and money scoring honors them. Live games start as 1
+// (Jacoby on, beavers off).
 // When the match length is > 0 the same field is the Crawford flag: 1 means this game.
 // Max cube is written as 10 and ignored on read.
 

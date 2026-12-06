@@ -25,6 +25,9 @@ type positionReq struct {
 	ScoreWhite  int    `json:"scoreWhite"`
 	ScoreBlack  int    `json:"scoreBlack"`
 	Crawford    bool   `json:"crawford"`
+	// Rules is the XGID money-game field (0 none, 1 Jacoby, 2 beavers, 3 both).
+	// Omitted on a money JSON board means Jacoby on, beavers off.
+	Rules *int `json:"rules"`
 }
 
 // parsePosition checks req and returns the board the caller will use.
@@ -95,7 +98,7 @@ func parsePosition(req positionReq, allowNoRoll bool) (bg.Board, error) {
 	if err := applyCube(&b, req.CubeValue, req.CubeOwner); err != nil {
 		return bg.Board{}, err
 	}
-	if err := applyMatch(&b, req.MatchLength, req.ScoreWhite, req.ScoreBlack, req.Crawford); err != nil {
+	if err := applyMatch(&b, req.MatchLength, req.ScoreWhite, req.ScoreBlack, req.Crawford, req.Rules); err != nil {
 		return bg.Board{}, err
 	}
 
@@ -124,7 +127,7 @@ func applyCube(b *bg.Board, value int, owner string) error {
 // applyMatch copies XGID match fields onto the board. MatchLength 0 is money:
 // scores still round-trip, and a Crawford flag is ignored the same way XGID
 // treats the money rules bits as not-Crawford.
-func applyMatch(b *bg.Board, matchLength, scoreWhite, scoreBlack int, crawford bool) error {
+func applyMatch(b *bg.Board, matchLength, scoreWhite, scoreBlack int, crawford bool, rules *int) error {
 	if matchLength < 0 {
 		return errors.New("matchLength must be 0 or more")
 	}
@@ -134,11 +137,20 @@ func applyMatch(b *bg.Board, matchLength, scoreWhite, scoreBlack int, crawford b
 	if matchLength > 0 && crawford && scoreWhite != matchLength-1 && scoreBlack != matchLength-1 {
 		return errors.New("crawford flag set but neither player is 1-away")
 	}
+	if matchLength == 0 && rules != nil && (*rules < 0 || *rules > 3) {
+		return errors.New("rules must be 0–3")
+	}
 	b.MatchLength = matchLength
 	b.ScoreWhite = scoreWhite
 	b.ScoreBlack = scoreBlack
 	if matchLength > 0 {
 		b.Crawford = crawford
+		return nil
+	}
+	if rules != nil {
+		b.Rules = *rules
+	} else {
+		b.Rules = bg.RuleJacoby
 	}
 	return nil
 }
@@ -153,6 +165,7 @@ func positionFromBoard(b bg.Board) positionReq {
 	if value < 1 {
 		value = 1
 	}
+	rules := b.Rules
 	return positionReq{
 		Points:      points,
 		BarWhite:    int(b.BarWhite),
@@ -167,5 +180,6 @@ func positionFromBoard(b bg.Board) positionReq {
 		ScoreWhite:  b.ScoreWhite,
 		ScoreBlack:  b.ScoreBlack,
 		Crawford:    b.Crawford,
+		Rules:       &rules,
 	}
 }

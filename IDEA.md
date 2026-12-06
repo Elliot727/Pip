@@ -102,7 +102,7 @@ Elliot’s call for a later session. Not in the code yet. Until then, play and a
 
 - Money play stays the default
 - 7-point Crawford matches are opt-in
-- Jacoby on, beavers off
+- Jacoby on, beavers off for live play. Imported money XGID rules bits are honored.
 - Janowski cube model
 - Our own match equity table
 - Glicko-2 updated once per match
@@ -274,7 +274,7 @@ PIP/
 
 3. Match equity vs money game defaults for analysis and bots?
 
-   Today both are cubeless money. Decided for a later session (planned): money play stays the default; 7-point Crawford matches are opt-in; Jacoby on, beavers off; Janowski cube model; our own match equity table; Glicko-2 updated once per match.
+   Today both are cubeless money. Decided for a later session (planned): money play stays the default; 7-point Crawford matches are opt-in; Jacoby on, beavers off for live play (imported money XGID rules bits are honored); Janowski cube model; our own match equity table; Glicko-2 updated once per match.
 
 4. Mobile board UX: click-only vs drag?
 
