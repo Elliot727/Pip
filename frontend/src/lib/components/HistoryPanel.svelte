@@ -1,6 +1,8 @@
 <script lang="ts">
 	import {
+		describeApiError,
 		getHistory,
+		importXG,
 		listAllHistory,
 		listHistory,
 		type HistoryDetail,
@@ -73,6 +75,10 @@
 	let filterFrom = $state('');
 	let filterTo = $state('');
 	let filterMinGrade = $state('' as '' | HistoryGradeFilter);
+	let importOpen = $state(false);
+	let importText = $state('');
+	let importing = $state(false);
+	let importFileEl = $state(null as HTMLInputElement | null);
 
 	const GRADE_FILTERS: { value: HistoryGradeFilter; label: string }[] = [
 		{ value: 'top', label: 'Top' },
@@ -105,6 +111,33 @@
 		filterFrom = '';
 		filterTo = '';
 		filterMinGrade = '';
+	}
+
+	async function onImportFile(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		importText = await file.text();
+		importOpen = true;
+	}
+
+	async function submitImport() {
+		const text = importText.trim();
+		if (!text || importing) return;
+		importing = true;
+		err = null;
+		try {
+			const detail = await importXG(text);
+			importText = '';
+			importOpen = false;
+			await loadList(listOpts());
+			if (detail?.id) await openGame(detail.id);
+		} catch (e) {
+			err = describeApiError(e);
+		} finally {
+			importing = false;
+		}
 	}
 
 	const MIX_ORDER: { key: GradeBand; label: string }[] = [
@@ -654,10 +687,33 @@
 					<h2>Game history</h2>
 					<div class="ph-actions">
 						{#if exportProgress}<span class="muted">{exportProgress}</span>{/if}
+						<button type="button" class="ghost" onclick={() => (importOpen = !importOpen)} aria-expanded={importOpen} aria-controls="xg-import">{importOpen ? 'Hide import' : 'Import XGID'}</button>
 						<button type="button" class="ghost" onclick={exportAllMarkdown} disabled={exporting || !games.length}>{exporting ? 'Exporting…' : 'Export all (.md)'}</button>
 						<button type="button" class="x" aria-label="Close history" onclick={onClose}>✕</button>
 					</div>
 				</header>
+				{#if importOpen}
+					<form id="xg-import" class="import-box" onsubmit={(e) => { e.preventDefault(); void submitImport(); }} aria-label="Import XGID dump">
+						<textarea
+							class="import-in"
+							bind:value={importText}
+							spellcheck="false"
+							placeholder="Paste XGID=… lines or an XG text dump"
+							aria-label="XGID dump"
+						></textarea>
+						<div class="import-actions">
+							<input
+								bind:this={importFileEl}
+								type="file"
+								accept=".txt,.xgid,text/plain"
+								hidden
+								onchange={onImportFile}
+							/>
+							<button type="button" class="ghost" onclick={() => importFileEl?.click()}>Choose file</button>
+							<button type="submit" class="ghost" disabled={importing || !importText.trim()}>{importing ? 'Importing…' : 'Import'}</button>
+						</div>
+					</form>
+				{/if}
 				<form class="filters" onsubmit={(e) => e.preventDefault()} aria-label="Filter games">
 					<label>
 						<span>Bot</span>
@@ -995,7 +1051,7 @@
 						{/if}
 					</section>
 				{:else if !games.length}
-					<p class="muted">{hasFilters ? 'No games match these filters.' : 'No finished games yet. Complete a game to see it here.'}</p>
+					<p class="muted">{hasFilters ? 'No games match these filters.' : 'No finished games yet. Complete a game, or import an XGID dump, to see it here.'}</p>
 				{:else}
 				<ul class="list">
 					{#each games as g}
@@ -1077,7 +1133,35 @@
 		white-space: nowrap;
 		flex-shrink: 0;
 	}
-	.ph-actions { display: flex; align-items: center; gap: var(--ui-2, 0.5rem); }
+	.ph-actions { display: flex; align-items: center; gap: var(--ui-2, 0.5rem); flex-wrap: wrap; justify-content: flex-end; }
+	.import-box {
+		display: grid;
+		gap: 0.45rem;
+		margin: 0 0 var(--ui-3, 0.75rem);
+	}
+	.import-in {
+		min-height: 4.5rem;
+		width: 100%;
+		resize: vertical;
+		border: 1px solid var(--chrome-border, #3d2e22);
+		border-radius: var(--control-radius, 0.5625rem);
+		background: var(--chrome-1, #100c0a);
+		color: var(--ink, #f3ebe0);
+		padding: 0.5rem;
+		font: inherit;
+		font-size: 0.72rem;
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-weight: 650;
+	}
+	.import-in:focus {
+		outline: 2px solid color-mix(in srgb, var(--accent, #e8c57a) 55%, transparent);
+		outline-offset: 1px;
+	}
+	.import-actions {
+		display: flex;
+		gap: var(--ui-2, 0.5rem);
+		flex-wrap: wrap;
+	}
 	.filters {
 		display: grid;
 		grid-template-columns: 1fr 1fr;

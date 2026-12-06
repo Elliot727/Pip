@@ -529,6 +529,14 @@ export function getHistory(id: string) {
 	return req<HistoryDetail>(`/api/v1/history/${id}`);
 }
 
+/** Import an XGID sequence or XG text dump. Unrated. */
+export function importXG(text: string) {
+	return req<HistoryDetail>('/api/v1/import/xg', {
+		method: 'POST',
+		body: JSON.stringify({ text })
+	});
+}
+
 export type OpeningTrainer = {
 	dice: [number, number];
 	index: number;
