@@ -173,7 +173,16 @@ cd backend
 go run ./cmd/seedquiz
 ```
 
-This adds a reproducible starting bank (500 core and 500 advanced positions by default) from legal self-play positions scored by the same static evaluator used for grading. Only contact and two-sided races are kept. It is safe to re-run.
+This adds a reproducible starting bank (500 core and 500 advanced positions by default) from legal self-play positions scored by the same static evaluator used for grading. Only contact and two-sided races are kept. It is safe to re-run. Those rows are stored with `source=seedquiz`.
+
+Researched positions are JSONL (`xgid`, `dice`, `family`, `source`, optional `best` / `tier`):
+
+```bash
+cd backend
+go run ./cmd/importquiz positions.jsonl
+```
+
+Illegal XGIDs are rejected. Duplicates are skipped. Imported `source` is stored so seedquiz rows can be deactivated later.
 
 ### Calibrating bot ratings
 
