@@ -279,8 +279,8 @@ func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int, human bg
 	if !diff.Valid() {
 		diff = bg.DiffPly2Full
 	}
-	if matchLength < 0 {
-		matchLength = 0
+	if err := bg.ValidMatchLength(matchLength); err != nil {
+		return nil, err
 	}
 	if human != bg.Black {
 		human = bg.White

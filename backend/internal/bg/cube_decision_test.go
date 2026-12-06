@@ -41,6 +41,19 @@ func TestJanowskiMoneyWindows(t *testing.T) {
 	}
 }
 
+func TestValidMatchLength(t *testing.T) {
+	for _, n := range []int{0, 1, 7, 25} {
+		if err := ValidMatchLength(n); err != nil {
+			t.Fatalf("%d: %v", n, err)
+		}
+	}
+	for _, n := range []int{-1, 26, 10000} {
+		if err := ValidMatchLength(n); err == nil {
+			t.Fatalf("%d: expected an error", n)
+		}
+	}
+}
+
 func TestMatchEquityTable(t *testing.T) {
 	if metPre(1, 1) != 0.5 || metPost(1, 1) != 0.5 {
 		t.Fatalf("1-away/1-away pre %v post %v", metPre(1, 1), metPost(1, 1))
