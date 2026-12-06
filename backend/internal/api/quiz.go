@@ -152,11 +152,13 @@ type quizNextResponse struct {
 // source=mine, bot, or mixed is requested.
 // source=mine is a human decision, source=bot is a bot decision, and
 // source=mixed draws from both. An optional tag keeps decisions whose coach
-// tag matches. Ranked draws accept optional ?tier=core|advanced; omitted
-// tier uses the whole bank. Checker bodies are {xgid, dice} and never include
-// the answer. Cube bodies are {id, xgid, kind, prompt} and never include the
-// market. No matching position is 204 with an empty body. Any other source
-// or an unknown tier is 400. Valid sources are mine, bot, mixed, and ranked.
+// tag matches. Ranked draws accept optional ?tier=core|advanced and
+// ?family=holding|backgame|prime; omitted filters use the whole bank.
+// Colour themes are not packs. Checker bodies are {xgid, dice} and never
+// include the answer. Cube bodies are {id, xgid, kind, prompt} and never
+// include the market. No matching position is 204 with an empty body. Any
+// other source, an unknown tier, or an unknown family is 400. Valid sources
+// are mine, bot, mixed, and ranked.
 func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 	kind := quizKind(r)
 	if kind == quizKindCube {
@@ -168,6 +170,15 @@ func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	source := strings.TrimSpace(r.URL.Query().Get("source"))
+	family, err := parseQuizFamily(r.URL.Query().Get("family"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if family != "" && source != "ranked" {
+		writeErr(w, http.StatusBadRequest, "family is only for ranked")
+		return
+	}
 	switch source {
 	case "ranked":
 		tier := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tier")))
@@ -181,7 +192,7 @@ func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		position, err := s.Store.RandomQuizPosition(tier)
+		position, err := s.Store.RandomQuizPosition(tier, family)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
@@ -212,6 +223,16 @@ func (s *Server) quizNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, quizNextResponse{XGID: got.XGID, Dice: got.Dice})
+}
+
+func parseQuizFamily(raw string) (string, error) {
+	family := strings.ToLower(strings.TrimSpace(raw))
+	switch family {
+	case "", "holding", "backgame", "prime":
+		return family, nil
+	default:
+		return "", fmt.Errorf("invalid family %q: want holding, backgame, or prime", raw)
+	}
 }
 
 func playsFromLog(e gamelog.Event) []bg.Play {

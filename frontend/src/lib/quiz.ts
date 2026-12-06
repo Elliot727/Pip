@@ -10,7 +10,7 @@ export type QuizSource = (typeof QUIZ_SOURCES)[number];
 export const QUIZ_SOURCE: QuizSource = 'ranked';
 export const QUIZ_TIERS = ['core', 'advanced'] as const;
 export type QuizTier = (typeof QUIZ_TIERS)[number];
-export type QuizNextOpts = { source?: string; tier?: string; tag?: string };
+export type QuizNextOpts = { source?: string; tier?: string; tag?: string; family?: string };
 
 export type QuizPosition = {
 	id?: number;
@@ -128,22 +128,22 @@ const BASE = import.meta.env.VITE_API_URL ?? '';
 
 export function quizNextPath(
 	source: string = QUIZ_SOURCE,
-	extra?: string | { tier?: string; tag?: string }
+	extra?: string | { tier?: string; tag?: string; family?: string }
 ): string {
 	if (!(QUIZ_SOURCES as readonly string[]).includes(source)) {
 		throw new Error(`invalid source ${JSON.stringify(source)}: want mine, bot, mixed, or ranked`);
 	}
 	const q = new URLSearchParams({ source });
-	const tier = typeof extra === 'string' ? extra : extra?.tier;
-	const tag = typeof extra === 'string' ? '' : (extra?.tag ?? '');
-	if (tier) {
-		if (!(QUIZ_TIERS as readonly string[]).includes(tier)) {
-			throw new Error(`invalid tier ${JSON.stringify(tier)}: want core or advanced`);
+	const filter = typeof extra === 'string' ? { tier: extra } : (extra ?? {});
+	if (filter.tier) {
+		if (!(QUIZ_TIERS as readonly string[]).includes(filter.tier)) {
+			throw new Error(`invalid tier ${JSON.stringify(filter.tier)}: want core or advanced`);
 		}
-		q.set('tier', tier);
+		q.set('tier', filter.tier);
 	}
-	const t = tag.trim();
+	const t = (filter.tag ?? '').trim();
 	if (t && source !== 'ranked') q.set('tag', t);
+	if (filter.family && source === 'ranked') q.set('family', filter.family);
 	return `/api/v1/quiz/next?${q.toString()}`;
 }
 
@@ -300,9 +300,12 @@ export async function fetchQuizNext(
 	opts?: string | QuizNextOpts
 ): Promise<QuizNextResult> {
 	const source = typeof opts === 'string' ? opts : (opts?.source ?? QUIZ_SOURCE);
-	const tier = typeof opts === 'string' || source !== QUIZ_SOURCE ? undefined : opts?.tier;
-	const tag = typeof opts === 'string' || source === QUIZ_SOURCE ? '' : (opts?.tag ?? '');
-	const path = quizNextPath(source, { tier, tag });
+	const ranked = source === QUIZ_SOURCE && typeof opts !== 'string';
+	const path = quizNextPath(source, {
+		tier: ranked ? opts?.tier : undefined,
+		tag: ranked || typeof opts === 'string' ? undefined : opts?.tag,
+		family: ranked ? opts?.family : undefined
+	});
 	const res = await callFetch(fetchFn, path, { headers: { 'Content-Type': 'application/json' } });
 	const body = await readBody(res, path);
 	return parseQuizNext(res.status, body);

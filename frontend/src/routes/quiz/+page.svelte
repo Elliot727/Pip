@@ -25,6 +25,8 @@
 	} from '$lib/api';
 	import { COACH_TAGS } from '$lib/coach';
 	import { playShortcut } from '$lib/keyboard';
+	import PackPicker from '$lib/components/PackPicker.svelte';
+	import { loadPackId, packEmptyMessage, savePackId, type PackId } from '$lib/packs';
 	import {
 		afterQuizAnswer,
 		applyGradeToQuizHud,
@@ -83,6 +85,7 @@
 	let quizTier = $state('' as '' | 'core' | 'advanced');
 	let tag = $state('');
 	let loadSeq = 0;
+	let pack = $state(loadPackId());
 	let analysis = $state(null as AnalysisView | null);
 	let analysisChosen = $state(0);
 	let analysisListCollapsed = $state(false);
@@ -225,7 +228,8 @@
 			const next = await fetchQuizNext(fetch, {
 				source,
 				tier: source === 'ranked' ? quizTier || undefined : undefined,
-				tag: source === 'ranked' ? undefined : tag || undefined
+				tag: source === 'ranked' ? undefined : tag || undefined,
+				family: source === 'ranked' ? pack || undefined : undefined
 			});
 			if (seq !== loadSeq) return;
 			if (next.kind === 'empty') {
@@ -234,7 +238,10 @@
 				startBoard = null;
 				board = startingBoard();
 				quizTurn = 'white';
-				empty = quizEmptyCopy(source, source === 'ranked' ? '' : tag, source === 'ranked' ? quizTier : '');
+				empty =
+					source === 'ranked' && pack
+						? packEmptyMessage(pack)
+						: quizEmptyCopy(source, source === 'ranked' ? '' : tag, source === 'ranked' ? quizTier : '');
 				return;
 			}
 			const loaded = await fetchQuizBoard(next.position);
@@ -346,6 +353,13 @@
 		if (action === 'escape') selectedFrom = null;
 		else if (action === 'undo') undoPartial();
 	}
+
+	function setPack(id: PackId) {
+		if (id === pack) return;
+		pack = id;
+		savePackId(id);
+		void loadNext();
+	}
 </script>
 
 <svelte:window onkeydown={onPlayKey} />
@@ -376,6 +390,11 @@
 				<option value="bot">Bot</option>
 				<option value="mixed">Mixed</option>
 			</select>
+			<PackPicker
+				value={pack}
+				onChange={setPack}
+				disabled={loading || animating || source !== 'ranked'}
+			/>
 			<select
 				class="speed"
 				aria-label="Quiz difficulty"
@@ -857,16 +876,17 @@
 			padding-top: env(safe-area-inset-top, 0);
 		}
 		.chrome {
-			display: grid;
-			grid-template-columns: auto minmax(0, 1fr) auto;
+			display: flex;
+			flex-wrap: wrap;
 			align-items: center;
-			gap: 0.35rem 0.45rem;
+			gap: 0.3rem 0.45rem;
 			padding: 0.35rem 0.55rem;
 			padding-left: max(0.55rem, env(safe-area-inset-left));
 			padding-right: max(0.55rem, env(safe-area-inset-right));
 			min-height: 0;
 		}
 		.brand {
+			flex: 1 1 auto;
 			min-width: 0;
 			gap: 0.35rem;
 		}
@@ -874,24 +894,30 @@
 			font-size: 1.05rem;
 		}
 		.hud {
-			min-width: 0;
-			width: auto;
-			justify-self: center;
+			order: 3;
+			flex: 1 1 100%;
+			width: 100%;
 		}
 		.hud-card {
-			width: auto;
+			width: 100%;
 			max-width: 100%;
-			justify-content: center;
+			justify-content: space-between;
 			border-radius: 10px;
-			padding: 0.28rem 0.55rem;
+			padding: 0.18rem 0.55rem;
 			gap: 0.4rem;
 			overflow: hidden;
 		}
+		.hud-card.quiet span {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
 		.actions {
+			flex: 0 0 auto;
 			flex-wrap: wrap;
 			justify-content: flex-end;
 			gap: 0.35rem;
-			margin-left: 0;
+			margin-left: auto;
 		}
 		.new,
 		.ghost,

@@ -146,6 +146,23 @@ func TestQuizNext(t *testing.T) {
 			status:  http.StatusBadRequest,
 			wantErr: "want core or advanced",
 		},
+		{
+			name:   "ranked empty holding pack",
+			path:   "/api/v1/quiz/next?source=ranked&family=holding",
+			status: http.StatusNoContent,
+		},
+		{
+			name:    "unknown family",
+			path:    "/api/v1/quiz/next?source=ranked&family=olive",
+			status:  http.StatusBadRequest,
+			wantErr: "want holding, backgame, or prime",
+		},
+		{
+			name:    "family is ranked only",
+			path:    "/api/v1/quiz/next?source=mine&family=holding",
+			status:  http.StatusBadRequest,
+			wantErr: "family is only for ranked",
+		},
 	}
 
 	for _, tc := range cases {
@@ -208,6 +225,38 @@ func TestQuizNextRankedReadsCuratedBank(t *testing.T) {
 	}
 	if got.ID == 0 || got.XGID != quizOpeningXGID() || got.Dice != [2]int{3, 1} {
 		t.Fatalf("got %+v, want curated opening position with its bank id", got)
+	}
+
+	miss := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&family=holding", nil)
+	if miss.Code != http.StatusNoContent {
+		t.Fatalf("untagged holding %d %s", miss.Code, miss.Body.Bytes())
+	}
+}
+
+func TestQuizNextRankedFamily(t *testing.T) {
+	h := newHistoryHandler(t, func(t *testing.T, database *db.DB) {
+		t.Helper()
+		if err := database.AddQuizPosition(quizOpeningXGID(), [2]int{3, 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := database.SetQuizPositionFamily(quizOpeningXGID(), [2]int{3, 1}, "holding"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	rec := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&family=holding", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("holding %d %s", rec.Code, rec.Body.Bytes())
+	}
+	var got quizNextResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.XGID != quizOpeningXGID() || got.Dice != [2]int{3, 1} {
+		t.Fatalf("got %+v", got)
+	}
+	miss := doJSON(t, h, http.MethodGet, "/api/v1/quiz/next?source=ranked&family=prime", nil)
+	if miss.Code != http.StatusNoContent {
+		t.Fatalf("prime %d %s", miss.Code, miss.Body.Bytes())
 	}
 }
 
