@@ -2,6 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import Board from '$lib/components/Board.svelte';
 	import BotPicker from '$lib/components/BotPicker.svelte';
+	import ColorPicker from '$lib/components/ColorPicker.svelte';
 	import HistoryPanel from '$lib/components/HistoryPanel.svelte';
 	import RatingsPanel from '$lib/components/RatingsPanel.svelte';
 	import ThemePicker from '$lib/components/ThemePicker.svelte';
@@ -31,6 +32,7 @@
 		awaitingRoll,
 		canOfferDouble,
 		diceRolled,
+		humanSide,
 		matchHudLine,
 		shouldAutoRoll
 	} from '$lib/cube';
@@ -131,6 +133,7 @@
 	let drillCard = $state(null as BlunderCard | null);
 	let drillEmpty = $state('');
 	let difficulty = $state('ply2-full' as Difficulty);
+	let humanColor = $state('white' as 'white' | 'black');
 	let matchLength = $state(0);
 	let xgidInput = $state('');
 	let xgidOpen = $state(false);
@@ -207,12 +210,14 @@
 		return () => clearGradeTimer();
 	});
 
+	const liveYou = $derived(humanSide(game?.humanColor ?? humanColor));
+	const liveBot = $derived(liveYou === 'black' ? 'white' : 'black');
 	const yourTurn = $derived(
 		analyzeOpen
 			? !!analyzeBoard && !analyzeBusy && !animating && !analyzeResult && !analyzeGameOver
 			: trainerOpen
 				? !loading && !animating && !trainerResult && !!drillCard
-				: !!game && !game.gameOver && game.turn === 'white' && !loading && !animating
+				: !!game && !game.gameOver && game.turn === liveYou && !loading && !animating
 	);
 	const liveCanDouble = $derived(
 		yourTurn && !!game && canOfferDouble(game) && !analyzeOpen && !trainerOpen && !spectatorOpen
@@ -242,7 +247,18 @@
 	);
 	const spectatorFrame = $derived(spectator?.frames[spectatorIndex] ?? null);
 	const boardTurn = $derived(
-		spectatorOpen ? (spectatorFrame?.side ?? 'white') : analyzeOpen ? analyzeTurn : trainerOpen ? 'white' : diceOwner === 'bot' || (animating && !statusLine.startsWith('You')) ? 'black' : (game?.turn ?? 'white')
+		spectatorOpen
+			? (spectatorFrame?.side ?? 'white')
+			: analyzeOpen
+				? analyzeTurn
+				: trainerOpen
+					? 'white'
+					: diceOwner === 'bot' || (animating && !statusLine.startsWith('You'))
+						? liveBot
+						: (game?.turn ?? liveYou)
+	);
+	const boardHuman = $derived(
+		analyzeOpen || trainerOpen || spectatorOpen ? 'white' : liveYou
 	);
 	const boardDice = $derived(
 		spectatorOpen ? [...(spectatorFrame?.dice ?? [1, 1])] : analyzeOpen ? [analyzeD1, analyzeD2] : game || trainerOpen ? [...displayDice] : []
@@ -257,21 +273,33 @@
 
 	const pipW = $derived(local ? pipCount(local, 'white') : 0);
 	const pipB = $derived(local ? pipCount(local, 'black') : 0);
-	const pipDiff = $derived(pipB - pipW); // positive = you ahead in race
+	const pipYou = $derived(liveYou === 'black' ? pipB : pipW);
+	const pipBotN = $derived(liveYou === 'black' ? pipW : pipB);
+	const pipDiff = $derived(pipBotN - pipYou); // positive = you ahead in race
 	const pipTotal = $derived(Math.max(1, pipW + pipB));
-	const pipYouPct = $derived(Math.round((pipB / pipTotal) * 100)); // more bot pips ⇒ you “ahead” bar
+	const pipYouPct = $derived(Math.round((pipBotN / pipTotal) * 100)); // more bot pips ⇒ you “ahead” bar
 
-	// Live equity while you hop; server equity after full turns
+	function fromYourSeat(whiteView: number): number {
+		return liveYou === 'black' ? -whiteView : whiteView;
+	}
+
+	// Live equity while you hop; server equity after full turns (White view, flipped for Black)
 	const liveEquity = $derived(
 		local
-			? partial.length > 0
-				? equityEstimate(local)
-				: (game?.equity ?? equityEstimate(local))
+			? fromYourSeat(
+					partial.length > 0 ? equityEstimate(local) : (game?.equity ?? equityEstimate(local))
+				)
 			: 0
 	);
 	const liveWinPct = $derived(
-		partial.length > 0 ? winPctFromEquity(liveEquity) : (game?.winPct ?? winPctFromEquity(liveEquity))
+		partial.length > 0
+			? winPctFromEquity(liveEquity)
+			: liveYou === 'black'
+				? 100 - (game?.winPct ?? winPctFromEquity(-liveEquity))
+				: (game?.winPct ?? winPctFromEquity(liveEquity))
 	);
+	const liveGammon = $derived(liveYou === 'black' ? game?.loseGammon : game?.gammon);
+	const liveBg = $derived(liveYou === 'black' ? game?.loseBg : game?.bg);
 	const pureRace = $derived(!!local && local.barWhite === 0 && local.barBlack === 0 && (() => {
 		let furthestWhite = 0, furthestBlack = 25;
 		for (let p = 1; p <= 24; p++) { if (local!.points[p] > 0) furthestWhite = Math.max(furthestWhite, p); if (local!.points[p] < 0) furthestBlack = Math.min(furthestBlack, p); }
@@ -303,6 +331,7 @@
 			const saved = localStorage.getItem('pip-bot-v1');
 			if (saved && BOTS.some((b) => b.id === saved)) difficulty = saved as Difficulty;
 			if (localStorage.getItem('pip-match-v1') === '7') matchLength = 7;
+			if (localStorage.getItem('pip-color-v1') === 'black') humanColor = 'black';
 		} catch { /* ignore */ }
 		drillBank = loadBank();
 		local = startingBoard();
@@ -429,7 +458,7 @@
 	}
 
 	function animateFly(play: Play, color: 'w' | 'b', reverse = false, toBar = false): Promise<void> {
-		const isBot = color === 'b';
+		const isBot = (color === 'b') === (liveYou === 'white');
 		const safetyMs = reverse ? 900 : isBot ? 1600 : 1100;
 		return new Promise((resolve) => {
 			flyId += 1;
@@ -444,7 +473,7 @@
 
 	async function playSequence(plays: Play[], side: 'white' | 'black', board: LocalBoard) {
 		const color = side === 'white' ? 'w' : 'b';
-		const isBot = side === 'black';
+		const isBot = side !== liveYou;
 		let b = cloneBoard(board);
 		for (const p of plays) {
 			const captured =
@@ -484,16 +513,15 @@
 		statusLine = 'Starting…';
 		try {
 			try { localStorage.setItem('pip-bot-v1', difficulty); } catch { /* ignore */ }
-			const startOpts =
-				(seed != null && seed !== '') || matchLength > 0
-					? {
-							...(seed != null && seed !== '' ? { seed } : {}),
-							...(matchLength > 0 ? { matchLength } : {})
-						}
-					: undefined;
+			try { localStorage.setItem('pip-color-v1', humanColor); } catch { /* ignore */ }
+			const startOpts = {
+				...(seed != null && seed !== '' ? { seed } : {}),
+				...(matchLength > 0 ? { matchLength } : {}),
+				humanColor
+			};
 			const g = await withRoll(await startGame(difficulty, startOpts));
 			game = g;
-			equityTrail = [g.equity ?? 0];
+			equityTrail = [fromYourSeat(g.equity ?? 0)];
 			// If bot moved first, animate from opening with bot's dice
 			if (g.botTurns?.length || g.lastBotPlays?.length) {
 				local = startingBoard();
@@ -553,8 +581,8 @@
 		statusLine = canOfferDouble(g) ? 'Double or roll' : awaitingRoll(g) ? 'Roll' : '';
 	}
 
-	function whiteCannotMove(g: GameState): boolean {
-		if (g.gameOver || g.turn !== 'white') return false;
+	function humanCannotMove(g: GameState): boolean {
+		if (g.gameOver || g.turn !== humanSide(g.humanColor)) return false;
 		if (!g.dice[0] || !g.dice[1]) return false;
 		if (g.canMove === false) return true;
 		const moves = g.legalMoves ?? [];
@@ -598,7 +626,7 @@
 			diceRollId += 1;
 			statusLine = `Bot rolls ${displayDice[0]}–${displayDice[1]}`;
 			await sleep(400);
-			if (turn.plays?.length) board = await playSequence(turn.plays, 'black', board);
+			if (turn.plays?.length) board = await playSequence(turn.plays, liveBot, board);
 			else {
 				await holdLivePass('bot');
 			}
@@ -609,7 +637,7 @@
 	async function autoPassIfNeeded() {
 		// If you (or chained after bot) cannot move, pass until you can or game ends
 		let guard = 0;
-		while (game && whiteCannotMove(game) && guard < 32) {
+		while (game && humanCannotMove(game) && guard < 32) {
 			guard++;
 			await holdLivePass('you');
 			const after = local ? cloneBoard(local) : null;
@@ -636,7 +664,7 @@
 			partial = [];
 			selectedFrom = null;
 			game = g;
-			equityTrail = [...equityTrail, g.equity ?? 0];
+			equityTrail = [...equityTrail, fromYourSeat(g.equity ?? 0)];
 			if (g.gameOver) {
 				resultOpen = true;
 				void harvestBlunders();
@@ -682,7 +710,7 @@
 			g = await withRoll(g);
 			const nextMatchGame = !!(prevGameNo != null && g.match && g.match.game !== prevGameNo);
 			game = g;
-			equityTrail = [...equityTrail, g.equity ?? 0];
+			equityTrail = [...equityTrail, fromYourSeat(g.equity ?? 0)];
 			if (g.gameOver) {
 				resultOpen = true;
 				void harvestBlunders();
@@ -878,9 +906,9 @@
 		try {
 			for (const play of chain) {
 				statusLine = `You: ${formatPlay(play)}`;
-				await animateFly(play, 'w');
+				await animateFly(play, liveYou === 'black' ? 'b' : 'w');
 				if (!local) break;
-				local = applyPlay(local, play, 'white');
+				local = applyPlay(local, play, liveYou);
 				fly = null;
 				nextPartial = [...nextPartial, play];
 				partial = nextPartial;
@@ -936,7 +964,7 @@
 		const rev: Play = { from: last.to, to: last.from };
 
 		try {
-			await animateFly(rev, 'w', true);
+			await animateFly(rev, liveYou === 'black' ? 'b' : 'w', true);
 			// Rebuild board from server start-of-turn + remaining partial
 			local = applyPlays(fromGame(game), nextPartial);
 			fly = null;
@@ -1340,7 +1368,7 @@
 		selectedFrom = null;
 		partial = [];
 		try {
-			const g = await withRoll(await loadXGID(raw, difficulty));
+			const g = await withRoll(await loadXGID(raw, difficulty, humanColor));
 			game = g;
 			local = fromGame(g);
 			showTurnDice(g);
@@ -1425,11 +1453,11 @@
 			{:else if game && local}
 				<div class="hud-card" title="Pip race and cubeless money equity (W + G + BG − opponent)">
 					<div class="race">
-						<span class="you-lab">You <b>{pipW}</b></span>
+						<span class="you-lab">You <b>{pipYou}</b></span>
 						<div class="race-bar">
 							<div class="race-you" style:width="{pipYouPct}%"></div>
 						</div>
-						<span class="bot-lab">Bot <b>{pipB}</b></span>
+						<span class="bot-lab">Bot <b>{pipBotN}</b></span>
 						<span class="race-mid">{raceLabel()}</span>
 					</div>
 					<span class="hud-split" aria-hidden="true"></span>
@@ -1442,9 +1470,9 @@
 							{formatEquity(liveEquity)}
 						</span>
 						<span class="eq-pct" title="Chance you win, including gammons">{liveWinPct.toFixed(0)}%</span>
-						{#if game && !partial.length && game.gammon != null}
-							<span class="eq-wgb" title={formatWGB(game.win, game.gammon, game.bg)}
-								>G {(game.gammon * 100).toFixed(0)}% · BG {((game.bg ?? 0) * 100).toFixed(0)}%</span
+						{#if game && !partial.length && liveGammon != null}
+							<span class="eq-wgb" title={formatWGB(liveYou === 'black' ? 1 - (game.win ?? 0) : game.win, liveGammon, liveBg)}
+								>G {(liveGammon * 100).toFixed(0)}% · BG {((liveBg ?? 0) * 100).toFixed(0)}%</span
 							>
 						{/if}
 					</div>
@@ -1507,6 +1535,19 @@
 				<option value="0">Money</option>
 				<option value="7">7-pt</option>
 			</select>
+			<ColorPicker
+				value={humanColor}
+				onChange={(id) => {
+					if (id === humanColor) {
+						if (!game || game.gameOver) void newGame();
+						return;
+					}
+					humanColor = id;
+					try { localStorage.setItem('pip-color-v1', id); } catch { /* ignore */ }
+					void newGame();
+				}}
+				disabled={loading || animating}
+			/>
 			<BotPicker
 				value={difficulty}
 				onChange={(id) => {
@@ -1784,7 +1825,7 @@
 				analysisBestPoints={analyzeOpen ? analysisBestPoints : []}
 				analysisPlayedPoints={analyzeOpen ? analysisPlayedPoints : []}
 				turn={boardTurn}
-				youOnRoll={analyzeOpen}
+				humanColor={boardHuman}
 				gameOver={spectatorOpen ? spectatorIndex === (spectator?.frames.length ?? 1) - 1 : analyzeOpen ? analyzeGameOver : trainerOpen ? false : !!game?.gameOver}
 				disabled={spectatorOpen || !yourTurn || liveAwaitingRoll}
 				{fly}

@@ -28,6 +28,8 @@ describe('diceLiveText', () => {
 	it('announces the roll and whose dice they are', () => {
 		expect(diceLiveText([3, 1], [], 'white')).toBe('You roll 3 and 1');
 		expect(diceLiveText([6, 6], [], 'black')).toBe('Bot rolls 6 and 6');
+		expect(diceLiveText([3, 1], [], 'black', 'black')).toBe('You roll 3 and 1');
+		expect(diceLiveText([6, 6], [], 'white', 'black')).toBe('Bot rolls 6 and 6');
 		expect(diceLiveText([0, 0])).toBe('No dice');
 		expect(diceLiveText([5, 2], [true, false], 'white')).toBe('You roll 5 and 2, 1 used');
 	});

@@ -24,4 +24,10 @@ describe('resigned result copy', () => {
 		expect(resultShareTitle({ winner: 'white' })).toBe('Victory');
 		expect(resultShareTitle({ winner: 'black' })).toBe('Game complete');
 	});
+
+	it('treats a Black-seat win as yours', () => {
+		expect(resultHeadline({ winner: 'black', humanColor: 'black', botName: 'Ply-2' })).toBe('You won');
+		expect(resultHeadline({ winner: 'white', humanColor: 'black', botName: 'Ply-2' })).toBe('Ply-2 won');
+		expect(resultShareTitle({ winner: 'black', humanColor: 'black' })).toBe('Victory');
+	});
 });

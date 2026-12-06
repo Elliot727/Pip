@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	mrand "math/rand"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,11 +32,13 @@ type Session struct {
 	// LastBotDice is the roll the bot actually played (or passed on) this half-turn.
 	// Separate from Board.Dice, which is always the side currently to move.
 	LastBotDice [2]int8 `json:"-"`
-	// BotTurns contains every Black half-turn resolved by the latest request.
-	// Usually this has one item; forced White passes can produce several.
+	// BotTurns contains every bot half-turn resolved by the latest request.
+	// Usually this has one item; forced human passes can produce several.
 	BotTurns         []BotTurn `json:"-"`
 	pendingWhitePass *[2]int8  `json:"-"`
-	HumanTurn        bool      `json:"humanTurn"` // white is human
+	HumanTurn        bool      `json:"humanTurn"`
+	// Human is the colour the person plays. White is the default.
+	Human bg.Color `json:"-"`
 
 	// Persistent move log (custom binary via gamelog).
 	LogHeader gamelog.Header  `json:"-"`
@@ -106,7 +109,7 @@ type State struct {
 	OffWhite int8     `json:"offWhite"`
 	OffBlack int8     `json:"offBlack"`
 	Turn     string   `json:"turn"`
-	// Dice is the roll for the side currently to move (usually you, white).
+	// Dice is the roll for the side currently to move.
 	Dice       [2]int8   `json:"dice"`
 	Remaining  []int8    `json:"remaining"`
 	LegalMoves []bg.Move `json:"legalMoves"`
@@ -245,16 +248,42 @@ func hasRealMoves(b *bg.Board) bool {
 	return !cannotMove(b)
 }
 
-// Start creates a new game. Human is White. Opening: both roll; higher starts with those dice.
+func (sess *Session) human() bg.Color {
+	if sess.Human == bg.Black {
+		return bg.Black
+	}
+	return bg.White
+}
+
+func (sess *Session) botColor() bg.Color {
+	return sess.human().Opp()
+}
+
+func ParseHumanColor(s string) (bg.Color, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "white":
+		return bg.White, nil
+	case "black":
+		return bg.Black, nil
+	default:
+		return bg.None, fmt.Errorf("humanColor must be white or black")
+	}
+}
+
+// Start creates a new game. human is White unless it is Black.
+// Opening: both roll; higher starts with those dice.
 // seed, when non-nil, fixes this game's dice. A nil seed chooses a random one.
 // matchLength 0 is a money game. A positive length starts a match at 0–0.
 // The usual match to request is 7. Crawford is on: a 1-point match starts as Crawford.
-func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int) (*Session, error) {
+func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int, human bg.Color) (*Session, error) {
 	if !diff.Valid() {
 		diff = bg.DiffPly2Full
 	}
 	if matchLength < 0 {
 		matchLength = 0
+	}
+	if human != bg.Black {
+		human = bg.White
 	}
 	chosen := int64(seedFromCrypto())
 	if seed != nil {
@@ -271,6 +300,7 @@ func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int) (*Sessio
 		BotName: bot.Name(),
 		Seed:    chosen,
 		rng:     newDiceRNG(chosen),
+		Human:   human,
 	}
 	if matchLength > 0 {
 		sess.MatchLength = matchLength
@@ -315,29 +345,36 @@ func (sess *Session) dealOpening() string {
 	var msg string
 	// Opening: each side rolls one die; winner plays both as their first turn
 	// (standard backgammon — not the same as sharing rolls every turn).
+	youDie, botDie := dW, dB
+	if sess.human() == bg.Black {
+		youDie, botDie = dB, dW
+	}
 	if dW > dB {
 		first = bg.White
 		board.Turn = bg.White
 		board.SetDice(dW, dB)
-		msg = fmt.Sprintf(
-			"Opening (one die each): you %d · bot %d — you start with %d–%d. Later turns: full independent rolls. [%s]",
-			dW, dB, dW, dB, sess.BotName,
-		)
 	} else {
 		first = bg.Black
 		board.Turn = bg.Black
 		board.SetDice(dB, dW)
+	}
+	if first == sess.human() {
+		msg = fmt.Sprintf(
+			"Opening (one die each): you %d · bot %d — you start with %d–%d. Later turns: full independent rolls. [%s]",
+			youDie, botDie, youDie, botDie, sess.BotName,
+		)
+	} else {
 		msg = fmt.Sprintf(
 			"Opening (one die each): you %d · bot %d — bot starts with %d–%d. Later turns: full independent rolls. [%s]",
-			dW, dB, dB, dW, sess.BotName,
+			youDie, botDie, botDie, youDie, sess.BotName,
 		)
 	}
 	sess.Board = board
-	sess.HumanTurn = board.Turn == bg.White
+	sess.HumanTurn = board.Turn == sess.human()
 	sess.TurnDice = board.Dice
 	sess.LastBot = nil
 	sess.LastBotDice = [2]int8{}
-	if board.Turn == bg.Black {
+	if board.Turn == sess.botColor() {
 		sess.LastBotDice = board.Dice
 	}
 	sess.initLog(dW, dB, first)
@@ -385,10 +422,14 @@ func (sess *Session) XGID() string {
 	return bg.EncodeXGID(&b)
 }
 
-// LoadXGID starts (or resets) a session from an XGID position, human to play if on roll.
-func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
+// LoadXGID starts (or resets) a session from an XGID position.
+// human is White unless it is Black. If the bot is on roll, it plays through.
+func (s *Store) LoadXGID(xgid string, diff bg.Difficulty, human bg.Color) (*Session, error) {
 	if !diff.Valid() {
 		diff = bg.DiffPly2Full
+	}
+	if human != bg.Black {
+		human = bg.White
 	}
 	board, err := bg.ParseXGID(xgid)
 	if err != nil {
@@ -405,9 +446,10 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 		bot:     bot,
 		Seed:    chosen,
 		rng:     newDiceRNG(chosen),
+		Human:   human,
 	}
-	// A side with no dice may double before rolling. White waits for
-	// /double or /roll. Black decides in resolveTurnsLocked.
+	// A side with no dice may double before rolling. The human waits for
+	// /double or /roll. The bot decides in resolveTurnsLocked.
 	// Opening dice unknown — store turn die as open
 	openW, openB := board.Dice[0], board.Dice[1]
 	if board.Turn == bg.Black {
@@ -416,12 +458,12 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 	sess.Board = board
 	sess.BotName = bot.Name()
 	sess.adoptMatch()
-	sess.Message = fmt.Sprintf("Loaded XGID. [%s] You are White.", bot.Name())
-	sess.HumanTurn = board.Turn == bg.White
+	sess.Message = fmt.Sprintf("Loaded XGID. [%s] You are %s.", bot.Name(), sess.human())
+	sess.HumanTurn = board.Turn == sess.human()
 	sess.TurnDice = board.Dice
 	sess.initLog(openW, openB, board.Turn)
 	sess.LogHeader.BotLevel = uint8(diff)
-	if board.Turn == bg.Black {
+	if board.Turn == sess.botColor() {
 		sess.LastBotDice = board.Dice
 	}
 
@@ -429,7 +471,7 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty) (*Session, error) {
 	s.sweepLocked(time.Now())
 	s.byID[sess.ID] = sess
 	// If bot to move, play through until human
-	if board.Turn == bg.Black {
+	if board.Turn == sess.botColor() {
 		s.resolveTurnsLocked(sess)
 	}
 	if err := s.persist(sess, "playing"); err != nil {
@@ -460,7 +502,7 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 	if sess.GameOver {
 		return nil, fmt.Errorf("game is over")
 	}
-	if sess.Board.Turn != bg.White {
+	if sess.Board.Turn != sess.human() {
 		return nil, fmt.Errorf("not your turn")
 	}
 	if sess.Board.Dice[0] < 1 || sess.Board.Dice[1] < 1 {
@@ -480,7 +522,7 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 		}
 		sess.Board.Remaining = nil
 		sess.Message = "You cannot move — pass."
-		sess.appendPass(bg.White, turnDice[0], turnDice[1])
+		sess.appendPass(sess.human(), turnDice[0], turnDice[1])
 	} else {
 		before := bg.Cubeless(&sess.Board)
 		decision := len(sess.Board.LegalMoves()) > 1
@@ -492,7 +534,7 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 			return nil, err
 		}
 		sess.Message = "You moved."
-		sess.appendTurn(bg.White, turnDice[0], turnDice[1], m.Plays, before, decision, &analysis)
+		sess.appendTurn(sess.human(), turnDice[0], turnDice[1], m.Plays, before, decision, &analysis)
 		if decision {
 			g := &MoveGrade{
 				Label:      bg.GradeLabel(analysis.EquityLoss),
@@ -517,13 +559,17 @@ func (s *Store) ApplyHuman(id string, m bg.Move) (*Session, error) {
 	sess.LastBot = nil
 	if w := sess.Board.Winner(); w != bg.None {
 		sess.finishCheckers(w)
-		sess.Message = "You win!"
+		if w == sess.human() {
+			sess.Message = "You win!"
+		} else {
+			sess.Message = "Bot wins."
+		}
 		s.endGameLocked(sess)
 		return sess, nil
 	}
 
 	// Bot may double before rolling. resolveTurnsLocked rolls if it does not.
-	sess.Board.Turn = bg.Black
+	sess.Board.Turn = sess.botColor()
 	sess.Board.Dice = [2]int8{}
 	sess.Board.Remaining = nil
 	sess.LastBotDice = [2]int8{}
@@ -557,7 +603,7 @@ func (s *Store) Resign(id string) (*Session, error) {
 	}
 	sess.GameOver = true
 	sess.HumanTurn = false
-	sess.Winner = bg.Black.String()
+	sess.Winner = sess.botColor().String()
 	sess.Result = "resigned"
 	sess.Points = sess.Board.CubeStake()
 	sess.Message = "You resigned."
@@ -589,7 +635,7 @@ func (s *Store) endGameLocked(sess *Session) {
 		sess.GameOver = true
 		sess.HumanTurn = false
 		lead := "You win"
-		if sess.Winner == bg.Black.String() {
+		if sess.Winner == sess.botColor().String() {
 			lead = "Bot wins"
 		}
 		if sess.Result == "resigned" {
@@ -621,7 +667,7 @@ func (s *Store) endGameLocked(sess *Session) {
 	sess.pendingWhitePass = nil
 	sess.LastGrade = nil
 	who := "You score"
-	if winner == bg.Black.String() {
+	if winner == sess.botColor().String() {
 		who = "Bot scores"
 	}
 	note := ""
@@ -656,7 +702,7 @@ func (s *Store) finishLocked(sess *Session) {
 	delete(s.byID, sess.ID)
 }
 
-// recordHumanResult updates Glicko-2 for human (White) vs the bot (Black).
+// recordHumanResult updates Glicko-2 for the human vs the bot.
 // Money games are one result. A match is one period of every finished game.
 func (s *Store) recordHumanResult(sess *Session) {
 	if s.db == nil || sess.Winner == "" || sess.Winner == "none" {
@@ -667,9 +713,13 @@ func (s *Store) recordHumanResult(sess *Session) {
 		winners = []string{sess.Winner}
 	}
 	botID := rating.BotID(sess.Diff)
+	whiteID, blackID := rating.HumanID, botID
+	if sess.human() == bg.Black {
+		whiteID, blackID = botID, rating.HumanID
+	}
 	// Snapshot human rating before for delta display
 	before, _ := s.db.GetRating(rating.HumanID)
-	if err := rating.ApplyPeriod(s.db, rating.HumanID, botID, winners, "human", true); err != nil {
+	if err := rating.ApplyPeriod(s.db, whiteID, blackID, winners, "human", true); err != nil {
 		log.Printf("apply match: game %s player %s: %v", sess.ID, rating.HumanID, err)
 		return
 	}
@@ -697,7 +747,7 @@ func ratingHistoryResult(sess *Session) string {
 	if sess.Result == "resigned" {
 		return "resigned"
 	}
-	if sess.Winner == bg.White.String() {
+	if sess.Winner == sess.human().String() {
 		return "win"
 	}
 	return "loss"
@@ -710,9 +760,9 @@ func pendingDoubleLabel(c bg.Color) string {
 	return ""
 }
 
-// beginWhiteTurn hands the turn to White with no dice, so they may double or roll.
-func beginWhiteTurn(sess *Session) {
-	sess.Board.Turn = bg.White
+// beginHumanTurn hands the turn to the human with no dice, so they may double or roll.
+func beginHumanTurn(sess *Session) {
+	sess.Board.Turn = sess.human()
 	sess.Board.Dice = [2]int8{}
 	sess.Board.Remaining = nil
 	sess.TurnDice = [2]int8{}
@@ -720,7 +770,7 @@ func beginWhiteTurn(sess *Session) {
 }
 
 // resolveTurnsLocked runs from the current side-to-move.
-// Black may double before rolling, then rolls and plays. White's turn is
+// The bot may double before rolling, then rolls and plays. The human's turn is
 // returned with no dice unless dice were already on the board (the opening
 // roll). Call with mu held.
 func (s *Store) resolveTurnsLocked(sess *Session) {
@@ -728,14 +778,14 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 	for i := 0; i < 64 && !sess.GameOver; i++ {
 		turn := sess.Board.Turn
 
-		if turn == bg.Black {
+		if turn == sess.botColor() {
 			if sess.Board.Dice[0] < 1 || sess.Board.Dice[1] < 1 {
 				if sess.PendingDouble != bg.None {
 					sess.HumanTurn = true
 					return
 				}
 				if s.botDoubles(sess) {
-					sess.PendingDouble = bg.Black
+					sess.PendingDouble = sess.botColor()
 					sess.HumanTurn = true
 					sess.Message += " Bot doubles."
 					return
@@ -752,8 +802,8 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 				sess.appendBotResolution(sess.TurnDice, []bg.Play{})
 				sess.Board.Remaining = nil
 				sess.Message += " Bot cannot move — pass."
-				sess.appendPass(bg.Black, sess.TurnDice[0], sess.TurnDice[1])
-				beginWhiteTurn(sess)
+				sess.appendPass(sess.botColor(), sess.TurnDice[0], sess.TurnDice[1])
+				beginHumanTurn(sess)
 				return
 			}
 			// Bot plays with LastBotDice already set
@@ -762,25 +812,25 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 				sess.appendEnd()
 				return
 			}
-			beginWhiteTurn(sess)
+			beginHumanTurn(sess)
 			return
 		}
 
-		// White to act. No dice yet: wait for /double or /roll.
+		// Human to act. No dice yet: wait for /double or /roll.
 		if sess.Board.Dice[0] < 1 || sess.Board.Dice[1] < 1 {
-			beginWhiteTurn(sess)
+			beginHumanTurn(sess)
 			return
 		}
 
-		// White's turn, dice already rolled (opening, or /roll).
+		// Human's turn, dice already rolled (opening, or /roll).
 		sess.TurnDice = sess.Board.Dice
 		if cannotMove(&sess.Board) {
 			sess.Board.Remaining = nil
 			sess.Message += " You cannot move — pass."
-			sess.appendPass(bg.White, sess.TurnDice[0], sess.TurnDice[1])
+			sess.appendPass(sess.human(), sess.TurnDice[0], sess.TurnDice[1])
 			passDice := sess.TurnDice
 			sess.pendingWhitePass = &passDice
-			sess.Board.Turn = bg.Black
+			sess.Board.Turn = sess.botColor()
 			sess.Board.Dice = [2]int8{}
 			sess.Board.Remaining = nil
 			sess.LastBotDice = [2]int8{}
@@ -788,14 +838,14 @@ func (s *Store) resolveTurnsLocked(sess *Session) {
 			continue
 		}
 
-		// White can move — wait for human
+		// Human can move — wait for them
 		sess.HumanTurn = true
 		return
 	}
 	// Safety: give human the turn even if loop cap hit. Do not roll for them.
 	if !sess.GameOver {
-		if sess.Board.Turn != bg.White || sess.Board.Dice[0] < 1 || sess.Board.Dice[1] < 1 {
-			beginWhiteTurn(sess)
+		if sess.Board.Turn != sess.human() || sess.Board.Dice[0] < 1 || sess.Board.Dice[1] < 1 {
+			beginHumanTurn(sess)
 			return
 		}
 		sess.HumanTurn = true
@@ -808,7 +858,7 @@ func (s *Store) applyBotTurn(sess *Session) {
 		sess.LastBot = nil
 		sess.appendBotResolution(dice, []bg.Play{})
 		sess.Board.Remaining = nil
-		sess.appendPass(bg.Black, dice[0], dice[1])
+		sess.appendPass(sess.botColor(), dice[0], dice[1])
 		return
 	}
 	before := bg.Cubeless(&sess.Board)
@@ -820,17 +870,17 @@ func (s *Store) applyBotTurn(sess *Session) {
 		sess.appendBotResolution(dice, []bg.Play{})
 		sess.Board.Remaining = nil
 		sess.Message += " Bot passes."
-		sess.appendPass(bg.Black, dice[0], dice[1])
+		sess.appendPass(sess.botColor(), dice[0], dice[1])
 		return
 	}
 	sess.LastBot = append([]bg.Play(nil), m.Plays...)
 	sess.appendBotResolution(dice, m.Plays)
 	sess.Board.ApplyMoveForced(m)
 	sess.Message += " Bot moved."
-	sess.appendTurn(bg.Black, dice[0], dice[1], m.Plays, before, decision, nil)
+	sess.appendTurn(sess.botColor(), dice[0], dice[1], m.Plays, before, decision, nil)
 	if w := sess.Board.Winner(); w != bg.None {
 		sess.finishCheckers(w)
-		if w == bg.Black {
+		if w == sess.botColor() {
 			sess.Message = "Bot wins."
 		} else {
 			sess.Message = "You win!"
@@ -852,7 +902,7 @@ func (s *Store) Public(sess *Session) State {
 	b := sess.Board
 	legal := []bg.Move{}
 	can := false
-	if !sess.GameOver && b.Turn == bg.White && b.Dice[0] >= 1 && b.Dice[1] >= 1 {
+	if !sess.GameOver && b.Turn == sess.human() && b.Dice[0] >= 1 && b.Dice[1] >= 1 {
 		legal = b.LegalMoves()
 		can = hasRealMoves(&b)
 		// Always expose a pass option when stuck
@@ -886,7 +936,7 @@ func (s *Store) Public(sess *Session) State {
 		BotTurns:      append([]BotTurn(nil), sess.BotTurns...),
 		PipWhite:      b.PipCount(bg.White),
 		PipBlack:      b.PipCount(bg.Black),
-		HumanColor:    "white",
+		HumanColor:    sess.human().String(),
 		CanMove:       can,
 		Equity:        eq,
 		WinPct:        winPct,

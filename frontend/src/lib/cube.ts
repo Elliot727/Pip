@@ -21,7 +21,13 @@ export type CubeView = {
 	dice?: number[];
 	gameOver?: boolean;
 	match?: MatchState | null;
+	/** Side the person plays. Omitted is White. */
+	humanColor?: string;
 };
+
+export function humanSide(color?: string): 'white' | 'black' {
+	return color === 'black' ? 'black' : 'white';
+}
 
 export function normalizedCubeValue(value?: number): number {
 	if (!value || value < 1) return 1;
@@ -37,21 +43,23 @@ export function diceRolled(dice?: number[]): boolean {
 	return !!dice && dice[0] >= 1 && dice[1] >= 1;
 }
 
-/** White may offer before rolling: own the cube (or centre), not Crawford, not 64. */
+/** The person may offer before rolling: own the cube (or centre), not Crawford, not 64. */
 export function canOfferDouble(g: CubeView): boolean {
+	const you = humanSide(g.humanColor);
 	if (g.gameOver) return false;
-	if (g.turn !== 'white') return false;
+	if (g.turn !== you) return false;
 	if (diceRolled(g.dice)) return false;
 	if (g.pendingDouble) return false;
 	if (g.match?.crawford) return false;
 	if (normalizedCubeValue(g.cubeValue) >= CUBE_MAX) return false;
 	const owner = cubeOwnerOf(g.cubeOwner);
-	return owner === 'centre' || owner === 'white';
+	return owner === 'centre' || owner === you;
 }
 
-/** White to play, no dice, and a Roll (or Double) click is required. */
+/** Human to play, no dice, and a Roll (or Double) click is required. */
 export function awaitingRoll(g: CubeView): boolean {
-	if (g.gameOver || g.turn !== 'white') return false;
+	const you = humanSide(g.humanColor);
+	if (g.gameOver || g.turn !== you) return false;
 	if (diceRolled(g.dice)) return false;
 	if (g.pendingDouble) return false;
 	return true;

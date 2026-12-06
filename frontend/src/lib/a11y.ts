@@ -22,10 +22,21 @@ export function trayAriaLabel(side: 'you' | 'bot', off: number): string {
 	return `${who} off tray, ${off} of 15`;
 }
 
-export function diceLiveText(dice: number[], used: boolean[] = [], turn?: string): string {
+export function diceLiveText(
+	dice: number[],
+	used: boolean[] = [],
+	turn?: string,
+	humanColor?: string
+): string {
 	const faces = dice.filter((d) => d >= 1 && d <= 6);
 	if (faces.length < 2) return 'No dice';
-	const who = turn === 'black' ? 'Bot rolls' : 'You roll';
+	const you = humanColor === 'black' ? 'black' : 'white';
+	const who =
+		turn === 'black' || turn === 'white'
+			? turn === you
+				? 'You roll'
+				: 'Bot rolls'
+			: 'You roll';
 	const usedBit = used.some(Boolean)
 		? `, ${used.filter(Boolean).length} used`
 		: '';

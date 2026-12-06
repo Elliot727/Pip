@@ -255,7 +255,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 	return attachExactSeed(data as T, text);
 }
 
-export type StartGameOpts = { seed?: number | string; matchLength?: number };
+export type StartGameOpts = { seed?: number | string; matchLength?: number; humanColor?: 'white' | 'black' };
 
 const SEED_DIGITS = /^-?\d+$/;
 
@@ -284,20 +284,29 @@ export function startGamePayload(difficulty: Difficulty, opts?: StartGameOpts): 
 	const seed = seedDigits(opts?.seed);
 	const matchLength =
 		opts?.matchLength != null && opts.matchLength > 0 ? opts.matchLength : undefined;
-	if (seed == null && matchLength == null) return JSON.stringify({ difficulty });
+	const humanColor =
+		opts?.humanColor === 'black' || opts?.humanColor === 'white' ? opts.humanColor : undefined;
+	if (seed == null && matchLength == null && humanColor == null) return JSON.stringify({ difficulty });
 	const parts = [`"difficulty":${JSON.stringify(difficulty)}`];
 	if (seed != null) parts.push(`"seed":${seed}`);
 	if (matchLength != null) parts.push(`"matchLength":${matchLength}`);
+	if (humanColor != null) parts.push(`"humanColor":${JSON.stringify(humanColor)}`);
 	return `{${parts.join(',')}}`;
 }
 
 export function startGameBody(difficulty: Difficulty, opts?: StartGameOpts) {
-	const body: { difficulty: Difficulty; seed?: number | string; matchLength?: number } = {
+	const body: {
+		difficulty: Difficulty;
+		seed?: number | string;
+		matchLength?: number;
+		humanColor?: 'white' | 'black';
+	} = {
 		difficulty
 	};
 	const seed = seedDigits(opts?.seed);
 	if (seed != null) body.seed = seed;
 	if (opts?.matchLength != null && opts.matchLength > 0) body.matchLength = opts.matchLength;
+	if (opts?.humanColor === 'black' || opts?.humanColor === 'white') body.humanColor = opts.humanColor;
 	return body;
 }
 
@@ -317,10 +326,19 @@ export function resignGame(id: string) {
 	return req<GameState>(`/api/v1/game/${id}/resign`, { method: 'POST' });
 }
 
-export function loadXGID(xgid: string, difficulty: Difficulty = 'ply2-full') {
+export function loadXGID(
+	xgid: string,
+	difficulty: Difficulty = 'ply2-full',
+	humanColor?: 'white' | 'black'
+) {
+	const body: { xgid: string; difficulty: Difficulty; humanColor?: 'white' | 'black' } = {
+		xgid,
+		difficulty
+	};
+	if (humanColor === 'black' || humanColor === 'white') body.humanColor = humanColor;
 	return req<GameState>('/api/v1/game/xgid', {
 		method: 'POST',
-		body: JSON.stringify({ xgid, difficulty })
+		body: JSON.stringify(body)
 	});
 }
 
@@ -339,7 +357,7 @@ export function rollDice(id: string) {
 	return req<GameState>(`/api/v1/game/${id}/roll`, { method: 'POST' });
 }
 
-/** White offers the cube before rolling. The bot takes or drops immediately. */
+/** The person offers the cube before rolling. The bot takes or drops immediately. */
 export function doubleGame(id: string) {
 	return req<GameState>(`/api/v1/game/${id}/double`, { method: 'POST' });
 }

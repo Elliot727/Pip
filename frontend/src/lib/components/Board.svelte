@@ -24,6 +24,8 @@
 		analysisBestPoints?: number[];
 		analysisPlayedPoints?: number[];
 		turn: string;
+		/** Side the person sits. Black rotates the board so YOU stays at the bottom. */
+		humanColor?: 'white' | 'black';
 		gameOver: boolean;
 		disabled?: boolean;
 		/** Flying checker animation */
@@ -51,6 +53,7 @@
 		analysisBestPoints = [],
 		analysisPlayedPoints = [],
 		turn,
+		humanColor = 'white',
 		gameOver,
 		disabled = false,
 		fly = null,
@@ -68,7 +71,9 @@
 	const cubeSide = $derived(cubeOwnerOf(cubeOwner));
 	const cubeLabel = $derived(cubeFaceLabel(cubeFace, cubeSide, pendingDouble));
 	const showDice = $derived(dice[0] >= 1 && dice[1] >= 1);
-	const diceStatus = $derived(diceLiveText(dice, diceUsed, turn));
+	const youIsBlack = $derived(humanColor === 'black');
+	const yourTurn = $derived(turn === (youIsBlack ? 'black' : 'white'));
+	const diceStatus = $derived(diceLiveText(dice, diceUsed, turn, humanColor));
 	const barLabel = $derived(barAriaLabel(displayBar('w'), displayBar('b')));
 
 	function pointLabel(p: number): string {
@@ -81,10 +86,20 @@
 	const whiteLab = $derived(trayLabel('white', turn, youOnRoll));
 	const blackLab = $derived(trayLabel('black', turn, youOnRoll));
 
-	const topLeft = [13, 14, 15, 16, 17, 18];
-	const topRight = [19, 20, 21, 22, 23, 24];
-	const botLeft = [12, 11, 10, 9, 8, 7];
-	const botRight = [6, 5, 4, 3, 2, 1];
+	const topLeft = $derived(youIsBlack ? [12, 11, 10, 9, 8, 7] : [13, 14, 15, 16, 17, 18]);
+	const topRight = $derived(youIsBlack ? [6, 5, 4, 3, 2, 1] : [19, 20, 21, 22, 23, 24]);
+	const botLeft = $derived(youIsBlack ? [13, 14, 15, 16, 17, 18] : [12, 11, 10, 9, 8, 7]);
+	const botRight = $derived(youIsBlack ? [19, 20, 21, 22, 23, 24] : [6, 5, 4, 3, 2, 1]);
+	const youOffPoint = $derived(youIsBlack ? blackOff : whiteOff);
+	const botOffPoint = $derived(youIsBlack ? whiteOff : blackOff);
+	const youChk = $derived(youIsBlack ? 'b' : 'w');
+	const botChk = $derived(youIsBlack ? 'w' : 'b');
+	const youCubeSide = $derived(youIsBlack ? 'black' : 'white');
+	const botCubeSide = $derived(youIsBlack ? 'white' : 'black');
+	const youOffSlot = $derived(youIsBlack ? 'off-b' : 'off-w');
+	const botOffSlot = $derived(youIsBlack ? 'off-w' : 'off-b');
+	const youHome = $derived(youIsBlack ? 'points 19–24' : 'points 1–6');
+	const botHome = $derived(youIsBlack ? 'points 1–6' : 'points 19–24');
 
 	let rootEl: HTMLDivElement | undefined = $state();
 	let flyNode: HTMLDivElement | undefined = $state();
@@ -154,6 +169,8 @@
 
 	const offB = $derived(displayOff('b'));
 	const offW = $derived(displayOff('w'));
+	const youOff = $derived(youIsBlack ? offB : offW);
+	const botOffN = $derived(youIsBlack ? offW : offB);
 
 	function diePips(n: number): string[] {
 		const map: Record<number, string[]> = {
@@ -182,7 +199,7 @@
 	}
 
 	function isTopPoint(p: number): boolean {
-		return p >= 13 && p <= 24;
+		return topLeft.includes(p) || topRight.includes(p);
 	}
 
 	function stackStep(): number {
@@ -551,15 +568,15 @@
 				onpointerdown={(e) => onPointPointerDown(e, 0)}
 				onclick={(e) => onPointClick(e, 0)}
 			>
-				<span class="bar-half" data-slot="bar-b">
-					{#each Array(displayBar('b')) as _, j}
-						<span class="chk b bar-chk" class:flying-source={hiddenBarChecker('b', j)} data-bar-checker="b-{j}"></span>
+				<span class="bar-half" data-slot={youIsBlack ? 'bar-w' : 'bar-b'}>
+					{#each Array(displayBar(botChk)) as _, j}
+						<span class="chk {botChk} bar-chk" class:flying-source={hiddenBarChecker(botChk, j)} data-bar-checker="{botChk}-{j}"></span>
 					{/each}
 				</span>
 				<span class="bar-lab">BAR</span>
-				<span class="bar-half" data-slot="bar-w">
-					{#each Array(displayBar('w')) as _, j}
-						<span class="chk w bar-chk" class:flying-source={hiddenBarChecker('w', j)} data-bar-checker="w-{j}"></span>
+				<span class="bar-half" data-slot={youIsBlack ? 'bar-b' : 'bar-w'}>
+					{#each Array(displayBar(youChk)) as _, j}
+						<span class="chk {youChk} bar-chk" class:flying-source={hiddenBarChecker(youChk, j)} data-bar-checker="{youChk}-{j}"></span>
 					{/each}
 				</span>
 			</button>
@@ -609,7 +626,7 @@
 			{#if showDice}
 				<div
 					class="dice"
-					class:bot-roll={turn === 'black'}
+					class:bot-roll={!yourTurn}
 					role="status"
 					aria-live="polite"
 					aria-label={diceStatus}
@@ -625,15 +642,15 @@
 					{/key}
 				</div>
 			{/if}
-			{#if movesLeft > 0 && turn === 'white' && !gameOver}
+			{#if movesLeft > 0 && yourTurn && !gameOver}
 				<span class="moves">{movesLeft} left</span>
 			{/if}
-			<span class="pill" class:you={turn === 'white' && !gameOver} class:bot={turn === 'black' && !gameOver} role="status">
+			<span class="pill" class:you={yourTurn && !gameOver} class:bot={!yourTurn && !gameOver} role="status">
 				{#if gameOver}
 					GAME OVER
 				{:else if statusLine}
 					{statusLine}
-				{:else if turn === 'white'}
+				{:else if yourTurn}
 					YOUR MOVE
 				{:else}
 					BOT MOVING…
@@ -709,39 +726,40 @@
 		<button
 			type="button"
 			class="tray bot-tray"
-			class:glow={blackOff !== null}
-			data-slot="off-b"
-			aria-label={trayAriaLabel('bot', offB)}
+			class:glow={botOffPoint !== null}
+			data-slot={botOffSlot}
+			aria-label={trayAriaLabel('bot', botOffN)}
 			onclick={(e) => {
 				if (ignoreNextClick) {
 					ignoreNextClick = false;
 					e.preventDefault();
 					return;
 				}
-				if (blackOff !== null) onPoint(blackOff);
+				if (botOffPoint !== null) onPoint(botOffPoint);
 			}}
-			title={turn === 'black'
+			title={!yourTurn
 				? selectableTo.includes(0)
-					? 'Black bear off'
-					: 'Black bears off only when all checkers are in home (points 19–24)'
+					? 'Bot bear off'
+					: `Bot bears off only when all checkers are in home (${botHome})`
 				: undefined}
 		>
 			<span class="tray-lab">{blackLab}</span>
 			<div
 				class="tray-chks"
-				class:dense={offB > 5}
-				class:full={offB >= 12}
-				style:--n={offB}
+				class:dense={botOffN > 5}
+				class:full={botOffN >= 12}
+				style:--n={botOffN}
 				aria-hidden="true"
 			>
-				{#each Array(Math.min(offB, 15)) as _, j}
-					<span class="chk b" style:--j={j}></span>
+				{#each Array(Math.min(botOffN, 15)) as _, j}
+					<span class="chk {botChk}" style:--j={j}></span>
 				{/each}
 			</div>
 			<div class="tray-foot">
-				{#if showCube && cubeSide === 'black'}
+				{#if showCube && cubeSide === botCubeSide}
 					<div
-						class="cube docked owned-b"
+						class="cube docked"
+						class:owned-b={botCubeSide === 'black'}
 						class:pending={!!pendingDouble}
 						aria-label={cubeLabel}
 						title={cubeLabel}
@@ -749,46 +767,47 @@
 						<span>{cubeFace}</span>
 					</div>
 				{/if}
-				<span class="tray-n bot">{offB}/15</span>
+				<span class="tray-n bot">{botOffN}/15</span>
 			</div>
 		</button>
 		<button
 			type="button"
 			class="tray you-tray"
-			class:glow={whiteOff !== null}
-			class:off-locked={whiteOff === null}
-			data-slot="off-w"
-			aria-label={trayAriaLabel('you', offW)}
+			class:glow={youOffPoint !== null}
+			class:off-locked={youOffPoint === null}
+			data-slot={youOffSlot}
+			aria-label={trayAriaLabel('you', youOff)}
 			onclick={(e) => {
 				if (ignoreNextClick) {
 					ignoreNextClick = false;
 					e.preventDefault();
 					return;
 				}
-				if (whiteOff !== null) onPoint(whiteOff);
+				if (youOffPoint !== null) onPoint(youOffPoint);
 			}}
-			title={turn === 'black'
-				? 'White'
-				: selectableTo.includes(0)
+			title={yourTurn
+				? selectableTo.includes(0)
 					? 'Bear off'
-					: 'Bear off only when all checkers are in home (points 1–6)'}
+					: `Bear off only when all checkers are in home (${youHome})`
+				: undefined}
 		>
 			<span class="tray-lab">{whiteLab}</span>
 			<div
 				class="tray-chks"
-				class:dense={offW > 5}
-				class:full={offW >= 12}
-				style:--n={offW}
+				class:dense={youOff > 5}
+				class:full={youOff >= 12}
+				style:--n={youOff}
 				aria-hidden="true"
 			>
-				{#each Array(Math.min(offW, 15)) as _, j}
-					<span class="chk w" style:--j={j}></span>
+				{#each Array(Math.min(youOff, 15)) as _, j}
+					<span class="chk {youChk}" style:--j={j}></span>
 				{/each}
 			</div>
 			<div class="tray-foot">
-				{#if showCube && cubeSide === 'white'}
+				{#if showCube && cubeSide === youCubeSide}
 					<div
 						class="cube docked"
+						class:owned-b={youCubeSide === 'black'}
 						class:pending={!!pendingDouble}
 						aria-label={cubeLabel}
 						title={cubeLabel}
@@ -796,7 +815,7 @@
 						<span>{cubeFace}</span>
 					</div>
 				{/if}
-				<span class="tray-n you">{offW}/15</span>
+				<span class="tray-n you">{youOff}/15</span>
 			</div>
 		</button>
 	</div>

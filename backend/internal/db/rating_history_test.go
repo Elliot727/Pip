@@ -290,7 +290,7 @@ func resignQuiet(t *testing.T, store *game.Store, diff bg.Difficulty) string {
 	board := bg.NewStartingBoard()
 	board.Turn = bg.White
 	board.SetDice(3, 1)
-	sess, err := store.LoadXGID(bg.EncodeXGID(&board), diff)
+	sess, err := store.LoadXGID(bg.EncodeXGID(&board), diff, bg.White)
 	if err != nil {
 		t.Fatal(err)
 	}
