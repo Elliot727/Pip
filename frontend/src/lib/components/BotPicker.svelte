@@ -1,6 +1,7 @@
 <script lang="ts">
-	import type { Difficulty } from '$lib/api';
-	import { BOTS, type BotOption } from '$lib/bots';
+	import { onMount } from 'svelte';
+	import { fetchBots, type Difficulty } from '$lib/api';
+	import { BOTS, formatBotRating, mergeBotRatings, type BotOption } from '$lib/bots';
 
 	type Props = {
 		value: Difficulty;
@@ -14,6 +15,9 @@
 	let menuStyle = $state('');
 	let tab = $state(3);
 	let previewId = $state<Difficulty | null>(null);
+	let live = $state(null as Awaited<ReturnType<typeof fetchBots>> | null);
+
+	const ladder = $derived(mergeBotRatings(BOTS, live));
 
 	const TIER_TAB: Record<number, string> = {
 		1: 'Base',
@@ -24,13 +28,13 @@
 		6: 'Elite'
 	};
 
-	const current = $derived(BOTS.find((b) => b.id === value) ?? BOTS[7]);
-	const preview = $derived(BOTS.find((b) => b.id === previewId) ?? current);
+	const current = $derived(ladder.find((b) => b.id === value) ?? ladder[7]);
+	const preview = $derived(ladder.find((b) => b.id === previewId) ?? current);
 
 	const tierTabs = $derived.by(() => {
 		const seen = new Set<number>();
 		const out: { tier: number; label: string; title: string }[] = [];
-		for (const b of BOTS) {
+		for (const b of ladder) {
 			if (seen.has(b.tier)) continue;
 			seen.add(b.tier);
 			out.push({ tier: b.tier, label: TIER_TAB[b.tier] ?? `T${b.tier}`, title: b.tierLabel });
@@ -38,10 +42,27 @@
 		return out;
 	});
 
-	const visible = $derived(BOTS.filter((b) => b.tier === tab));
+	const visible = $derived(ladder.filter((b) => b.tier === tab));
+
+	async function loadRatings() {
+		try {
+			const rows = await fetchBots();
+			if (Array.isArray(rows)) live = rows;
+		} catch {
+			/* keep last live data, or static labels */
+		}
+	}
+
+	onMount(() => {
+		void loadRatings();
+	});
 
 	$effect(() => {
-		if (!open) tab = current.tier;
+		if (!open) {
+			tab = current.tier;
+			return;
+		}
+		void loadRatings();
 	});
 
 	function pick(id: Difficulty) {
@@ -110,7 +131,7 @@
 	function setTab(tier: number) {
 		tab = tier;
 		if (current.tier === tier) previewId = current.id;
-		else previewId = BOTS.find((b) => b.tier === tier)?.id ?? previewId;
+		else previewId = ladder.find((b) => b.tier === tier)?.id ?? previewId;
 	}
 
 	function rankOf(b: BotOption) {
@@ -129,13 +150,19 @@
 		aria-haspopup="listbox"
 		aria-expanded={open}
 		onclick={toggle}
-		title="{current.name} — {current.ply}"
+		title="{current.name} — {current.elo != null && current.rd != null ? formatBotRating(current.elo, current.rd) : current.ply}"
 		disabled={disabled}
 	>
 		<span class="rank" style:--c={current.color}>{rankOf(current)}</span>
 		<span class="label">
 			<span class="name">{current.name}</span>
-			<span class="ply">{current.ply}</span>
+			<span class="ply" class:has-elo={current.elo != null}>
+				{#if current.elo != null && current.rd != null}
+					{current.elo}<span class="rd">±{current.rd}</span>
+				{:else}
+					{current.ply}
+				{/if}
+			</span>
 		</span>
 		<span class="chev" class:up={open}>▾</span>
 	</button>
@@ -178,12 +205,17 @@
 						class:focus={b.id === previewId}
 						role="option"
 						aria-selected={b.id === value}
+						title={b.elo != null && b.rd != null ? formatBotRating(b.elo, b.rd) : b.ply}
 						onmouseenter={() => (previewId = b.id)}
 						onclick={() => pick(b.id)}
 					>
 						<span class="rank sm" style:--c={b.color}>{rankOf(b)}</span>
 						<span class="opt-name">{b.name}</span>
-						<span class="ply-tag">{b.ply}</span>
+						{#if b.elo != null && b.rd != null}
+							<span class="elo">{b.elo}<span class="rd">±{b.rd}</span></span>
+						{:else}
+							<span class="ply-tag">{b.ply}</span>
+						{/if}
 						{#if b.id === value}<span class="check">✓</span>{/if}
 					</button>
 				</li>
@@ -375,7 +407,8 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.ply-tag {
+	.ply-tag,
+	.elo {
 		flex-shrink: 0;
 		font-size: 0.62rem;
 		font-weight: 700;
@@ -385,6 +418,15 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	.elo {
+		font-weight: 800;
+		font-variant-numeric: tabular-nums;
+	}
+	.rd {
+		font-weight: 600;
+		opacity: 0.65;
+		margin-left: 0.12rem;
 	}
 	.check {
 		color: var(--accent, #e8c57a);
@@ -410,6 +452,9 @@
 		}
 		.trigger .ply {
 			display: none;
+		}
+		.trigger .ply.has-elo {
+			display: block;
 		}
 		.trigger .name {
 			overflow: hidden;

@@ -1,4 +1,4 @@
-import type { Difficulty } from '$lib/api';
+import type { Difficulty, LadderBot } from '$lib/api';
 
 export type BotOption = {
 	id: Difficulty;
@@ -11,7 +11,35 @@ export type BotOption = {
 	color: string;
 	/** Strength pips, 1 = weakest … BOTS.length = strongest */
 	pips: number;
+	/** Rounded live Glicko R, when /api/v1/bots answered. */
+	elo?: number;
+	/** Rounded live Glicko RD. */
+	rd?: number;
 };
+
+/** HUD-style `1670 ±80` from rounded Glicko R and RD. */
+export function formatBotRating(elo: number, rd: number): string {
+	return `${elo} ±${rd}`;
+}
+
+/** Overlay live Glicko onto the static ladder. Unknown or bad rows leave the static labels. */
+export function mergeBotRatings(bots: BotOption[], live: LadderBot[] | null | undefined): BotOption[] {
+	if (!live?.length) return bots;
+	const byId = new Map<string, LadderBot>();
+	for (const row of live) {
+		if (!row?.id || !Number.isFinite(row.rating) || !Number.isFinite(row.rd)) continue;
+		byId.set(row.id, row);
+	}
+	if (!byId.size) return bots;
+	let any = false;
+	const next = bots.map((bot) => {
+		const hit = byId.get(bot.id);
+		if (!hit) return bot;
+		any = true;
+		return { ...bot, elo: Math.round(hit.rating), rd: Math.round(hit.rd) };
+	});
+	return any ? next : bots;
+}
 
 export const BOTS: BotOption[] = [
 	{
