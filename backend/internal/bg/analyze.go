@@ -5,9 +5,10 @@ import (
 	"sort"
 )
 
-// CandidateAnalysis is a legal checker play evaluated cubeless.
-// Equity is White's money equity from W/G/BG; Loss is the mover's loss
-// relative to the best candidate.
+// CandidateAnalysis is a legal checker play.
+// Equity is White's leaf value (cubeless money, or cubeful in a match /
+// turned-cube money). Loss is the mover's loss relative to the best candidate.
+// Probs stay cubeless W/G/BG.
 type CandidateAnalysis struct {
 	Move   Move
 	Equity float64
@@ -124,7 +125,7 @@ func rankedStaticMoves(b Board) []CandidateAnalysis {
 			continue
 		}
 		pr := EstimateProbs(&nb)
-		cand := CandidateAnalysis{Move: m, Equity: pr.Equity(), Probs: pr}
+		cand := CandidateAnalysis{Move: m, Equity: checkerEquity(&nb), Probs: pr}
 		bestByPos[key] = cand
 		out = append(out, cand)
 	}
@@ -140,9 +141,10 @@ func rankedStaticMoves(b Board) []CandidateAnalysis {
 	return out
 }
 
-// RankedStaticMoves is the cubeless-money ranking live games use to grade a
-// checker play. Candidates are best-first for the side to move. A position
-// with no legal checker play returns an empty slice, not the pass sentinel.
+// RankedStaticMoves is the ranking live games use to grade a checker play.
+// Money at cube 1 is cubeless. Matches and turned-cube money use CubefulEquity.
+// Candidates are best-first for the side to move. A position with no legal
+// checker play returns an empty slice, not the pass sentinel.
 func RankedStaticMoves(b Board) []CandidateAnalysis {
 	ranked := rankedStaticMoves(b)
 	out := make([]CandidateAnalysis, 0, len(ranked))

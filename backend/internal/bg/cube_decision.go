@@ -58,6 +58,46 @@ func EvaluateCube(b *Board) CubeDecision {
 	return d
 }
 
+// CubefulEquity is White's cubeful equity of playing on (no cube action).
+// Match play is match-winning chance (Janowski + MET). Money is in units of
+// the current stake. Callers that want money-at-1 cubeless should use Cubeless.
+func CubefulEquity(b *Board) float64 {
+	p := EstimateProbs(b)
+	access := whiteCubeAccess(b)
+	x := cubeLife(b)
+	if b.MatchLength > 0 {
+		pAway := b.MatchLength - b.ScoreWhite
+		oAway := b.MatchLength - b.ScoreBlack
+		crawford, post := cubePhase(b)
+		e, _ := cubefulOwn(p, pAway, oAway, int(b.normalizedCube()), access, x, crawford, post)
+		return e
+	}
+	np, nW, nL := winLoss(p, b.Jacoby() && b.normalizedCube() == 1)
+	player, center, opp := janowski(np, nW, nL, x)
+	return noDoubleEquity(player, center, opp, access)
+}
+
+// whiteCubeAccess is cube ownership from White's point of view, so search
+// leaves stay White-centric even when Black is to move.
+func whiteCubeAccess(b *Board) cubeAccess {
+	if b.normalizedCube() <= 1 || b.CubeOwner == CubeCentre {
+		return cubeCentered
+	}
+	if b.CubeOwner == CubeWhite {
+		return cubePlayerOwned
+	}
+	return cubeOppOwned
+}
+
+// checkerEquity is the leaf value grades and static ranking use: cubeful in
+// a match or once the money cube is turned, otherwise cubeless money.
+func checkerEquity(b *Board) float64 {
+	if useCubeful(b) {
+		return CubefulEquity(b)
+	}
+	return Cubeless(b)
+}
+
 func sideProbs(b *Board) Probs {
 	p := EstimateProbs(b)
 	if b.Turn != Black {

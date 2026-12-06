@@ -225,6 +225,7 @@ func chooseRandom(b Board, rng *rand.Rand) Move {
 // Tree: cand × 21 dice × (all opp legal moves at leaf). No alpha-beta.
 
 func choose1Ply(b Board, candCap int, eval evalFn) Move {
+	eval = maybeCubeful(eval)
 	stChoose.Add(1)
 	rs := rankMovesTop(b, eval, candCap)
 	if len(rs) == 0 {
@@ -371,6 +372,7 @@ func choose2PlyDeep(b Board, candCap, oppCap int, eval evalFn) Move {
 }
 
 func choose2PlyEx(b Board, candCap, oppCap int, eval evalFn, deep bool) Move {
+	eval = maybeCubeful(eval)
 	stChoose.Add(1)
 	rs := rankMovesTop(b, eval, candCap)
 	if len(rs) == 0 {
@@ -586,6 +588,7 @@ func choose4Ply(b Board, rootCap, oppCap, usCap, opp2Cap int, eval evalFn) Move 
 }
 
 func choosePlyTree(b Board, rootCap int, beams []int, leafGreedy bool, eval evalFn) Move {
+	eval = maybeCubeful(eval)
 	stChoose.Add(1)
 	rs := rankMovesTop(b, eval, rootCap)
 	if len(rs) == 0 {
@@ -732,6 +735,8 @@ func choose2PlyRollout(b Board, candCap, oppCap, topK, nRollouts, maxPlies int, 
 		roll float64
 	}
 
+	eval := maybeCubeful(evaluateFull)
+
 	seen := make(map[string]bool)
 	var seeds []Move
 	addSeed := func(m Move) {
@@ -744,11 +749,11 @@ func choose2PlyRollout(b Board, candCap, oppCap, topK, nRollouts, maxPlies int, 
 	}
 
 	// Always MC-rank the pure-bot choices (esp. Narrow, which beat Full in calib)
-	addSeed(choose2Ply(b, 6, 5, evaluateFull))   // Narrow
-	addSeed(choose2Ply(b, 10, 8, evaluateFull))  // Wide
-	addSeed(choose2Ply(b, 16, 12, evaluateFull)) // Full
+	addSeed(choose2Ply(b, 6, 5, eval))   // Narrow
+	addSeed(choose2Ply(b, 10, 8, eval))  // Wide
+	addSeed(choose2Ply(b, 16, 12, eval)) // Full
 
-	rs := rankMovesTop(b, evaluateFull, candCap)
+	rs := rankMovesTop(b, eval, candCap)
 	if len(rs) == 0 && len(seeds) == 0 {
 		return Move{}
 	}
@@ -761,10 +766,10 @@ func choose2PlyRollout(b Board, candCap, oppCap, topK, nRollouts, maxPlies int, 
 			nb.Remaining = nil
 		}
 		if w := nb.Winner(); w != None {
-			return countEval(evaluateFull, &nb)
+			return countEval(eval, &nb)
 		}
 		nb.Turn = b.Turn.Opp()
-		return expect2Ply(nb, oppCap, evaluateFull)
+		return expect2Ply(nb, oppCap, eval)
 	}
 
 	type tmp struct {
@@ -899,10 +904,11 @@ func choose3PlyRollout(b Board, rootCap, oppCap, usCap, topK, nRollouts, maxPlie
 		seeds = append(seeds, m)
 	}
 
-	addSeed(choose3Ply(b, rootCap, oppCap, usCap, evaluateFull))
-	addSeed(choose2Ply(b, 6, 5, evaluateFull))
-	addSeed(choose2Ply(b, 10, 8, evaluateFull))
-	addSeed(choose2PlyDeep(b, 4, 3, evaluateFull))
+	eval := maybeCubeful(evaluateFull)
+	addSeed(choose3Ply(b, rootCap, oppCap, usCap, eval))
+	addSeed(choose2Ply(b, 6, 5, eval))
+	addSeed(choose2Ply(b, 10, 8, eval))
+	addSeed(choose2PlyDeep(b, 4, 3, eval))
 
 	if len(seeds) == 0 {
 		return Move{}
@@ -922,7 +928,7 @@ func choose3PlyRollout(b Board, rootCap, oppCap, usCap, topK, nRollouts, maxPlie
 		} else {
 			nb.Remaining = nil
 		}
-		cands[i] = scored{m: m, s3: countEval(evaluateFull, &nb)}
+		cands[i] = scored{m: m, s3: countEval(eval, &nb)}
 	}
 
 	me := b.Turn

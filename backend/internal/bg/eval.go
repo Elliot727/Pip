@@ -2,10 +2,34 @@ package bg
 
 import "math"
 
-// Evaluate is the full/strong heuristic (anchors, primes, race, blots).
-// Higher = better for White.
+// Evaluate is the cubeless checker heuristic (anchors, primes, race, blots).
+// Higher = better for White. Match and turned-cube search leaves use
+// CubefulEquity (Janowski + MET) instead of this score.
 func Evaluate(b *Board) float64 {
 	return evaluateFull(b)
+}
+
+type evalFn func(*Board) float64
+
+// useCubeful is true in a match, or in money once the cube has been turned.
+// Money at 1 stays cubeless.
+func useCubeful(b *Board) bool {
+	return b.MatchLength > 0 || b.normalizedCube() > 1
+}
+
+// maybeCubeful swaps a cubeless heuristic for CubefulEquity at match scores
+// and turned-cube money. 0-ply Monte Carlo still passes evaluateFull through
+// choose0Ply unwrapped so rollouts stay cheap.
+func maybeCubeful(eval evalFn) evalFn {
+	if eval == nil {
+		eval = evaluateFull
+	}
+	return func(b *Board) float64 {
+		if useCubeful(b) {
+			return CubefulEquity(b)
+		}
+		return eval(b)
+	}
 }
 
 // EvaluateBasic: pip count + mild blot avoidance (0-ply baseline).
@@ -70,8 +94,6 @@ func evaluateFull(b *Board) float64 {
 	score += raceBonus(b)
 	return score
 }
-
-type evalFn func(*Board) float64
 
 func countBlots(b *Board, c Color) float64 {
 	n := 0.0
@@ -369,8 +391,9 @@ func raceBonus(b *Board) float64 {
 	return (bp - wp) * 0.08
 }
 
-// Equity maps full evaluation to soft win probability in (-1, 1).
+// Equity maps the cubeless heuristic to a soft win probability in (−1, 1).
+// Always cubeless, including in matches, so EstimateProbs does not recurse
+// through CubefulEquity.
 func Equity(b *Board) float64 {
-	e := Evaluate(b)
-	return math.Tanh(e / 40.0)
+	return math.Tanh(evaluateFull(b) / 40.0)
 }

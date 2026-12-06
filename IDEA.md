@@ -47,7 +47,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 ### Analysis and quiz
 
-- **Position analysis** — ranked checker plays with cubeless money equity, loss vs best, and win/gammon/backgammon probs. Live games and `POST /api/v1/analyze` with omitted `depth` use static cubeless ranking (`RankedStaticMoves`). When `depth` is a ladder id, `/analyze` ranks with that bot's search (`RankedSearchMoves`); cubeless equity, W/G/BG, and GradeBands stay the same. An unknown id is 400. The handler deadline is 5s
+- **Position analysis** — ranked checker plays with leaf equity, loss vs best, and cubeless win/gammon/backgammon probs. Money at cube 1 is cubeless. Matches and turned-cube money use cubeful leaf eval (Janowski + MET). Live games and `POST /api/v1/analyze` with omitted `depth` use that static ranking (`RankedStaticMoves`). When `depth` is a ladder id, `/analyze` ranks with that bot's search (`RankedSearchMoves`); GradeBands stay the same. An unknown id is 400. The handler deadline is 5s
 - **Live move grade** — after a human checker decision with a real choice, the session carries a grade (`lastGrade`)
 - **Ranked quiz** — `GET /api/v1/quiz/next?source=ranked` returns a random curated `{id, xgid, dice}` from the server-side `quiz_position` bank. `POST /api/v1/quiz/answer` grades one full turn (rank, loss, grade, best notation). The persistent quiz rating and attempt log change only when that answer is an active bank row (the position id, or the same xgid and dice). Any other position is graded and left unrated. The response never includes the answer; an empty bank is 204. The bank will be populated separately from researched positions
 - **Saved-game quiz** — `source=mine`, `source=bot`, and `source=mixed` on the same route still return a saved decision from history. They do not use the ranked bank. Optional `tag` keeps a decision whose coach label matches (`HIT`, `PRIME`, and the rest). The quiz chrome selects map onto these query params
@@ -59,7 +59,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 ### Bot practice
 
-- **Play full games against bots** — cubeless money only. The human is always White; the bot is Black. Opening is one die each; higher plays both, then every turn is a fresh roll
+- **Play full games against bots** — money at cube 1 is cubeless. In a match, or once the money cube is turned, 1-ply and deeper bots search with cubeful leaves (Janowski + MET). Cube *actions* (double/take/drop) are a separate path. The human is always White; the bot is Black. Opening is one die each; higher plays both, then every turn is a fresh roll
 - **Strength levels** — the 14-rung ladder in `backend/internal/bg/bot_levels.go`, weakest to strongest. Omitted difficulty is `ply2-full`. Legacy aliases (`easy`, `medium`, `hard`, `expert`) still parse
 
   1. Random (`random`) — a legal move at random
@@ -277,7 +277,7 @@ PIP/
 
 3. Match equity vs money game defaults for analysis and bots?
 
-   Today both are cubeless money. Decided for a later session (planned): money play stays the default; 7-point Crawford matches are opt-in; Jacoby on, beavers off for live play (imported money XGID rules bits are honored); Janowski cube model; our own match equity table; Glicko-2 updated once per match.
+   Money at cube 1 stays cubeless. Matches and turned-cube money use cubeful checker leaves (Janowski + MET). Cube actions (double/take/drop) remain a separate path. 7-point Crawford matches are opt-in; Jacoby on, beavers off for live play (imported money XGID rules bits are honored); Glicko-2 updates once per match.
 
 4. Mobile board UX: click-only vs drag?
 
