@@ -407,7 +407,7 @@
 			min-height: 44px;
 			padding: 0.2rem 0.4rem 0.2rem 0.25rem;
 			gap: 0.35rem;
-			max-width: min(34vw, 7.5rem);
+			max-width: min(42vw, 8.5rem);
 		}
 		.trigger .ply {
 			display: none;

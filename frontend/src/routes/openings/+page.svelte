@@ -546,8 +546,7 @@
 			margin-left: auto;
 		}
 		.new,
-		.ghost,
-		.speed {
+		.ghost {
 			min-height: 44px;
 			min-width: 44px;
 			padding: 0.38rem 0.65rem;

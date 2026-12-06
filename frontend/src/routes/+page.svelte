@@ -1043,7 +1043,6 @@
 		try {
 			const result = normalizeAnalysis(await rankPosition(analyzePayload(raw, dice, send, true)));
 			analyzeResult = result;
-			analyzeListCollapsed = false;
 			analyzeChosen = result.candidates.length ? Math.max(0, result.bestIndex) : 0;
 			if (analyzeBase) analyzeBoard = cloneBoard(analyzeBase);
 			analyzePartial = [];
@@ -2319,7 +2318,7 @@
 	.cand-toggle {
 		display: none;
 	}
-	@media (max-width: 800px) {
+	@media (max-width: 720px) {
 		.stage.split {
 			grid-template-columns: 1fr;
 			grid-template-rows: minmax(0, 1fr) auto;

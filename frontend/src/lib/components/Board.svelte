@@ -1271,7 +1271,7 @@
 			grid-template-columns: 1fr clamp(28px, 4vw, 44px) 1fr;
 		}
 		.mid {
-			min-height: 36px;
+			min-height: 44px;
 			padding: 0.15rem 0.25rem;
 			gap: 0.35rem;
 		}
@@ -1287,8 +1287,8 @@
 			font-size: 0.55rem;
 		}
 		.die {
-			width: 30px;
-			height: 30px;
+			width: 44px;
+			height: 44px;
 			border-radius: 6px;
 			padding: 4px;
 		}

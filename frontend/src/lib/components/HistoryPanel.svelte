@@ -258,7 +258,7 @@
 		loading = true;
 		err = null;
 		copyMsg = null;
-		showLog = typeof window === 'undefined' || !window.matchMedia('(max-width: 800px)').matches;
+		showLog = typeof window === 'undefined' || !window.matchMedia('(max-width: 720px)').matches;
 		cancelNav();
 		try {
 			detail = await getHistory(id);
