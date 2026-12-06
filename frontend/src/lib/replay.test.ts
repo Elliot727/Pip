@@ -11,6 +11,23 @@ import {
 } from './replay';
 import type { HistoryDetail } from './api';
 
+function detail(over: Partial<HistoryDetail> = {}): HistoryDetail {
+	return {
+		id: 'g1',
+		createdAt: 0,
+		status: 'finished',
+		botName: 'Ply-2',
+		botLevel: 2,
+		first: 'white',
+		plyCount: 1,
+		equity: 0,
+		openW: 3,
+		openB: 1,
+		log: { header: { version: 4, first: 1, botLevel: 2, openW: 3, openB: 1 }, events: [] },
+		...over
+	};
+}
+
 function frame(partial: Partial<ReplayFrame> & Pick<ReplayFrame, 'kind'>): ReplayFrame {
 	return {
 		eventIndex: 0,
@@ -122,23 +139,6 @@ describe('formatCubeMatchExport', () => {
 });
 
 describe('history export copy', () => {
-	function detail(over: Partial<HistoryDetail> = {}): HistoryDetail {
-		return {
-			id: 'g1',
-			createdAt: 0,
-			status: 'finished',
-			botName: 'Ply-2',
-			botLevel: 2,
-			first: 'white',
-			plyCount: 1,
-			equity: 0,
-			openW: 3,
-			openB: 1,
-			log: { header: { version: 4, first: 1, botLevel: 2, openW: 3, openB: 1 }, events: [] },
-			...over
-		};
-	}
-
 	it('replaces the false no-cube sentence in a position card', () => {
 		const text = formatPositionExport(frame({ kind: 'start', label: 'Opening position' }), 0, 4);
 		expect(text).toContain(CUBE_EXPORT_IGNORED);
@@ -213,6 +213,25 @@ describe('history export copy', () => {
 		expect(text).toContain('You double · best no double · loss 0.060');
 		expect(text).toContain('You win');
 	});
+
+	it('lists double and take with cube face in the move export', () => {
+		const text = formatGameMoves(
+			detail({
+				cubeValue: 2,
+				cubeOwner: 'black',
+				log: {
+					header: { version: 5, first: 1, botLevel: 2, openW: 3, openB: 1 },
+					events: [
+						{ kind: 4, side: 1, cube: 1, owner: 0 },
+						{ kind: 5, side: 2, cube: 2, owner: 2 }
+					]
+				}
+			})
+		);
+		expect(text).toContain('You double · cube 1, centred');
+		expect(text).toContain('Bot take · cube 2, on Black');
+		expect(text).toContain('Money game. Cube 2, on Black.');
+	});
 });
 
 describe('buildReplayFrames cube events', () => {
@@ -245,5 +264,34 @@ describe('buildReplayFrames cube events', () => {
 		const cube = frames.find((f) => f.kind === 'cube');
 		expect(cube?.label).toBe('You no double');
 		expect(cube?.board).toEqual(startingBoard());
+	});
+
+	it('walks cube events onto later replay frames', () => {
+		const frames = buildReplayFrames(
+			detail({
+				cubeValue: 2,
+				cubeOwner: 'black',
+				log: {
+					header: { version: 5, first: 1, botLevel: 2, openW: 3, openB: 1 },
+					events: [
+						{ kind: 4, side: 1, cube: 1, owner: 0 },
+						{ kind: 5, side: 2, cube: 2, owner: 2 },
+						{
+							kind: 1,
+							side: 1,
+							d1: 3,
+							d2: 1,
+							plays: [{ from: 8, to: 5 }, { from: 6, to: 5 }]
+						}
+					]
+				}
+			})
+		);
+		expect(frames[0]?.cubeValue).toBe(1);
+		expect(frames[0]?.cubeOwner).toBe('centre');
+		const after = frames.find((f) => f.kind === 'turn');
+		expect(after?.cubeValue).toBe(2);
+		expect(after?.cubeOwner).toBe('black');
+		expect(frameXGID(after!)).toContain(':1:-1:');
 	});
 });

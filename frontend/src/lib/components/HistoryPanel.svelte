@@ -896,6 +896,15 @@
 											{/if}
 												{:else if isCubeKind(ev.kind)}
 													<span class="s">{sideLabel(ev.side)}</span>
+													{#if ev.cube}
+														<span class="p"
+															>cube {ev.cube}{ev.owner === 1
+																? ' on White'
+																: ev.owner === 2
+																	? ' on Black'
+																	: ' centred'}</span
+														>
+													{/if}
 													{#if ev.bestAction && ev.bestAction !== (ev.cubeAction ?? cubeEventLabel(ev.kind))}
 														<span class="p">best {ev.bestAction}</span>
 													{/if}

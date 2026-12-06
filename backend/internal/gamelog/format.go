@@ -82,6 +82,56 @@ type Header struct {
 	ScoreBlack  uint8 `json:"scoreBlack,omitempty"`
 }
 
+// MatchInfo is the JSON match block history export reads.
+type MatchInfo struct {
+	Length     int  `json:"length"`
+	ScoreWhite int  `json:"scoreWhite"`
+	ScoreBlack int  `json:"scoreBlack"`
+	Crawford   bool `json:"crawford,omitempty"`
+	Game       int  `json:"game,omitempty"`
+	Over       bool `json:"over,omitempty"`
+}
+
+func (h Header) Match() *MatchInfo {
+	if h.MatchLength == 0 {
+		return nil
+	}
+	return &MatchInfo{
+		Length:     int(h.MatchLength),
+		ScoreWhite: int(h.ScoreWhite),
+		ScoreBlack: int(h.ScoreBlack),
+	}
+}
+
+func CubeOwnerName(o uint8) string {
+	switch o {
+	case SideWhite:
+		return "white"
+	case SideBlack:
+		return "black"
+	default:
+		return "centre"
+	}
+}
+
+// CubeFromLog is the cube face after the last cube/end event, or 1 centred.
+func CubeFromLog(log *Log) (value int, owner uint8) {
+	value = 1
+	if log == nil {
+		return
+	}
+	for _, e := range log.Events {
+		switch e.Kind {
+		case KindDouble, KindTake, KindDrop, KindEnd:
+			if e.Cube > 0 {
+				value = int(e.Cube)
+				owner = e.Owner
+			}
+		}
+	}
+	return
+}
+
 type Play struct {
 	From uint8 `json:"from"`
 	To   uint8 `json:"to"`

@@ -578,3 +578,88 @@ func decodeState(t *testing.T, rec *httptest.ResponseRecorder) cubeState {
 	decodeJSON(t, rec, &st)
 	return st
 }
+
+func TestHistoryIncludesCubeAndMatch(t *testing.T) {
+	_, h := newHandler(t)
+	id := startToRoll(t, h)
+	dbl := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/double", nil)
+	if dbl.Code != http.StatusOK {
+		t.Fatalf("double: %d %s", dbl.Code, dbl.Body.String())
+	}
+	st := decodeState(t, dbl)
+	detail := doJSON(t, h, http.MethodGet, "/api/v1/history/"+id, nil)
+	if detail.Code != http.StatusOK {
+		t.Fatalf("history: %d %s", detail.Code, detail.Body.String())
+	}
+	var full struct {
+		CubeValue int    `json:"cubeValue"`
+		CubeOwner string `json:"cubeOwner"`
+		Match     *struct {
+			Length int `json:"length"`
+		} `json:"match"`
+		Log struct {
+			Header struct {
+				Version     uint8 `json:"version"`
+				MatchLength uint8 `json:"matchLength"`
+				CubeValue   uint8 `json:"cubeValue"`
+			} `json:"header"`
+			Events []struct {
+				Kind      uint8 `json:"kind"`
+				CubeValue uint8 `json:"cubeValue"`
+				CubeOwner uint8 `json:"cubeOwner"`
+			} `json:"events"`
+		} `json:"log"`
+	}
+	decodeJSON(t, detail, &full)
+	if full.Log.Header.Version < 5 {
+		t.Fatalf("want v5+ log, got %+v", full.Log.Header)
+	}
+	if full.Match != nil {
+		t.Fatalf("money game sent match: %+v", full.Match)
+	}
+	if full.CubeValue != int(st.CubeValue) || full.CubeOwner != st.CubeOwner {
+		t.Fatalf("history cube %d %s want %d %s", full.CubeValue, full.CubeOwner, st.CubeValue, st.CubeOwner)
+	}
+	var sawDouble, sawTakeOrDrop bool
+	for _, e := range full.Log.Events {
+		if e.Kind == 4 {
+			sawDouble = true
+		}
+		if e.Kind == 5 || e.Kind == 6 {
+			sawTakeOrDrop = true
+		}
+	}
+	if !sawDouble || !sawTakeOrDrop {
+		t.Fatalf("cube events missing: %+v", full.Log.Events)
+	}
+}
+
+func TestHistoryIncludesMatchScore(t *testing.T) {
+	_, h := newHandler(t)
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/game/start", map[string]any{
+		"difficulty":  "random",
+		"matchLength": 7,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
+	}
+	st := decodeState(t, rec)
+	detail := doJSON(t, h, http.MethodGet, "/api/v1/history/"+st.ID, nil)
+	if detail.Code != http.StatusOK {
+		t.Fatalf("history: %d %s", detail.Code, detail.Body.String())
+	}
+	var full struct {
+		CubeValue int `json:"cubeValue"`
+		Match     *struct {
+			Length     int  `json:"length"`
+			ScoreWhite int  `json:"scoreWhite"`
+			ScoreBlack int  `json:"scoreBlack"`
+			Game       int  `json:"game"`
+			Crawford   bool `json:"crawford"`
+		} `json:"match"`
+	}
+	decodeJSON(t, detail, &full)
+	if full.Match == nil || full.Match.Length != 7 || full.Match.ScoreWhite != 0 || full.CubeValue != 1 {
+		t.Fatalf("match history %+v cube %d", full.Match, full.CubeValue)
+	}
+}
