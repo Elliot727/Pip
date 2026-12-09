@@ -1,21 +1,16 @@
 package main
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/testutil"
 )
 
 func TestImportJSONLInsertsGoodRow(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
+	database := testutil.OpenDB(t)
 
 	xgid := whiteXGID(t, 3, 1)
 	line := `{"xgid":"` + xgid + `","dice":[3,1],"family":"holding","source":"gnu","best":"13/10 24/23"}`
@@ -53,14 +48,9 @@ func TestImportJSONLInsertsGoodRow(t *testing.T) {
 }
 
 func TestImportJSONLRejectsIllegalXGID(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
+	database := testutil.OpenDB(t)
 
-	_, err = importJSONL(strings.NewReader(`{"xgid":"not-an-xgid","dice":[3,1],"source":"gnu"}`+"\n"), database)
+	_, err := importJSONL(strings.NewReader(`{"xgid":"not-an-xgid","dice":[3,1],"source":"gnu"}`+"\n"), database)
 	if err == nil || !strings.Contains(err.Error(), "illegal XGID") {
 		t.Fatalf("err %v, want illegal XGID", err)
 	}
@@ -69,8 +59,12 @@ func TestImportJSONLRejectsIllegalXGID(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "invalid quiz family") {
 		t.Fatalf("err %v, want invalid quiz family", err)
 	}
-	if n := quizRowCount(t, path); n != 0 {
-		t.Fatalf("rows %d after reject, want 0", n)
+	got, err := database.RandomQuizPosition("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != nil {
+		t.Fatalf("rows after reject, want 0: %+v", got)
 	}
 }
 
@@ -98,33 +92,14 @@ func TestParseImportLine(t *testing.T) {
 
 func whiteXGID(t *testing.T, d1, d2 int) string {
 	t.Helper()
-	b := bg.NewStartingBoard()
+	b := testutil.WithDice(testutil.StartBoard(), d1, d2)
 	b.Turn = bg.White
-	b.SetDice(int8(d1), int8(d2))
 	return bg.EncodeXGID(&b)
 }
 
 func blackXGID(t *testing.T, d1, d2 int) string {
 	t.Helper()
-	b := bg.NewStartingBoard()
+	b := testutil.WithDice(testutil.StartBoard(), d1, d2)
 	b.Turn = bg.Black
-	b.SetDice(int8(d1), int8(d2))
 	return bg.EncodeXGID(&b)
-}
-
-func quizRowCount(t *testing.T, path string) int {
-	t.Helper()
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
-	got, err := database.RandomQuizPosition("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got == nil {
-		return 0
-	}
-	return 1
 }

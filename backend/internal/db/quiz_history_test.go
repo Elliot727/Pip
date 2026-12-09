@@ -1,29 +1,19 @@
 package db_test
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
-	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/gamelog"
+	"github.com/Elliot727/pip-backend/internal/testutil"
 )
 
 func TestQuizHistoryIndexedOnPersist(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Errorf("close db: %v", err)
-		}
-	})
+	database := testutil.OpenDB(t)
 
-	opening := bg.NewStartingBoard()
+	opening := testutil.WithDice(testutil.StartBoard(), 3, 1)
 	opening.Turn = bg.White
-	opening.SetDice(3, 1)
 	events := []gamelog.Event{{
 		Kind:      gamelog.KindTurn,
 		Side:      gamelog.SideWhite,
