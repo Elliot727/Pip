@@ -56,7 +56,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - History Analytics blunder bank opens Drill on a missed position
 - **Copy position**, **Copy moves**, and **Export all (.md)** print cube and match from v5 logs. Older v4 logs say Pip currently ignores cube fields instead of claiming there is no cube
 - Filter history by bot, result, date, and minimum grade
-- **Import match** in History: paste or load a GNU/Jellyfish `.mat` file or an XG text dump (XGID sequence). Plays are graded and stored unrated. Cube actions in `.mat` files are skipped. Binary `.xg` is not parsed
+- **Import match** in History: paste or load a GNU/Jellyfish `.mat` file or an XG text dump (XGID sequence). Plays are graded and stored unrated. Cube actions in `.mat` files are replayed and graded; a drop ends the imported game at the current stake. Beavers are rejected. Binary `.xg` is not parsed
 - Checker PR (average equity loss on your checker decisions, x1000)
 - Glicko-2 ratings for you and every bot on the ladder, updated once per money game or finished match
 - Ratings → **You** plots **Your Glicko rating over time**. History rows are unique per game and match-game number, so a match can keep more than one point
@@ -161,12 +161,17 @@ docker compose up --build
 
 Do not set `VITE_API_URL` for that recipe. Details are in `frontend/README.md`.
 
+### Before you open a PR
+
+Run `make precheck` (`scripts/precheck.sh`). It checks only what changed: `gofmt -l`, `go vet`, and `go test -short` for touched Go packages and the packages that import them; vitest `related` plus `npm run check` for frontend edits. Docs-only changes skip those suites. It never runs Go tests without `-short`. Use `--base REF` to pick the merge base. An opt-in pre-push hook is documented in the script header. `PRECHECK_FULL=1` runs `make check` when that target exists.
+
 ### Other make targets
 
 | Target | What it does |
 |--------|--------------|
 | `make build` | Build the Go binary to `bin/pip` and the production frontend |
 | `make build-server` | Build only the Go server |
+| `make precheck` | Check only the files you changed (`gofmt`, `go vet`, `go test -short`, vitest related) |
 | `make calibrate` | Full-strength Glicko-2 calibration across all ladder bots (150 cubeless money games). Add `-cube` or `-match 7` on `./bin/calibrate` for cubeful money or Crawford matches |
 | `make calibrate-quick` | Fast smoke run with light search and no rollouts |
 | `make calibrate-full` | Heavy calibration sample (300 games) |
