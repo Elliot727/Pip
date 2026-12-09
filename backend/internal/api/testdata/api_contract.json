@@ -4,7 +4,11 @@
     "path": "/health",
     "status": 200,
     "keys": [
-      "status"
+      "db",
+      "sessions",
+      "status",
+      "uptimeSec",
+      "version"
     ]
   },
   {
@@ -96,7 +100,8 @@
     "path": "/api/v1/moves",
     "status": 400,
     "keys": [
-      "error"
+      "error",
+      "requestId"
     ]
   },
   {
@@ -161,7 +166,8 @@
     "path": "/api/v1/history",
     "status": 400,
     "keys": [
-      "error"
+      "error",
+      "requestId"
     ]
   },
   {
@@ -376,7 +382,8 @@
     "path": "/api/v1/trainer/opening",
     "status": 400,
     "keys": [
-      "error"
+      "error",
+      "requestId"
     ]
   },
   {
@@ -516,7 +523,8 @@
     "path": "/api/v1/game/start",
     "status": 400,
     "keys": [
-      "error"
+      "error",
+      "requestId"
     ]
   },
   {
@@ -796,7 +804,8 @@
     "path": "/api/v1/game/{id}/take",
     "status": 409,
     "keys": [
-      "error"
+      "error",
+      "requestId"
     ]
   },
   {
@@ -804,7 +813,8 @@
     "path": "/api/v1/game/{id}/drop",
     "status": 409,
     "keys": [
-      "error"
+      "error",
+      "requestId"
     ]
   },
   {
