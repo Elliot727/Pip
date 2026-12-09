@@ -14,6 +14,9 @@ import (
 const (
 	// HistoryDefaultLimit is the page size when the client omits limit.
 	HistoryDefaultLimit = 50
+	// HistoryDetailsDefaultLimit is the page size for GET /history/details
+	// when the client omits limit. Full logs are larger than list rows.
+	HistoryDetailsDefaultLimit = 100
 	// HistoryMaxLimit is the largest page size the list accepts.
 	// The history UI requests 10000, which was the cap before paging.
 	HistoryMaxLimit = 10000
@@ -41,6 +44,23 @@ type HistoryQuery struct {
 // ListGames returns one page of history and an opaque cursor for the next page.
 // The cursor is empty when this page is the last.
 func (d *DB) ListGames(q HistoryQuery) ([]GameSummary, string, error) {
+	details, next, err := d.listHistoryPage(q)
+	if err != nil {
+		return nil, "", err
+	}
+	out := make([]GameSummary, len(details))
+	for i, g := range details {
+		out[i] = g.GameSummary
+	}
+	return out, next, nil
+}
+
+// ListGameDetails returns the same filtered page as ListGames, with decoded logs.
+func (d *DB) ListGameDetails(q HistoryQuery) ([]GameDetail, string, error) {
+	return d.listHistoryPage(q)
+}
+
+func (d *DB) listHistoryPage(q HistoryQuery) ([]GameDetail, string, error) {
 	if q.Limit <= 0 || q.Limit > HistoryMaxLimit {
 		q.Limit = HistoryDefaultLimit
 	}
@@ -50,7 +70,7 @@ func (d *DB) ListGames(q HistoryQuery) ([]GameSummary, string, error) {
 		batch = 64
 	}
 
-	var out []GameSummary
+	var out []GameDetail
 	hasCursor := q.HasCursor
 	curAt, curID := q.CursorAt, q.CursorID
 	for {
@@ -87,14 +107,14 @@ func (d *DB) ListGames(q HistoryQuery) ([]GameSummary, string, error) {
 	return out, next, nil
 }
 
-func (d *DB) scanHistory(q HistoryQuery, hasCursor bool, curAt int64, curID string, batch int) ([]GameSummary, error) {
+func (d *DB) scanHistory(q HistoryQuery, hasCursor bool, curAt int64, curID string, batch int) ([]GameDetail, error) {
 	query, args := historySQL(q, hasCursor, curAt, curID, batch)
 	rows, err := d.sql.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []GameSummary
+	var out []GameDetail
 	for rows.Next() {
 		g, err := scanHistoryRow(rows)
 		if err != nil {
@@ -147,14 +167,14 @@ WHERE status IN ('finished', 'playing')`)
 	return b.String(), args
 }
 
-func scanHistoryRow(rows *sql.Rows) (GameSummary, error) {
-	var g GameSummary
+func scanHistoryRow(rows *sql.Rows) (GameDetail, error) {
+	var g GameDetail
 	var ended sql.NullInt64
 	var first, winner int
 	var blob []byte
 	if err := rows.Scan(&g.ID, &g.CreatedAt, &ended, &g.Status, &g.BotName, &g.BotLevel,
 		&first, &winner, &g.PlyCount, &g.Equity, &g.OpenW, &g.OpenB, &g.Result, &g.Source, &blob); err != nil {
-		return GameSummary{}, err
+		return GameDetail{}, err
 	}
 	if ended.Valid {
 		v := ended.Int64
@@ -166,9 +186,16 @@ func scanHistoryRow(rows *sql.Rows) (GameSummary, error) {
 	}
 	log, err := gamelog.Decode(blob)
 	if err != nil {
-		return GameSummary{}, fmt.Errorf("decode moves: %w", err)
+		return GameDetail{}, fmt.Errorf("decode moves: %w", err)
 	}
+	g.Log = log
 	g.GradeCounts = countsFromEvents(log.Events)
+	if log.Header.Version >= gamelog.VersionV5 {
+		cube, owner := gamelog.CubeFromLog(log)
+		g.CubeValue = cube
+		g.CubeOwner = gamelog.CubeOwnerName(owner)
+		g.Match = log.Header.Match()
+	}
 	return g, nil
 }
 

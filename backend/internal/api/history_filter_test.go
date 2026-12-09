@@ -439,3 +439,186 @@ func TestHistoryDetailGradeCounts(t *testing.T) {
 		t.Fatalf("detail fields bot %q result %q winner %q", detail.BotName, detail.Result, detail.Winner)
 	}
 }
+
+type historyDetailsBody struct {
+	Games      []db.GameDetail `json:"games"`
+	NextCursor string          `json:"nextCursor"`
+	Error      string          `json:"error"`
+}
+
+func getHistoryDetailsQuery(t *testing.T, h http.Handler, q url.Values) (int, historyDetailsBody) {
+	t.Helper()
+	path := "/api/v1/history/details"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	rec := doJSON(t, h, http.MethodGet, path, nil)
+	var body historyDetailsBody
+	decodeJSON(t, rec, &body)
+	return rec.Code, body
+}
+
+func historyDetailIDs(games []db.GameDetail) []string {
+	ids := make([]string, len(games))
+	for i, g := range games {
+		ids[i] = g.ID
+	}
+	return ids
+}
+
+func TestHistoryDetailsNotAnID(t *testing.T) {
+	h := newHistoryHandler(t, seedHistoryFilter)
+	code, body := getHistoryDetailsQuery(t, h, nil)
+	if code != http.StatusOK {
+		t.Fatalf("status %d error %q", code, body.Error)
+	}
+	if len(body.Games) == 0 {
+		t.Fatal("empty details; /history/details was treated as an id")
+	}
+	if body.Games[0].Log == nil || len(body.Games[0].Log.Events) == 0 {
+		t.Fatalf("missing log on %s", body.Games[0].ID)
+	}
+}
+
+func TestHistoryDetailsMatchesListFilters(t *testing.T) {
+	h := newHistoryHandler(t, seedHistoryFilter)
+	queries := []url.Values{
+		nil,
+		{"bot": {"random"}},
+		{"result": {"win"}},
+		{"minGrade": {"blunder"}},
+		{"from": {"2026-01-05"}, "to": {"2026-01-05"}},
+		{"bot": {"basic"}, "result": {"win"}, "from": {"2026-01-05"}, "to": {"2026-01-05"}, "minGrade": {"blunder"}},
+	}
+	for _, q := range queries {
+		t.Run(q.Encode(), func(t *testing.T) {
+			listCode, list := getHistoryQuery(t, h, q)
+			detCode, det := getHistoryDetailsQuery(t, h, q)
+			if listCode != http.StatusOK || detCode != http.StatusOK {
+				t.Fatalf("list %d %q details %d %q", listCode, list.Error, detCode, det.Error)
+			}
+			if !reflect.DeepEqual(historyIDs(list.Games), historyDetailIDs(det.Games)) {
+				t.Fatalf("ids list %v details %v", historyIDs(list.Games), historyDetailIDs(det.Games))
+			}
+			if list.NextCursor != det.NextCursor {
+				t.Fatalf("cursor list %q details %q", list.NextCursor, det.NextCursor)
+			}
+		})
+	}
+}
+
+func TestHistoryDetailsEqualPerGame(t *testing.T) {
+	h := newHistoryHandler(t, seedHistoryFilter)
+	_, det := getHistoryDetailsQuery(t, h, nil)
+	for _, g := range det.Games {
+		rec := doJSON(t, h, http.MethodGet, "/api/v1/history/"+g.ID, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status %d %s", g.ID, rec.Code, rec.Body.String())
+		}
+		var one db.GameDetail
+		decodeJSON(t, rec, &one)
+		if one.ID != g.ID || one.GradeCounts != g.GradeCounts || one.Winner != g.Winner || one.BotName != g.BotName {
+			t.Fatalf("%s bulk %+v per-id %+v", g.ID, g.GameSummary, one.GameSummary)
+		}
+		if one.Log == nil || g.Log == nil || len(one.Log.Events) != len(g.Log.Events) {
+			t.Fatalf("%s log events bulk %v per-id %v", g.ID, g.Log, one.Log)
+		}
+	}
+}
+
+func TestHistoryDetailsPaging(t *testing.T) {
+	h := newHistoryHandler(t, seedHistoryFilter)
+	_, full := getHistoryDetailsQuery(t, h, nil)
+	want := historyDetailIDs(full.Games)
+	q := url.Values{"limit": {"2"}}
+	var got []string
+	pages := 0
+	for pages < 20 {
+		code, body := getHistoryDetailsQuery(t, h, q)
+		if code != http.StatusOK {
+			t.Fatalf("status %d %s", code, body.Error)
+		}
+		pages++
+		got = append(got, historyDetailIDs(body.Games)...)
+		if body.NextCursor == "" {
+			break
+		}
+		q.Set("cursor", body.NextCursor)
+	}
+	if pages != 3 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("pages %d ids %v want %v", pages, got, want)
+	}
+}
+
+func TestHistoryDetailsBadParams(t *testing.T) {
+	h := newHistoryHandler(t, seedHistoryFilter)
+	code, body := getHistoryDetailsQuery(t, h, url.Values{"result": {"draw"}})
+	if code != http.StatusBadRequest || !strings.Contains(body.Error, "invalid result") {
+		t.Fatalf("status %d error %q", code, body.Error)
+	}
+}
+
+func TestHistoryDetailsDefaultLimit(t *testing.T) {
+	const n = 120
+	h := newHistoryHandler(t, func(t *testing.T, database *db.DB) {
+		for i := 0; i < n; i++ {
+			insertHistoryGame(t, database, fmt.Sprintf("d%03d", i), time.Unix(1_800_000_000+int64(i), 0).UTC(), bg.DiffRandom, "finished", gamelog.SideWhite, "", 0)
+		}
+	})
+	code, first := getHistoryDetailsQuery(t, h, nil)
+	if code != http.StatusOK {
+		t.Fatal(first.Error)
+	}
+	if len(first.Games) != db.HistoryDetailsDefaultLimit || first.NextCursor == "" {
+		t.Fatalf("default page %d cursor %q", len(first.Games), first.NextCursor)
+	}
+}
+
+func TestHistoryDetailsBulkVsPerGame(t *testing.T) {
+	const n = 200
+	h := newHistoryHandler(t, func(t *testing.T, database *db.DB) {
+		for i := 0; i < n; i++ {
+			insertHistoryGame(t, database, fmt.Sprintf("b%03d", i), time.Unix(1_900_000_000+int64(i), 0).UTC(), bg.DiffRandom, "finished", gamelog.SideWhite, "", uint16(i%5*20))
+		}
+	})
+
+	perStart := time.Now()
+	perIDs := make([]string, 0, n)
+	for i := n - 1; i >= 0; i-- {
+		id := fmt.Sprintf("b%03d", i)
+		rec := doJSON(t, h, http.MethodGet, "/api/v1/history/"+id, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status %d", id, rec.Code)
+		}
+		var one db.GameDetail
+		decodeJSON(t, rec, &one)
+		perIDs = append(perIDs, one.ID)
+	}
+	perDur := time.Since(perStart)
+
+	bulkStart := time.Now()
+	q := url.Values{"limit": {"100"}}
+	var bulkIDs []string
+	pages := 0
+	for pages < 10 {
+		code, body := getHistoryDetailsQuery(t, h, q)
+		if code != http.StatusOK {
+			t.Fatalf("bulk status %d %s", code, body.Error)
+		}
+		pages++
+		bulkIDs = append(bulkIDs, historyDetailIDs(body.Games)...)
+		if body.NextCursor == "" {
+			break
+		}
+		q.Set("cursor", body.NextCursor)
+	}
+	bulkDur := time.Since(bulkStart)
+
+	if pages != 2 {
+		t.Fatalf("bulk pages %d, want 2", pages)
+	}
+	if !reflect.DeepEqual(bulkIDs, perIDs) {
+		t.Fatalf("bulk ids %d per-id %d first bulk %q per %q", len(bulkIDs), len(perIDs), bulkIDs[0], perIDs[0])
+	}
+	t.Logf("200 games: per-id %d requests in %s; bulk %d requests in %s", n, perDur, pages, bulkDur)
+}

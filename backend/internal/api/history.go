@@ -16,6 +16,11 @@ type historyListResponse struct {
 	NextCursor string           `json:"nextCursor,omitempty"`
 }
 
+type historyDetailsResponse struct {
+	Games      []db.GameDetail `json:"games"`
+	NextCursor string          `json:"nextCursor,omitempty"`
+}
+
 func parseHistoryQuery(v url.Values) (db.HistoryQuery, error) {
 	var q db.HistoryQuery
 	if raw := strings.TrimSpace(v.Get("bot")); raw != "" {
