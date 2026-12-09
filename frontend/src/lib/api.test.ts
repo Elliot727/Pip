@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	ApiError,
 	describeApiError,
+	fetchGradeBands,
 	fetchHumanRatingHistory,
 	historyListPath,
 	HUMAN_RATING_HISTORY_LIMIT,
@@ -24,6 +25,38 @@ function jsonResponse(status: number, body: unknown | string) {
 	const text = typeof body === 'string' ? body : body == null ? '' : JSON.stringify(body);
 	return new Response(text, { status, headers: { 'Content-Type': 'application/json' } });
 }
+
+describe('fetchGradeBands', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('reads label and maxLoss from GET /api/v1/config/grades', async () => {
+		const bands = [
+			{ label: 'top', maxLoss: 0.01 },
+			{ label: 'good', maxLoss: 0.02 },
+			{ label: 'doubtful', maxLoss: 0.04 },
+			{ label: 'error', maxLoss: 0.08 },
+			{ label: 'blunder', maxLoss: null }
+		];
+		vi.stubGlobal('fetch', async (url: string) => {
+			expect(url).toBe('/api/v1/config/grades');
+			return jsonResponse(200, bands);
+		});
+		await expect(fetchGradeBands()).resolves.toEqual(bands);
+	});
+
+	it('classifies a dropped grades fetch as a network error', async () => {
+		vi.stubGlobal('fetch', async () => {
+			throw new TypeError('Failed to fetch');
+		});
+		await expect(fetchGradeBands()).rejects.toMatchObject({
+			kind: 'network',
+			message: NETWORK_ERROR_MESSAGE
+		});
+	});
+});
 
 describe('historyListPath', () => {
 	it('omits empty filters', () => {
