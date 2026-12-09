@@ -244,3 +244,50 @@ func TestBodyLimitImportRejectsOver1MiB(t *testing.T) {
 		t.Fatalf("read %d bytes, want about %d", count.n, importMaxBytes)
 	}
 }
+
+func TestBodyLimitAnalyzeHandler(t *testing.T) {
+	h := New(nil).Handler()
+	count := &countingReader{remain: 1 << 20}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/analyze", count)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status %d body %s, want 413", rec.Code, rec.Body.Bytes())
+	}
+	var body struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error != "request too large" {
+		t.Fatalf("error %q", body.Error)
+	}
+	if count.n > jsonBodyMaxBytes+4096 {
+		t.Fatalf("read %d bytes of a 1MiB analyze body, want about %d", count.n, jsonBodyMaxBytes)
+	}
+}
+
+func TestBodyLimitImportHandler(t *testing.T) {
+	_, h := newHandler(t)
+	raw, err := os.ReadFile(filepath.Join("testdata", "xg", "opening-31.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import/xg", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "text/plain")
+	h.ServeHTTP(ok, req)
+	if ok.Code != http.StatusOK {
+		t.Fatalf("small import %d %s", ok.Code, ok.Body.Bytes())
+	}
+
+	count := &countingReader{remain: importMaxBytes + 1}
+	over := httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/import/xg", count)
+	req.Header.Set("Content-Type", "text/plain")
+	h.ServeHTTP(over, req)
+	if over.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status %d body %s, want 413", over.Code, over.Body.Bytes())
+	}
+}

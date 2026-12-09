@@ -33,7 +33,7 @@ var (
 func (s *Server) apply(w http.ResponseWriter, r *http.Request) {
 	var req applyRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeDecodeErr(w, err)
 		return
 	}
 	b, err := parsePosition(req.Position, false)

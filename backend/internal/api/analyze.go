@@ -75,6 +75,10 @@ type playedReq struct {
 // so a deeper request cannot sit on the server.
 func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(r.Body)
+	if bodyTooLarge(err) {
+		writeBodyTooLarge(w)
+		return
+	}
 	if err != nil || len(raw) == 0 {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return

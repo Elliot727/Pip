@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"time"
 )
 
@@ -88,6 +89,18 @@ func limitImportBody(next http.Handler) http.Handler {
 	return limitBody(importMaxBytes)(next)
 }
 
+func limitRequestBody(next http.Handler) http.Handler {
+	jsonH := limitJSONBody(next)
+	importH := limitImportBody(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/import/") {
+			importH.ServeHTTP(w, r)
+			return
+		}
+		jsonH.ServeHTTP(w, r)
+	})
+}
+
 func limitBody(n int64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -104,4 +117,12 @@ func bodyTooLarge(err error) bool {
 
 func writeBodyTooLarge(w http.ResponseWriter) {
 	writeErr(w, http.StatusRequestEntityTooLarge, "request too large")
+}
+
+func writeDecodeErr(w http.ResponseWriter, err error) {
+	if bodyTooLarge(err) {
+		writeBodyTooLarge(w)
+		return
+	}
+	writeErr(w, http.StatusBadRequest, "invalid json")
 }

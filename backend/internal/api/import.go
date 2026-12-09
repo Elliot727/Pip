@@ -11,8 +11,12 @@ import (
 const importMaxBytes = 1 << 20
 
 func (s *Server) importXG(w http.ResponseWriter, r *http.Request) {
-	text, err := readImportBody(w, r)
+	text, err := readImportBody(r)
 	if err != nil {
+		if bodyTooLarge(err) {
+			writeBodyTooLarge(w)
+			return
+		}
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -25,8 +29,12 @@ func (s *Server) importXG(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) importMAT(w http.ResponseWriter, r *http.Request) {
-	text, err := readImportBody(w, r)
+	text, err := readImportBody(r)
 	if err != nil {
+		if bodyTooLarge(err) {
+			writeBodyTooLarge(w)
+			return
+		}
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -38,8 +46,7 @@ func (s *Server) importMAT(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"games": games})
 }
 
-func readImportBody(w http.ResponseWriter, r *http.Request) (string, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, importMaxBytes)
+func readImportBody(r *http.Request) (string, error) {
 	ct := r.Header.Get("Content-Type")
 	if strings.HasPrefix(ct, "multipart/") {
 		if err := r.ParseMultipartForm(importMaxBytes); err != nil {

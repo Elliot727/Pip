@@ -63,7 +63,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/quiz/next", s.quizNext)
 	mux.HandleFunc("GET /api/v1/quiz/rating", s.quizRating)
 	mux.HandleFunc("POST /api/v1/spectate", s.spectate)
-	return accessLog(recoverer(withRequestID(cors(mux))))
+	return accessLog(recoverer(withRequestID(limitRequestBody(cors(mux)))))
 }
 
 type spectateReq struct {
@@ -80,7 +80,7 @@ type spectateReq struct {
 func (s *Server) spectate(w http.ResponseWriter, r *http.Request) {
 	var req spectateReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeDecodeErr(w, err)
 		return
 	}
 	white, err := bg.ParseDifficulty(req.WhiteDifficulty)
@@ -170,7 +170,7 @@ func (s *Server) openingTrainer(w http.ResponseWriter, r *http.Request) {
 func (s *Server) legalMoves(w http.ResponseWriter, r *http.Request) {
 	var req positionReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeDecodeErr(w, err)
 		return
 	}
 	b, err := parsePosition(req, false)
@@ -227,7 +227,10 @@ type startReq struct {
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	var req startReq
 	if r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		if err := json.NewDecoder(r.Body).Decode(&req); bodyTooLarge(err) {
+			writeBodyTooLarge(w)
+			return
+		}
 	}
 	diff, err := bg.ParseDifficulty(req.Difficulty)
 	if err != nil {
@@ -287,7 +290,7 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req moveReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeDecodeErr(w, err)
 		return
 	}
 	sess, err := s.Store.ApplyHuman(id, bg.Move{Plays: req.Plays})
@@ -346,7 +349,7 @@ func (s *Server) resign(w http.ResponseWriter, r *http.Request) {
 	var req resignReq
 	if r.Body != nil {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-			writeErr(w, http.StatusBadRequest, "invalid json")
+			writeDecodeErr(w, err)
 			return
 		}
 	}
@@ -381,7 +384,7 @@ type xgidReq struct {
 func (s *Server) loadXGID(w http.ResponseWriter, r *http.Request) {
 	var req xgidReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeDecodeErr(w, err)
 		return
 	}
 	diff, err := bg.ParseDifficulty(req.Difficulty)
@@ -418,7 +421,15 @@ type encodeReq struct {
 
 func (s *Server) encodeXGID(w http.ResponseWriter, r *http.Request) {
 	var req encodeReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == "" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if bodyTooLarge(err) {
+			writeBodyTooLarge(w)
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "need {\"id\": \"<game id>\"}")
+		return
+	}
+	if req.ID == "" {
 		writeErr(w, http.StatusBadRequest, "need {\"id\": \"<game id>\"}")
 		return
 	}
@@ -438,7 +449,7 @@ type positionParseReq struct {
 func (s *Server) positionParse(w http.ResponseWriter, r *http.Request) {
 	var req positionParseReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeDecodeErr(w, err)
 		return
 	}
 	b, err := bg.ParseXGID(req.XGID)
@@ -457,7 +468,7 @@ func (s *Server) positionParse(w http.ResponseWriter, r *http.Request) {
 func (s *Server) positionEncode(w http.ResponseWriter, r *http.Request) {
 	var req positionReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeDecodeErr(w, err)
 		return
 	}
 	b, err := parsePosition(req, true)

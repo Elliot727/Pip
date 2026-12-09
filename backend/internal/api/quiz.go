@@ -44,7 +44,7 @@ type quizAnswerResponse struct {
 func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 	var req quizAnswerRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeDecodeErr(w, err)
 		return
 	}
 	if strings.TrimSpace(req.Action) != "" {
