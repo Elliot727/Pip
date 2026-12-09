@@ -1,5 +1,5 @@
 /** Ranked-quiz position packs. Colour themes in ThemePicker are not packs. */
-export const PACK_IDS = ['', 'holding', 'backgame', 'prime', 'blitz', 'race', 'opening'] as const;
+const PACK_IDS = ['', 'holding', 'backgame', 'prime', 'blitz', 'race', 'opening'] as const;
 
 export type PackId = (typeof PACK_IDS)[number];
 

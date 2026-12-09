@@ -223,11 +223,6 @@ export function formatWGB(win?: number, gammon?: number, bg?: number): string {
 	return `W ${pct(win)} · G ${pct(gammon)} · BG ${pct(bg)}`;
 }
 
-export function milliToPct(milli?: number): number | undefined {
-	if (milli == null) return undefined;
-	return milli / 1000;
-}
-
 export function matchingMoves(legal: Move[] | undefined, partial: Play[]): Move[] {
 	if (!legal) return [];
 	return legal.filter((m) => {

@@ -3,7 +3,7 @@ import type { LocalBoard } from './boardLogic';
 import { gradeFromLoss, type GradeLabel } from './grades';
 
 /** One ranked line from POST /api/v1/analyze, with plays always an array. */
-export type RankedCandidate = {
+type RankedCandidate = {
 	plays: Play[];
 	notation: string;
 	equity: number;

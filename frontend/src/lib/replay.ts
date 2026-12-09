@@ -126,13 +126,13 @@ export function equitySeries(frames: ReplayFrame[]): EquitySeries {
   };
 }
 
-export const KIND_TURN = 1;
-export const KIND_PASS = 2;
-export const KIND_END = 3;
-export const KIND_DOUBLE = 4;
-export const KIND_TAKE = 5;
-export const KIND_DROP = 6;
-export const KIND_NO_DOUBLE = 7;
+const KIND_TURN = 1;
+const KIND_PASS = 2;
+const KIND_END = 3;
+const KIND_DOUBLE = 4;
+const KIND_TAKE = 5;
+const KIND_DROP = 6;
+const KIND_NO_DOUBLE = 7;
 
 export function isCubeKind(kind: number): boolean {
   return kind === KIND_DOUBLE || kind === KIND_TAKE || kind === KIND_DROP || kind === KIND_NO_DOUBLE;

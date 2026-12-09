@@ -5,17 +5,16 @@ import { COACH_TAGS, prettyTag } from './coach';
 import { ratingFromLoss, type Rating } from './fsrs';
 
 /** Ranked quiz positions come from the curated server-side bank. */
-export const QUIZ_SOURCES = ['mine', 'bot', 'mixed', 'ranked'] as const;
+const QUIZ_SOURCES = ['mine', 'bot', 'mixed', 'ranked'] as const;
 export type QuizSource = (typeof QUIZ_SOURCES)[number];
-export const QUIZ_SOURCE: QuizSource = 'ranked';
-export const QUIZ_TIERS = ['core', 'advanced'] as const;
-export type QuizTier = (typeof QUIZ_TIERS)[number];
+const QUIZ_SOURCE: QuizSource = 'ranked';
+const QUIZ_TIERS = ['core', 'advanced'] as const;
 export type QuizNextOpts = { source?: string; tier?: string; tag?: string; family?: string };
 
 export const QUIZ_FAMILIES = ['holding', 'backgame', 'prime', 'blitz', 'race', 'opening'] as const;
-export type QuizFamily = (typeof QUIZ_FAMILIES)[number];
+type QuizFamily = (typeof QUIZ_FAMILIES)[number];
 
-export const QUIZ_FAMILY_OPTIONS: { id: '' | QuizFamily; label: string }[] = [
+const QUIZ_FAMILY_OPTIONS: { id: '' | QuizFamily; label: string }[] = [
 	{ id: '', label: 'Any pack' },
 	{ id: 'holding', label: 'Holding' },
 	{ id: 'backgame', label: 'Backgame' },
@@ -84,11 +83,11 @@ export function quizBoardEmptyStatus(source: string): string {
 	return 'No saved decisions stored';
 }
 
-export function formatQuizRating(rating: number): string {
+function formatQuizRating(rating: number): string {
 	return rating.toFixed(1);
 }
 
-export function formatQuizRatingChange(change: number): string {
+function formatQuizRatingChange(change: number): string {
 	const sign = change >= 0 ? '+' : '';
 	return `${sign}${change.toFixed(1)}`;
 }
@@ -177,12 +176,12 @@ export function emptyQuizBankCopy(tier = '', family = ''): string {
 }
 
 /** Cube trainer next: GET /quiz/next?kind=cube (mode=cube is accepted by the server). */
-export const CUBE_QUIZ_KIND = 'cube';
-export const CUBE_QUIZ_ACTIONS = ['no-double', 'double', 'take', 'drop'] as const;
-export const CUBE_QUIZ_PROMPTS = ['double', 'take'] as const;
+const CUBE_QUIZ_KIND = 'cube';
+const CUBE_QUIZ_ACTIONS = ['no-double', 'double', 'take', 'drop'] as const;
+const CUBE_QUIZ_PROMPTS = ['double', 'take'] as const;
 
-export type CubeQuizAction = (typeof CUBE_QUIZ_ACTIONS)[number];
-export type CubeQuizPrompt = (typeof CUBE_QUIZ_PROMPTS)[number];
+type CubeQuizAction = (typeof CUBE_QUIZ_ACTIONS)[number];
+type CubeQuizPrompt = (typeof CUBE_QUIZ_PROMPTS)[number];
 
 export type CubeQuizPosition = {
 	id?: number;

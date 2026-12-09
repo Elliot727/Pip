@@ -2,7 +2,7 @@ import { parseXgid, type Position } from './api';
 import { cloneBoard, encodeXGID, startingBoard, type LocalBoard, type Side } from './boardLogic';
 import { CUBE_MAX, cubeOwnerOf, type CubeOwner } from './cube';
 
-/** Money-cube values XGID encodes as exponent 0–6. */
+/** Money-cube values XGID encodes as exponent 0–6. PIP-217 UI will import this. @public */
 export type CubeValue = 1 | 2 | 4 | 8 | 16 | 32 | 64;
 
 export type EditorSlot = number | 'bar' | 'off';
@@ -75,7 +75,7 @@ export const VALIDATION_CODES: readonly ValidationCode[] = [
 	'negative-bar-or-off'
 ];
 
-/** Mirrors `bg.ValidMatchLength`: money 0 or a match the MET can score (1–25). */
+/** Mirrors `bg.ValidMatchLength`: money 0 or a match the MET can score (1–25). PIP-217 UI will import this. @public */
 export const MAX_MATCH_LENGTH = 25;
 
 function emptyBoard(): LocalBoard {

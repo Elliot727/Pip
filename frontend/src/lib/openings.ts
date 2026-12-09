@@ -8,7 +8,7 @@ export type OpeningLesson = {
 	note: string;
 };
 
-export type OpeningGradeKind = 'preferred' | 'alternative' | 'miss';
+type OpeningGradeKind = 'preferred' | 'alternative' | 'miss';
 
 export type OpeningGrade = {
 	kind: OpeningGradeKind;
