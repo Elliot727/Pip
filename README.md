@@ -143,7 +143,7 @@ make frontend
 
 The frontend is served at http://localhost:5173. Vite proxies `/api` and `/health` to the Go process on `:8080`. Leave `VITE_API_URL` unset in development.
 
-Game history and ratings are stored in SQLite at `~/.pip/pip.db`. Set `PIP_DB` to use a different path.
+Game history and ratings are stored in SQLite at `~/.pip/pip.db`. Set `PIP_DB` to use a different path. Run a backup before deploying any schema-change PR.
 
 ```bash
 # Frontend tests
@@ -176,7 +176,35 @@ Run `make precheck` (`scripts/precheck.sh`). It checks only what changed: `gofmt
 | `make calibrate-quick` | Fast smoke run with light search and no rollouts |
 | `make calibrate-full` | Heavy calibration sample (300 games) |
 | `make test-long` | Long backend test suite (`PIP_LONG_TESTS=1`) |
+| `make backup` | `VACUUM INTO` a timestamped copy of the SQLite database |
 | `make clean` | Remove `bin`, `frontend/build`, and `frontend/.svelte-kit` |
+
+### Backing up the database
+
+`make backup` runs `go run ./cmd/backup`. It copies the live SQLite file with `VACUUM INTO` (safe while the server is running in WAL mode), checks `PRAGMA integrity_check` on the copy, and keeps the newest `-keep` Pip backup files (default 10). Files are `~/.pip/backups/pip-YYYYMMDD-HHMMSS.db`.
+
+```bash
+make backup
+# same as:
+cd backend && go run ./cmd/backup [-db path] [-out dir] [-keep 10]
+```
+
+Restore refuses a corrupt file and refuses a target the server still has open (prints `stop the server first`). The current file is kept as `pip.db.before-restore` next to `-db`.
+
+```bash
+cd backend && go run ./cmd/backup -restore ~/.pip/backups/pip-YYYYMMDD-HHMMSS.db [-db path]
+```
+
+Docker Compose stores SQLite at `/data/pip.db` on the `pip-db` volume (`PIP_DB=/data/pip.db`). Confirm the live file, then restore only after stopping the API:
+
+```bash
+docker compose exec pip ls -l /data/pip.db
+docker compose stop
+docker compose cp ~/.pip/backups/pip-YYYYMMDD-HHMMSS.db pip:/data/pip.db
+# remove leftover WAL so it cannot replay onto the restored file
+docker compose run --rm --no-deps --entrypoint /bin/rm pip -f /data/pip.db-wal /data/pip.db-shm
+docker compose start
+```
 
 ### Seeding the quiz bank
 
