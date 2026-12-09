@@ -7,8 +7,9 @@ import (
 
 // Published money positions for the race/contact heuristic.
 // Win% bands are ±2 points of the cited figure. Best-play rows compare
-// RankedStaticMoves to the textbook play. Gaps Skip; eval.go and probs.go
-// stay untouched.
+// RankedStaticMoves to the textbook play. Matching rows Fatal so a later
+// eval change fails CI. Only documented known-gap rows Skip.
+// eval.go and probs.go stay untouched.
 //
 // RaceProbs is not exported. Pure-race rows call raceProbs for the EPC CDF
 // and EstimateProbs with White to play (no dice) for the on-roll 1-ply that
@@ -29,24 +30,22 @@ func mustRefBoard(t *testing.T, xgid string) Board {
 	return b
 }
 
-func skipUnlessWinPct(t *testing.T, got, wantPct, tol float64, name string) {
+func assertWinPct(t *testing.T, got, wantPct, tol float64, name string) {
 	t.Helper()
 	gotPct := 100 * got
 	if math.Abs(gotPct-wantPct) > tol {
-		t.Skipf("known gap: %s win%% %.1f, published %.0f±%.0f; eval.go/probs.go are out of scope",
-			name, gotPct, wantPct, tol)
+		t.Fatalf("%s win%% %.1f, published %.0f±%.0f", name, gotPct, wantPct, tol)
 	}
 }
 
-func skipUnlessBest(t *testing.T, b Board, want Move, name string) {
+func assertBest(t *testing.T, b Board, want Move, name string) {
 	t.Helper()
 	ranked := RankedStaticMoves(b)
 	if len(ranked) == 0 {
 		t.Fatalf("%s: no legal moves", name)
 	}
 	if !sameResult(b, ranked[0].Move, want) {
-		t.Skipf("known gap: %s best %s, want %s; eval.go is out of scope",
-			name, moveLabel(ranked[0].Move.Plays), moveLabel(want.Plays))
+		t.Fatalf("%s best %s, want %s", name, moveLabel(ranked[0].Move.Plays), moveLabel(want.Plays))
 	}
 }
 
@@ -58,6 +57,7 @@ func TestReferencePositionsRaces(t *testing.T) {
 		source  string
 		wantW   float64 // on-roll EstimateProbs, percent
 		leadPct float64
+		skip    string // non-empty: documented known gap
 	}{
 		{
 			name:   "equal 75-pip race",
@@ -78,6 +78,7 @@ func TestReferencePositionsRaces(t *testing.T) {
 			source:  "Woolsey 8-9-12: a 10% lead is still a take, around 75%.",
 			wantW:   75,
 			leadPct: 10,
+			skip:    "engine 70.6% vs Woolsey 75±2",
 		},
 		{
 			name:    "12% pip lead",
@@ -85,6 +86,7 @@ func TestReferencePositionsRaces(t *testing.T) {
 			source:  "Woolsey 8-9-12: a 12% lead is a pass, around the money cash point (~80%).",
 			wantW:   80,
 			leadPct: 12,
+			skip:    "engine 71.6% vs Woolsey 80±2",
 		},
 		{
 			name:   "short equal 45-pip race",
@@ -119,9 +121,17 @@ func TestReferencePositionsRaces(t *testing.T) {
 				}
 			}
 			if wp == bp {
-				skipUnlessWinPct(t, raceProbs(&b).Win, 50, tol, tc.name+" raceProbs")
+				assertWinPct(t, raceProbs(&b).Win, 50, tol, tc.name+" raceProbs")
 			}
-			skipUnlessWinPct(t, EstimateProbs(&b).Win, tc.wantW, tol, tc.name)
+			got := EstimateProbs(&b).Win
+			if tc.skip != "" {
+				gotPct := 100 * got
+				if math.Abs(gotPct-tc.wantW) > tol {
+					t.Skipf("known gap: %s (got %.1f, want %.0f±%.0f); %s",
+						tc.skip, gotPct, tc.wantW, tol, tc.source)
+				}
+			}
+			assertWinPct(t, got, tc.wantW, tol, tc.name)
 		})
 	}
 }
@@ -207,7 +217,7 @@ func TestReferencePositionsContact(t *testing.T) {
 				t.Skipf("known gap: %s (got %s); %s; eval.go is out of scope",
 					tc.skip, moveLabel(ranked[0].Move.Plays), tc.source)
 			}
-			skipUnlessBest(t, b, tc.best, tc.name)
+			assertBest(t, b, tc.best, tc.name)
 		})
 	}
 }
@@ -218,5 +228,5 @@ func TestReferencePositionsBearOff(t *testing.T) {
 	if hasContact(&b) {
 		t.Fatal("two-sided bear-off should be a race")
 	}
-	skipUnlessBest(t, b, Move{Plays: []Play{{6, 0}, {5, 0}}}, "bear-off 65")
+	assertBest(t, b, Move{Plays: []Play{{6, 0}, {5, 0}}}, "bear-off 65")
 }
