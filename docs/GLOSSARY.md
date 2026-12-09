@@ -66,7 +66,7 @@ Pointer: `backend/internal/bg/cube.go` (`scorePoints`, `ResignStake`)
 
 ### MET
 
-Match equity table. Woolsey–Heinrich published 1-away through 15-away; homemade fill 16–25. `MaxMatchLength = 25`. Money is match length 0. Longer matches are 400 so `metPre` never clips.
+Match equity table. Woolsey–Heinrich published 1-away through 15-away; homemade fill 16–25. `MaxMatchLength = 25`. Money is match length 0. Longer matches are rejected (`ValidMatchLength`) so `metPre` never clips.
 
 Pointer: `backend/internal/bg/met.go`
 
