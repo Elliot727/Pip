@@ -41,6 +41,7 @@ type SpectatorOpts struct {
 
 // PlaySpectatorMatch runs a bot-vs-bot game with cube decisions and returns
 // compact playback frames. Dice and Random/Rollout choices follow Seed.
+// Callers must validate MatchLength with ValidMatchLength.
 func PlaySpectatorMatch(whiteBot, blackBot Bot, opts SpectatorOpts) SpectatorMatch {
 	chosen := rand.Int64()
 	if opts.Seed != nil {

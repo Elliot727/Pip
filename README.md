@@ -262,7 +262,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | GET | `/api/v1/quiz/next` | Next quiz position (`source=ranked`, `mine`, `bot`, or `mixed`; ranked may take `tier` core or advanced and `family` holding, backgame, prime, blitz, race, or opening; saved games may take `tag`; `kind=cube` or `mode=cube` for the cube trainer) |
 | POST | `/api/v1/quiz/answer` | Grade one played turn, or a cube action (`no-double`, `double`, `take`, `drop`) |
 | GET | `/api/v1/quiz/rating` | Quiz rating and attempt history |
-| POST | `/api/v1/spectate` | Bot-vs-bot playback frames. Optional dice `seed` and `matchLength` (7 for Crawford). Frames include `cubeValue` / `cubeOwner` |
+| POST | `/api/v1/spectate` | Bot-vs-bot playback frames. Optional dice `seed` and `matchLength` (0 or 1–25, the MET table; 7 for Crawford). Frames include `cubeValue` / `cubeOwner` |
 
 ## Current limits
 
