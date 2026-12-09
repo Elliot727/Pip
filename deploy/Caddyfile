@@ -3,10 +3,18 @@
 }
 
 :80 {
+	# Cheap safety headers on every response (API, health, and static).
+	# No CSP here: it depends on the Google Fonts decision in PIP-169.
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+
 	# Same-origin API: the browser calls /api and /health with no VITE_API_URL.
 	# Override PIP_API when the Go process is not on this container's loopback
 	# (for example a compose service named api).
 	handle /api/* {
+		encode zstd gzip
 		reverse_proxy {$PIP_API:127.0.0.1:8080} {
 			transport http {
 				dial_timeout 5s
@@ -20,10 +28,26 @@
 		reverse_proxy {$PIP_API:127.0.0.1:8080}
 	}
 
+	# Content-hashed SvelteKit assets. Long cache; filename changes on rebuild.
+	handle /_app/immutable/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		root * /srv
+		encode gzip
+		file_server
+	}
+
 	handle {
 		root * /srv
 		encode gzip
-		try_files {path} {path}.html {path}/index.html /index.html
-		file_server
+		# try_files rewrites SPA routes to index.html; apply no-cache after that.
+		route {
+			try_files {path} {path}.html {path}/index.html /index.html
+			# Named matcher clauses AND together; keep html vs robots/sw as two matchers.
+			@html path_regexp html \.html$
+			@revalidate path /robots.txt /service-worker.js
+			header @html Cache-Control no-cache
+			header @revalidate Cache-Control no-cache
+			file_server
+		}
 	}
 }
