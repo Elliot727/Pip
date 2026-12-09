@@ -4,17 +4,27 @@ const BASE = import.meta.env.VITE_API_URL ?? '';
 export const NETWORK_ERROR_MESSAGE =
 	'Could not reach the API. Start the Go backend on :8080, or set VITE_API_URL.';
 
+export const BUSY_ERROR_MESSAGE = 'The server is busy. Try again in a few seconds.';
+
 export class ApiError extends Error {
 	readonly kind: 'network' | 'http';
 	readonly status?: number;
 	readonly requestId?: string;
+	readonly retryAfterMs?: number;
 
-	constructor(message: string, kind: 'network' | 'http', status?: number, requestId?: string) {
+	constructor(
+		message: string,
+		kind: 'network' | 'http',
+		status?: number,
+		requestId?: string,
+		retryAfterMs?: number
+	) {
 		super(message);
 		this.name = 'ApiError';
 		this.kind = kind;
 		this.status = status;
 		this.requestId = requestId;
+		this.retryAfterMs = retryAfterMs;
 	}
 }
 
@@ -55,17 +65,28 @@ function jsonErrorCode(data: unknown): string | undefined {
 	return undefined;
 }
 
+function parseRetryAfterMs(header: string | null): number | undefined {
+	if (!header) return undefined;
+	const sec = Number(header.trim());
+	if (!Number.isFinite(sec) || sec < 0) return undefined;
+	return Math.min(sec, 30) * 1000;
+}
+
 /** Vite's /api proxy returns an empty 502/503/504 when :8080 is down. */
 export function apiErrorFromStatus(
 	status: number,
 	data: unknown,
 	text = '',
 	path = '',
-	statusText = ''
+	statusText = '',
+	retryAfterMs?: number
 ): ApiError {
 	const jsonErr = jsonErrorMessage(data);
 	const requestId = jsonRequestId(data);
 	const code = jsonErrorCode(data);
+	if (status === 503 && jsonErr) {
+		return new ApiError(BUSY_ERROR_MESSAGE, 'http', status, requestId, retryAfterMs);
+	}
 	if (code === 'route_not_found' || (status === 404 && !jsonErr)) {
 		return new ApiError(
 			`${status} ${statusText || 'error'} on ${path}` +
@@ -76,7 +97,7 @@ export function apiErrorFromStatus(
 			requestId
 		);
 	}
-	if (jsonErr) return new ApiError(jsonErr, 'http', status, requestId);
+	if (jsonErr) return new ApiError(jsonErr, 'http', status, requestId, retryAfterMs);
 	if (status === 502 || status === 503 || status === 504) return networkApiError();
 	if (text.trim()) {
 		return new ApiError(
@@ -276,6 +297,14 @@ export type Difficulty =
 export type BotStyle = 'standard' | 'prime' | 'race' | 'contact';
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+	return reqOnce(path, init, true);
+}
+
+async function reqOnce<T>(
+	path: string,
+	init: RequestInit | undefined,
+	retryBusy: boolean
+): Promise<T> {
 	let res: Response;
 	try {
 		res = await fetch(`${BASE}${path}`, {
@@ -302,7 +331,19 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 		}
 	}
 	if (!res.ok) {
-		throw apiErrorFromStatus(res.status, parsed ? data : null, text, path, res.statusText);
+		const retryAfterMs = parseRetryAfterMs(res.headers.get('Retry-After'));
+		if (retryBusy && res.status === 503 && retryAfterMs != null) {
+			await new Promise((r) => setTimeout(r, retryAfterMs));
+			return reqOnce(path, init, false);
+		}
+		throw apiErrorFromStatus(
+			res.status,
+			parsed ? data : null,
+			text,
+			path,
+			res.statusText,
+			retryAfterMs
+		);
 	}
 	if (text && !parsed) {
 		throw new ApiError(`Invalid JSON from ${path}`, 'http');

@@ -145,6 +145,8 @@ The frontend is served at http://localhost:5173. Vite proxies `/api` and `/healt
 
 Game history and ratings are stored in SQLite at `~/.pip/pip.db`. Set `PIP_DB` to use a different path. Run a backup before deploying any schema-change PR. `make fixture` writes `./fixture.db`; then `PIP_DB=./fixture.db make backend`.
 
+Heavy work (deep analyze, spectate, imports) is capped by `PIP_MAX_HEAVY` (default `max(1, NumCPU/2)`). When the cap is full the API waits 250ms, then returns `503 {"error":"server busy, try again"}` with `Retry-After: 2`. Live game routes and static analyze are not limited.
+
 ```bash
 # Frontend tests
 cd frontend && npm test

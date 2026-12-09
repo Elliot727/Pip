@@ -20,6 +20,7 @@ import {
 	getGame,
 	liveCopyXGID,
 	looksLikeMat,
+	BUSY_ERROR_MESSAGE,
 	NETWORK_ERROR_MESSAGE,
 	parseDiceSeed,
 	readJsonSeed,
@@ -271,6 +272,7 @@ describe('API errors', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
+		vi.useRealTimers();
 	});
 
 	it('classifies a network failure separately from HTTP errors', async () => {
@@ -383,6 +385,92 @@ describe('API errors', () => {
 			kind: 'http',
 			status: 502,
 			message: 'engine crashed'
+		});
+	});
+
+	it('maps a JSON 503 to a busy message', async () => {
+		vi.stubGlobal(
+			'fetch',
+			async () =>
+				new Response(JSON.stringify({ error: 'server busy, try again' }), {
+					status: 503,
+					statusText: 'Service Unavailable',
+					headers: { 'Content-Type': 'application/json' }
+				})
+		);
+		const err = await startGame().then(
+			() => {
+				throw new Error('expected startGame to reject');
+			},
+			(e: unknown) => e
+		);
+		expect(err).toMatchObject({
+			kind: 'http',
+			status: 503,
+			message: BUSY_ERROR_MESSAGE
+		});
+		expect(describeApiError(err)).toBe(BUSY_ERROR_MESSAGE);
+		expect(describeApiError(err)).not.toBe(NETWORK_ERROR_MESSAGE);
+	});
+
+	it('treats an empty Vite proxy 503 as unreachable', async () => {
+		vi.stubGlobal(
+			'fetch',
+			async () => new Response('', { status: 503, statusText: 'Service Unavailable' })
+		);
+		await expect(startGame()).rejects.toMatchObject({
+			kind: 'network',
+			message: NETWORK_ERROR_MESSAGE
+		});
+	});
+
+	it('waits Retry-After before retrying a busy 503', async () => {
+		vi.useFakeTimers();
+		let n = 0;
+		vi.stubGlobal('fetch', async () => {
+			n += 1;
+			if (n === 1) {
+				return new Response(JSON.stringify({ error: 'server busy, try again' }), {
+					status: 503,
+					statusText: 'Service Unavailable',
+					headers: { 'Content-Type': 'application/json', 'Retry-After': '2' }
+				});
+			}
+			return jsonResponse(200, { id: 'g1' });
+		});
+		const p = startGame();
+		await vi.advanceTimersByTimeAsync(1999);
+		expect(n).toBe(1);
+		await vi.advanceTimersByTimeAsync(1);
+		await expect(p).resolves.toMatchObject({ id: 'g1' });
+		expect(n).toBe(2);
+	});
+
+	it('does not retry a second 503 immediately', async () => {
+		vi.useFakeTimers();
+		let n = 0;
+		vi.stubGlobal('fetch', async () => {
+			n += 1;
+			return new Response(JSON.stringify({ error: 'server busy, try again' }), {
+				status: 503,
+				statusText: 'Service Unavailable',
+				headers: { 'Content-Type': 'application/json', 'Retry-After': '2' }
+			});
+		});
+		const p = startGame().then(
+			() => {
+				throw new Error('expected startGame to reject');
+			},
+			(e: unknown) => e
+		);
+		await vi.advanceTimersByTimeAsync(2000);
+		const err = await p;
+		expect(n).toBe(2);
+		expect(err).toMatchObject({
+			kind: 'http',
+			status: 503,
+			message: BUSY_ERROR_MESSAGE,
+			retryAfterMs: 2000
 		});
 	});
 });
