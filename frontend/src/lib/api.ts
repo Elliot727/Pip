@@ -510,6 +510,8 @@ export type HistorySummary = {
 	openB: number;
 	result?: string;
 	source?: string;
+	/** Present on new logs: "white" | "black". Absent on legacy logs (treat as white). */
+	humanSide?: 'white' | 'black';
 	gradeCounts?: {
 		top: number;
 		good: number;
@@ -587,6 +589,8 @@ export type HistoryDetail = HistorySummary & {
 			openW: number;
 			openB: number;
 			analysis?: number;
+			/** 0 unknown (=White), 1 White, 2 Black. */
+			humanSide?: number;
 		};
 		events: HistoryEvent[];
 	};

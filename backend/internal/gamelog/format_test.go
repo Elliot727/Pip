@@ -241,3 +241,51 @@ func TestV4RejectsCubeKind(t *testing.T) {
 		t.Fatal("v4 should refuse a cube event")
 	}
 }
+
+func TestHumanSideRoundTrip(t *testing.T) {
+	for _, side := range []uint8{0, SideWhite, SideBlack} {
+		h := Header{Version: VersionV6, First: SideWhite, OpenW: 3, OpenB: 1, HumanSide: side}
+		raw, err := Encode(h, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(raw) < 16 {
+			t.Fatalf("header %d bytes", len(raw))
+		}
+		if raw[14] != side {
+			t.Fatalf("byte 14 = %d, want %d", raw[14], side)
+		}
+		log, err := Decode(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if log.Header.HumanSide != side {
+			t.Fatalf("decoded HumanSide %d, want %d", log.Header.HumanSide, side)
+		}
+		var want uint8 = SideWhite
+		if side == SideBlack {
+			want = SideBlack
+		}
+		if log.Header.EffectiveHumanSide() != want {
+			t.Fatalf("effective %d, want %d", log.Header.EffectiveHumanSide(), want)
+		}
+	}
+}
+
+func TestLegacyHeaderByte14IsZero(t *testing.T) {
+	h := Header{Version: VersionV4, First: SideWhite, OpenW: 3, OpenB: 1, Analysis: 1}
+	raw, err := Encode(h, []Event{{Kind: KindTurn, Side: SideWhite, D1: 3, D2: 1, Plays: []Play{{8, 5}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw[14] != 0 {
+		t.Fatalf("legacy byte 14 = %d", raw[14])
+	}
+	log, err := Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log.Header.HumanSide != 0 || log.Header.EffectiveHumanSide() != SideWhite {
+		t.Fatalf("legacy header %+v", log.Header)
+	}
+}

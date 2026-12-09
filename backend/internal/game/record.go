@@ -25,6 +25,7 @@ func (s *Session) initLog(openW, openB int8, first bg.Color) {
 		MatchLength: u8(s.MatchLength),
 		ScoreWhite:  u8(s.ScoreWhite),
 		ScoreBlack:  u8(s.ScoreBlack),
+		HumanSide:   gamelog.SideFromColor(s.human()),
 	}
 	s.LogEvents = nil
 }
@@ -217,6 +218,11 @@ func (s *Store) persist(sess *Session, status string) error {
 	sess.LogHeader.MatchLength = u8(sess.MatchLength)
 	sess.LogHeader.ScoreWhite = u8(sess.ScoreWhite)
 	sess.LogHeader.ScoreBlack = u8(sess.ScoreBlack)
+	if sess.Source == ImportSource {
+		sess.LogHeader.HumanSide = 0
+	} else {
+		sess.LogHeader.HumanSide = gamelog.SideFromColor(sess.human())
+	}
 	if err := s.db.UpsertGame(
 		sess.ID,
 		sess.Created,

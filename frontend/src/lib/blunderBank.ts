@@ -1,6 +1,7 @@
 import type { HistoryDetail, Play } from '$lib/api';
 import { applyPlay, cloneBoard, startingBoard, type LocalBoard } from '$lib/boardLogic';
 import { classifyMove, type CoachTag } from '$lib/coach';
+import { humanSideName, humanSideOf, isHumanEventSide } from '$lib/humanSide';
 import { newFsrsCard, ratingFromLoss, review, type FsrsCard, type Rating } from '$lib/fsrs';
 import { bandMinMilli, gradeFromMilli } from '$lib/grades';
 
@@ -78,9 +79,11 @@ export function extractBlunders(detail: HistoryDetail): BlunderCard[] {
 	const out: BlunderCard[] = [];
 	let board = startingBoard();
 	const events = detail.log?.events ?? [];
+	const human = humanSideOf(detail);
+	const humanName = humanSideName(human);
 	for (let i = 0; i < events.length; i++) {
 		const ev = events[i];
-		if (ev.kind === 1 && ev.side === 1 && ev.decision && ev.candidates?.length && ev.plays?.length) {
+		if (ev.kind === 1 && isHumanEventSide(ev.side, human) && ev.decision && ev.candidates?.length && ev.plays?.length) {
 			const lossMilli = ev.lossMilli ?? 0;
 			if (lossMilli >= MIN_LOSS) {
 				const dice: [number, number] = [ev.d1 ?? 0, ev.d2 ?? 0];
@@ -94,7 +97,7 @@ export function extractBlunders(detail: HistoryDetail): BlunderCard[] {
 					played: ev.plays,
 					lossMilli,
 					candidates: ev.candidates.map((c) => ({ plays: c.plays ?? [], lossMilli: c.lossMilli ?? 0 })),
-					tags: classifyMove(snapshot, best, 'white', dice),
+					tags: classifyMove(snapshot, best, humanName, dice),
 					gameId: detail.id,
 					eventIndex: i,
 					fsrs: newFsrsCard(),

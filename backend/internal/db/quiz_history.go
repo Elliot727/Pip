@@ -113,13 +113,17 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`,
 // RandomQuizHistory returns one indexed history decision, or nil when none match.
 // source is mine, bot, or mixed. tag, when set, matches a stored coach tag.
 func (d *DB) RandomQuizHistory(source, tag string) (*QuizHistoryDecision, error) {
-	q := `SELECT xgid, die_one, die_two, side FROM quiz_history WHERE 1=1`
+	q := `SELECT q.xgid, q.die_one, q.die_two, q.side
+FROM quiz_history q
+JOIN game g ON g.id = q.game_id
+WHERE 1=1`
 	args := make([]any, 0, 2)
+	human := sqlHumanSideExpr()
 	switch source {
 	case "mine":
-		q += ` AND side=1`
+		q += ` AND q.side = ` + human
 	case "bot":
-		q += ` AND side=2`
+		q += ` AND q.side != ` + human
 	case "mixed":
 	default:
 		return nil, fmt.Errorf("invalid source %q", source)

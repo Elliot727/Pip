@@ -1,5 +1,6 @@
 import type { HistoryDetail } from '$lib/api';
 import { gradeFromMilli, type GradeLabel } from '$lib/grades';
+import { botWon, humanSideOf, humanWon, isHumanEventSide } from '$lib/humanSide';
 
 export type GradeBand = GradeLabel;
 
@@ -48,16 +49,17 @@ export function careerFromDetails(details: HistoryDetail[]): CareerStats {
 	for (const game of details) {
 		if (game.status && game.status !== 'finished') continue;
 		games++;
-		if (game.winner === 'white') wins++;
-		else if (game.winner === 'black') losses++;
+		const human = humanSideOf(game);
+		if (humanWon(game.winner, human)) wins++;
+		else if (botWon(game.winner, human)) losses++;
 
 		const bot = bots.get(game.botName) ?? { games: 0, wins: 0, losses: 0, decisions: 0, loss: 0 };
 		bot.games++;
-		if (game.winner === 'white') bot.wins++;
-		else if (game.winner === 'black') bot.losses++;
+		if (humanWon(game.winner, human)) bot.wins++;
+		else if (botWon(game.winner, human)) bot.losses++;
 
 		for (const ev of game.log?.events ?? []) {
-			if (ev.kind !== 1 || ev.side !== 1 || !ev.decision || !ev.candidates?.length) continue;
+			if (ev.kind !== 1 || !isHumanEventSide(ev.side, human) || !ev.decision || !ev.candidates?.length) continue;
 			const loss = ev.lossMilli ?? 0;
 			decisions++;
 			totalLoss += loss;
