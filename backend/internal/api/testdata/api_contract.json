@@ -1,0 +1,973 @@
+[
+  {
+    "method": "GET",
+    "path": "/health",
+    "status": 200,
+    "keys": [
+      "status"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/position/parse",
+    "status": 200,
+    "keys": [
+      "pipBlack",
+      "pipWhite",
+      "position"
+    ],
+    "nested": {
+      "position": [
+        "barBlack",
+        "barWhite",
+        "crawford",
+        "cubeOwner",
+        "cubeValue",
+        "dice",
+        "matchLength",
+        "offBlack",
+        "offWhite",
+        "points",
+        "rules",
+        "scoreBlack",
+        "scoreWhite",
+        "turn"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/position/encode",
+    "status": 200,
+    "keys": [
+      "xgid"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/apply",
+    "status": 200,
+    "keys": [
+      "gameOver",
+      "pipBlack",
+      "pipWhite",
+      "position",
+      "winner",
+      "xgid"
+    ],
+    "nested": {
+      "position": [
+        "barBlack",
+        "barWhite",
+        "crawford",
+        "cubeOwner",
+        "cubeValue",
+        "dice",
+        "matchLength",
+        "offBlack",
+        "offWhite",
+        "points",
+        "rules",
+        "scoreBlack",
+        "scoreWhite",
+        "turn"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/moves",
+    "status": 200,
+    "keys": [
+      "legalMoves"
+    ],
+    "nested": {
+      "legalMoves": [
+        "plays"
+      ],
+      "legalMoves.plays": [
+        "from",
+        "to"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/moves",
+    "status": 400,
+    "keys": [
+      "error"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/analyze",
+    "status": 200,
+    "keys": [
+      "bestIndex",
+      "candidates",
+      "equityType"
+    ],
+    "nested": {
+      "candidates": [
+        "backgammon",
+        "equity",
+        "gammon",
+        "grade",
+        "loss",
+        "notation",
+        "plays",
+        "win"
+      ],
+      "candidates.plays": [
+        "from",
+        "to"
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/history",
+    "status": 200,
+    "keys": [
+      "games"
+    ],
+    "nested": {
+      "games": [
+        "botLevel",
+        "botName",
+        "createdAt",
+        "endedAt",
+        "equity",
+        "first",
+        "gradeCounts",
+        "id",
+        "openB",
+        "openW",
+        "plyCount",
+        "status"
+      ],
+      "games.gradeCounts": [
+        "blunder",
+        "doubtful",
+        "error",
+        "good",
+        "top"
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/history",
+    "status": 400,
+    "keys": [
+      "error"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/history/{id}",
+    "status": 200,
+    "keys": [
+      "botLevel",
+      "botName",
+      "createdAt",
+      "cubeOwner",
+      "cubeValue",
+      "endedAt",
+      "equity",
+      "first",
+      "gradeCounts",
+      "id",
+      "log",
+      "openB",
+      "openW",
+      "plyCount",
+      "status"
+    ],
+    "nested": {
+      "gradeCounts": [
+        "blunder",
+        "doubtful",
+        "error",
+        "good",
+        "top"
+      ],
+      "log": [
+        "events",
+        "header"
+      ],
+      "log.events": [
+        "bestEquityMilli",
+        "bgMilli",
+        "candidates",
+        "cube",
+        "d1",
+        "d2",
+        "decision",
+        "equityBeforeMilli",
+        "equityMilli",
+        "gammonMilli",
+        "kind",
+        "loseBgMilli",
+        "loseGammonMilli",
+        "luckMilli",
+        "playedEquityMilli",
+        "plays",
+        "side",
+        "winMilli"
+      ],
+      "log.header": [
+        "analysis",
+        "botLevel",
+        "first",
+        "flags",
+        "openB",
+        "openW",
+        "version"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/import/xg",
+    "status": 200,
+    "keys": [
+      "botLevel",
+      "botName",
+      "createdAt",
+      "cubeOwner",
+      "cubeValue",
+      "endedAt",
+      "equity",
+      "first",
+      "gradeCounts",
+      "id",
+      "log",
+      "openB",
+      "openW",
+      "plyCount",
+      "status"
+    ],
+    "nested": {
+      "gradeCounts": [
+        "blunder",
+        "doubtful",
+        "error",
+        "good",
+        "top"
+      ],
+      "log": [
+        "events",
+        "header"
+      ],
+      "log.events": [
+        "bestEquityMilli",
+        "bgMilli",
+        "candidates",
+        "cube",
+        "d1",
+        "d2",
+        "decision",
+        "equityBeforeMilli",
+        "equityMilli",
+        "gammonMilli",
+        "kind",
+        "loseBgMilli",
+        "loseGammonMilli",
+        "luckMilli",
+        "playedEquityMilli",
+        "plays",
+        "side",
+        "winMilli"
+      ],
+      "log.header": [
+        "analysis",
+        "botLevel",
+        "first",
+        "flags",
+        "openB",
+        "openW",
+        "version"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/import/mat",
+    "status": 200,
+    "keys": [
+      "games"
+    ],
+    "nested": {
+      "games": [
+        "botLevel",
+        "botName",
+        "createdAt",
+        "endedAt",
+        "equity",
+        "first",
+        "gradeCounts",
+        "id",
+        "openB",
+        "openW",
+        "plyCount",
+        "source",
+        "status",
+        "winner"
+      ],
+      "games.gradeCounts": [
+        "blunder",
+        "doubtful",
+        "error",
+        "good",
+        "top"
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/bots",
+    "status": 200,
+    "keys": [
+      "id",
+      "label",
+      "rating",
+      "rd"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/config/grades",
+    "status": 200,
+    "keys": [
+      "label",
+      "maxLoss"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/trainer/opening",
+    "status": 200,
+    "keys": [
+      "count",
+      "dice",
+      "index",
+      "legalMoves",
+      "note",
+      "preferred"
+    ],
+    "nested": {
+      "legalMoves": [
+        "plays"
+      ],
+      "legalMoves.plays": [
+        "from",
+        "to"
+      ],
+      "preferred": [
+        "from",
+        "to"
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/trainer/opening",
+    "status": 400,
+    "keys": [
+      "error"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/quiz/next",
+    "status": 200,
+    "keys": [
+      "dice",
+      "id",
+      "xgid"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/quiz/answer",
+    "status": 200,
+    "keys": [
+      "best",
+      "grade",
+      "loss",
+      "rank",
+      "rating",
+      "ratingChange"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/quiz/rating",
+    "status": 200,
+    "keys": [
+      "attempts",
+      "rating"
+    ],
+    "nested": {
+      "attempts": [
+        "dice",
+        "equityLoss",
+        "id",
+        "move",
+        "playedAt",
+        "playerId",
+        "ratingAfter",
+        "ratingBefore",
+        "xgid"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/spectate",
+    "status": 200,
+    "keys": [
+      "blackName",
+      "crawford",
+      "frames",
+      "matchLength",
+      "scoreBlack",
+      "scoreWhite",
+      "seed",
+      "whiteName",
+      "winner"
+    ],
+    "nested": {
+      "frames": [
+        "barBlack",
+        "barWhite",
+        "cubeOwner",
+        "cubeValue",
+        "dice",
+        "event",
+        "offBlack",
+        "offWhite",
+        "pipBlack",
+        "pipWhite",
+        "plays",
+        "points",
+        "side"
+      ],
+      "frames.plays": [
+        "from",
+        "to"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/start",
+    "status": 200,
+    "keys": [
+      "barBlack",
+      "barWhite",
+      "bg",
+      "botElo",
+      "botLevel",
+      "botName",
+      "botRd",
+      "canMove",
+      "cubeOwner",
+      "cubeValue",
+      "dice",
+      "equity",
+      "gameOver",
+      "gammon",
+      "humanColor",
+      "id",
+      "lastBotDice",
+      "legalMoves",
+      "loseBg",
+      "loseGammon",
+      "message",
+      "offBlack",
+      "offWhite",
+      "pipBlack",
+      "pipWhite",
+      "points",
+      "remaining",
+      "seed",
+      "turn",
+      "win",
+      "winPct",
+      "xgid",
+      "yourElo",
+      "yourRd"
+    ],
+    "nested": {
+      "legalMoves": [
+        "plays"
+      ],
+      "legalMoves.plays": [
+        "from",
+        "to"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/start",
+    "status": 400,
+    "keys": [
+      "error"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/game/{id}",
+    "status": 200,
+    "keys": [
+      "barBlack",
+      "barWhite",
+      "bg",
+      "botElo",
+      "botLevel",
+      "botName",
+      "botRd",
+      "canMove",
+      "cubeOwner",
+      "cubeValue",
+      "dice",
+      "equity",
+      "gameOver",
+      "gammon",
+      "humanColor",
+      "id",
+      "lastBotDice",
+      "legalMoves",
+      "loseBg",
+      "loseGammon",
+      "message",
+      "offBlack",
+      "offWhite",
+      "pipBlack",
+      "pipWhite",
+      "points",
+      "remaining",
+      "seed",
+      "turn",
+      "win",
+      "winPct",
+      "xgid",
+      "yourElo",
+      "yourRd"
+    ],
+    "nested": {
+      "legalMoves": [
+        "plays"
+      ],
+      "legalMoves.plays": [
+        "from",
+        "to"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/xgid/encode",
+    "status": 200,
+    "keys": [
+      "xgid"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/{id}/move",
+    "status": 200,
+    "keys": [
+      "barBlack",
+      "barWhite",
+      "bg",
+      "botElo",
+      "botLevel",
+      "botName",
+      "botRd",
+      "botTurns",
+      "canMove",
+      "cubeOwner",
+      "cubeValue",
+      "dice",
+      "equity",
+      "gameOver",
+      "gammon",
+      "humanColor",
+      "id",
+      "lastBotDice",
+      "lastBotPlays",
+      "lastGrade",
+      "legalMoves",
+      "loseBg",
+      "loseGammon",
+      "message",
+      "offBlack",
+      "offWhite",
+      "pipBlack",
+      "pipWhite",
+      "points",
+      "remaining",
+      "seed",
+      "turn",
+      "win",
+      "winPct",
+      "xgid",
+      "yourElo",
+      "yourRd"
+    ],
+    "nested": {
+      "botTurns": [
+        "dice",
+        "plays"
+      ],
+      "botTurns.plays": [
+        "from",
+        "to"
+      ],
+      "lastBotPlays": [
+        "from",
+        "to"
+      ],
+      "lastGrade": [
+        "bestBg",
+        "bestGammon",
+        "bestWin",
+        "bg",
+        "engine",
+        "gammon",
+        "label",
+        "loseBg",
+        "loseGammon",
+        "loss",
+        "rank",
+        "searchRank",
+        "staticLoss",
+        "staticRank",
+        "win"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/{id}/double",
+    "status": 200,
+    "keys": [
+      "barBlack",
+      "barWhite",
+      "bg",
+      "botElo",
+      "botLevel",
+      "botName",
+      "botRd",
+      "botTurns",
+      "canMove",
+      "cubeOwner",
+      "cubeValue",
+      "dice",
+      "equity",
+      "gameOver",
+      "gammon",
+      "humanColor",
+      "id",
+      "lastBotDice",
+      "lastBotPlays",
+      "lastGrade",
+      "legalMoves",
+      "loseBg",
+      "loseGammon",
+      "message",
+      "offBlack",
+      "offWhite",
+      "pipBlack",
+      "pipWhite",
+      "points",
+      "remaining",
+      "seed",
+      "turn",
+      "win",
+      "winPct",
+      "xgid",
+      "yourElo",
+      "yourRd"
+    ],
+    "nested": {
+      "botTurns": [
+        "dice",
+        "plays"
+      ],
+      "botTurns.plays": [
+        "from",
+        "to"
+      ],
+      "lastBotPlays": [
+        "from",
+        "to"
+      ],
+      "lastGrade": [
+        "bestAction",
+        "cubeAction",
+        "kind",
+        "label",
+        "loss",
+        "rank"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/{id}/roll",
+    "status": 200,
+    "keys": [
+      "barBlack",
+      "barWhite",
+      "bg",
+      "botElo",
+      "botLevel",
+      "botName",
+      "botRd",
+      "botTurns",
+      "canMove",
+      "cubeOwner",
+      "cubeValue",
+      "dice",
+      "equity",
+      "gameOver",
+      "gammon",
+      "humanColor",
+      "id",
+      "lastBotDice",
+      "lastBotPlays",
+      "lastGrade",
+      "legalMoves",
+      "loseBg",
+      "loseGammon",
+      "message",
+      "offBlack",
+      "offWhite",
+      "pipBlack",
+      "pipWhite",
+      "points",
+      "remaining",
+      "seed",
+      "turn",
+      "win",
+      "winPct",
+      "xgid",
+      "yourElo",
+      "yourRd"
+    ],
+    "nested": {
+      "botTurns": [
+        "dice",
+        "plays"
+      ],
+      "botTurns.plays": [
+        "from",
+        "to"
+      ],
+      "lastBotPlays": [
+        "from",
+        "to"
+      ],
+      "lastGrade": [
+        "bestAction",
+        "cubeAction",
+        "kind",
+        "label",
+        "loss",
+        "rank"
+      ],
+      "legalMoves": [
+        "plays"
+      ],
+      "legalMoves.plays": [
+        "from",
+        "to"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/{id}/take",
+    "status": 409,
+    "keys": [
+      "error"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/{id}/drop",
+    "status": 409,
+    "keys": [
+      "error"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/{id}/resign",
+    "status": 200,
+    "keys": [
+      "barBlack",
+      "barWhite",
+      "bg",
+      "botElo",
+      "botLevel",
+      "botName",
+      "botRd",
+      "botTurns",
+      "canMove",
+      "cubeOwner",
+      "cubeValue",
+      "dice",
+      "equity",
+      "gameOver",
+      "gammon",
+      "humanColor",
+      "id",
+      "lastBotDice",
+      "lastBotPlays",
+      "lastGrade",
+      "legalMoves",
+      "loseBg",
+      "loseGammon",
+      "message",
+      "offBlack",
+      "offWhite",
+      "pipBlack",
+      "pipWhite",
+      "points",
+      "remaining",
+      "result",
+      "seed",
+      "turn",
+      "win",
+      "winPct",
+      "winner",
+      "xgid",
+      "yourElo",
+      "yourRd"
+    ],
+    "nested": {
+      "botTurns": [
+        "dice",
+        "plays"
+      ],
+      "botTurns.plays": [
+        "from",
+        "to"
+      ],
+      "lastBotPlays": [
+        "from",
+        "to"
+      ],
+      "lastGrade": [
+        "bestAction",
+        "cubeAction",
+        "kind",
+        "label",
+        "loss",
+        "rank"
+      ],
+      "result": [
+        "points",
+        "winner"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/xgid",
+    "status": 200,
+    "keys": [
+      "barBlack",
+      "barWhite",
+      "bg",
+      "botElo",
+      "botLevel",
+      "botName",
+      "botRd",
+      "canMove",
+      "cubeOwner",
+      "cubeValue",
+      "dice",
+      "equity",
+      "gameOver",
+      "gammon",
+      "humanColor",
+      "id",
+      "lastBotDice",
+      "legalMoves",
+      "loseBg",
+      "loseGammon",
+      "message",
+      "offBlack",
+      "offWhite",
+      "pipBlack",
+      "pipWhite",
+      "points",
+      "remaining",
+      "seed",
+      "turn",
+      "win",
+      "winPct",
+      "xgid",
+      "yourElo",
+      "yourRd"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/ratings",
+    "status": 200,
+    "keys": [
+      "pairs",
+      "players"
+    ],
+    "nested": {
+      "pairs": [
+        "aWinRate",
+        "aWins",
+        "bWins",
+        "games",
+        "lastAt",
+        "nameA",
+        "nameB",
+        "playerA",
+        "playerB"
+      ],
+      "players": [
+        "botLevel",
+        "elo",
+        "games",
+        "id",
+        "kind",
+        "losses",
+        "name",
+        "rating",
+        "rd",
+        "updatedAt",
+        "volatility",
+        "wins"
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/ratings/human/history",
+    "status": 200,
+    "keys": [
+      "bot",
+      "gameId",
+      "gameNumber",
+      "playedAt",
+      "rating",
+      "rd",
+      "result"
+    ]
+  }
+]
