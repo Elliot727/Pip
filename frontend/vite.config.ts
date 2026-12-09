@@ -28,6 +28,13 @@ export default defineConfig({
 	},
 	test: {
 		environment: 'jsdom',
-		include: ['src/**/*.{test,spec}.{js,ts}']
+		include: ['src/**/*.{test,spec}.{js,ts}'],
+		setupFiles: ['./vitest.setup.ts'],
+		alias: {
+			'$app/navigation': new URL('./src/test/app-navigation.ts', import.meta.url).pathname,
+			'$app/environment': new URL('./src/test/app-environment.ts', import.meta.url).pathname,
+			'$app/paths': new URL('./src/test/app-paths.ts', import.meta.url).pathname,
+			'$app/stores': new URL('./src/test/app-stores.ts', import.meta.url).pathname
+		}
 	}
 });
