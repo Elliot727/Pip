@@ -35,6 +35,12 @@ export default defineConfig({
 			'$app/environment': new URL('./src/test/app-environment.ts', import.meta.url).pathname,
 			'$app/paths': new URL('./src/test/app-paths.ts', import.meta.url).pathname,
 			'$app/stores': new URL('./src/test/app-stores.ts', import.meta.url).pathname
+		},
+		coverage: {
+			provider: 'v8',
+			include: ['src/lib/**/*.ts'],
+			exclude: ['src/lib/**/*.{test,spec}.ts', 'src/lib/**/*.svelte'],
+			reporter: ['text', 'text-summary']
 		}
 	}
 });

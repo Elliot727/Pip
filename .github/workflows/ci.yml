@@ -37,6 +37,14 @@ jobs:
       - name: Test
         run: go test -short ./...
 
+      - name: Coverage
+        working-directory: .
+        run: |
+          echo '### Go coverage' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          bash scripts/check-coverage.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
   frontend:
     name: frontend
     runs-on: ubuntu-latest
@@ -66,3 +74,10 @@ jobs:
 
       - name: Size
         run: npm run size
+
+      - name: Coverage
+        run: |
+          echo '### Frontend coverage (src/lib)' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          npm run coverage | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
