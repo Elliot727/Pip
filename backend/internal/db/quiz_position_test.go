@@ -531,3 +531,58 @@ func TestListQuizPositions(t *testing.T) {
 		t.Fatalf("err %v, want invalid quiz tier", err)
 	}
 }
+
+func TestImportQuizPositions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database := openQuizDB(t, path)
+	defer database.Close()
+
+	opening := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
+	prime := quizXGID(bg.White, bg.CubeCentre, [2]int{6, 5})
+	inserted, skipped, err := database.ImportQuizPositions([]db.QuizImportRow{
+		{XGID: opening, Dice: [2]int{3, 1}, Tier: "core", Family: db.QuizFamilyOpening, Source: "gnu"},
+		{XGID: prime, Dice: [2]int{6, 5}, Tier: "advanced", Family: db.QuizFamilyPrime, Source: "book"},
+	})
+	if err != nil || inserted != 2 || skipped != 0 {
+		t.Fatalf("insert inserted=%d skipped=%d err %v", inserted, skipped, err)
+	}
+	n, err := database.CountQuizPositions()
+	if err != nil || n != 2 {
+		t.Fatalf("count %d err %v, want 2", n, err)
+	}
+	exists, err := database.QuizPositionExists(opening, [2]int{3, 1})
+	if err != nil || !exists {
+		t.Fatalf("exists opening %v err %v", exists, err)
+	}
+
+	again, skipped, err := database.ImportQuizPositions([]db.QuizImportRow{
+		{XGID: opening, Dice: [2]int{3, 1}, Tier: "core", Family: db.QuizFamilyHolding, Source: "xg"},
+	})
+	if err != nil || again != 0 || skipped != 1 {
+		t.Fatalf("duplicate inserted=%d skipped=%d err %v", again, skipped, err)
+	}
+	if got := quizFamily(t, path, opening); got != db.QuizFamilyHolding {
+		t.Fatalf("family %q, want holding after tag-in-place", got)
+	}
+
+	before, err := database.CountQuizPositions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := quizXGID(bg.White, bg.CubeBlack, [2]int{4, 2})
+	_, _, err = database.ImportQuizPositions([]db.QuizImportRow{
+		{XGID: extra, Dice: [2]int{4, 2}, Tier: "core", Family: db.QuizFamilyRace, Source: "gnu"},
+		{XGID: extra, Dice: [2]int{5, 3}, Tier: "expert", Family: "", Source: "gnu"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid quiz tier") {
+		t.Fatalf("err %v, want invalid quiz tier", err)
+	}
+	after, err := database.CountQuizPositions()
+	if err != nil || after != before {
+		t.Fatalf("rows %d before %d, want rollback", after, before)
+	}
+	exists, err = database.QuizPositionExists(extra, [2]int{4, 2})
+	if err != nil || exists {
+		t.Fatalf("rolled-back row still present exists=%v err %v", exists, err)
+	}
+}
