@@ -246,7 +246,8 @@ func TestBodyLimitImportRejectsOver1MiB(t *testing.T) {
 }
 
 func TestBodyLimitAnalyzeHandler(t *testing.T) {
-	h := New(nil).Handler()
+	store, _ := newHandler(t)
+	h := New(store).Handler()
 	count := &countingReader{remain: 1 << 20}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/analyze", count)
 	rec := httptest.NewRecorder()
