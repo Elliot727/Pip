@@ -1,7 +1,16 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import favicon from '$lib/assets/favicon.svg';
+	import { fetchGradeBands } from '$lib/api';
+	import { setGradeBands } from '$lib/grades';
 
 	let { children } = $props();
+
+	onMount(() => {
+		void fetchGradeBands()
+			.then(setGradeBands)
+			.catch(() => {});
+	});
 </script>
 
 <svelte:head>

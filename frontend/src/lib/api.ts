@@ -208,6 +208,13 @@ export function fetchQuizRating() {
 	return req<QuizRatingResponse>('/api/v1/quiz/rating');
 }
 
+/** Canonical move-grade table from GET /api/v1/config/grades. */
+export type GradeBandDTO = { label: string; maxLoss: number | null };
+
+export function fetchGradeBands() {
+	return req<GradeBandDTO[]>('/api/v1/config/grades');
+}
+
 /** Bot ladder ids (+ legacy aliases accepted by server). */
 export type Difficulty =
 	| 'random'
