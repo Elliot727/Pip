@@ -13,7 +13,7 @@ import (
 	"github.com/Elliot727/pip-backend/internal/bg"
 )
 
-const analyzeTimeout = 5 * time.Second
+var analyzeTimeout = 5 * time.Second
 
 const equityTypeCubeless = "cubeless-money"
 const equityTypeCubeMoney = "cubeful-money"
@@ -112,21 +112,24 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), analyzeTimeout)
 	defer cancel()
 	type result struct {
-		resp analyzeResponse
-		err  error
+		resp  analyzeResponse
+		cache string
+		err   error
 	}
 	// Ranking runs under the deadline. The buffer lets it finish after a
 	// timeout without blocking the handler goroutine.
 	done := make(chan result, 1)
 	go func() {
-		resp, err := assembleAnalysis(ctx, board, played, limit, depth)
-		done <- result{resp, err}
+		resp, cache, err := assembleAnalysisCached(ctx, board, played, limit, depth)
+		done <- result{resp, cache, err}
 	}()
 	select {
 	case <-ctx.Done():
+		w.Header().Set(pipCacheHeader, pipCacheMiss)
 		writeErr(w, http.StatusGatewayTimeout, "analysis timed out")
 	case res := <-done:
 		if res.err != nil {
+			w.Header().Set(pipCacheHeader, pipCacheMiss)
 			if errors.Is(res.err, context.DeadlineExceeded) || errors.Is(res.err, context.Canceled) {
 				writeErr(w, http.StatusGatewayTimeout, "analysis timed out")
 				return
@@ -144,6 +147,7 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 			res.resp.Rating = &next
 			res.resp.RatingChange = &change
 		}
+		w.Header().Set(pipCacheHeader, res.cache)
 		writeJSON(w, http.StatusOK, res.resp)
 	}
 }
@@ -285,26 +289,71 @@ func diceOK(d [2]int) bool {
 // candidate. A played move outside limit is still included, in rank order.
 // Empty depth is RankedStaticMoves. A ladder id is RankedSearchMoves.
 func assembleAnalysis(ctx context.Context, b bg.Board, played *bg.Move, limit int, depth string) (analyzeResponse, error) {
-	if err := ctx.Err(); err != nil {
-		return analyzeResponse{}, err
-	}
-	var ranked []bg.CandidateAnalysis
-	if depth == "" {
-		ranked = bg.RankedStaticMoves(b)
-	} else {
-		d, err := bg.ParseDifficulty(depth)
-		if err != nil {
-			return analyzeResponse{}, err
-		}
-		ranked, err = bg.RankedSearchMoves(ctx, b, d)
-		if err != nil {
-			return analyzeResponse{}, err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return analyzeResponse{}, err
-	}
+	resp, _, err := assembleAnalysisCached(ctx, b, played, limit, depth)
+	return resp, err
+}
 
+var rankAnalyze = rankAnalyzeCandidates
+
+func rankAnalyzeCandidates(ctx context.Context, b bg.Board, depth string) ([]bg.CandidateAnalysis, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if depth == "" {
+		return bg.RankedStaticMoves(b), nil
+	}
+	d, err := bg.ParseDifficulty(depth)
+	if err != nil {
+		return nil, err
+	}
+	ranked, err := bg.RankedSearchMoves(ctx, b, d)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return ranked, nil
+}
+
+func canonicalAnalyzeDepth(depth string) (string, error) {
+	if depth == "" {
+		return "", nil
+	}
+	d, err := bg.ParseDifficulty(depth)
+	if err != nil {
+		return "", err
+	}
+	return d.String(), nil
+}
+
+func assembleAnalysisCached(ctx context.Context, b bg.Board, played *bg.Move, limit int, depth string) (analyzeResponse, string, error) {
+	if err := ctx.Err(); err != nil {
+		return analyzeResponse{}, pipCacheMiss, err
+	}
+	depthID, err := canonicalAnalyzeDepth(depth)
+	if err != nil {
+		return analyzeResponse{}, pipCacheMiss, err
+	}
+	key := analyzeCacheKey{xgid: bg.EncodeXGID(&b), depth: depthID, limit: limit}
+	cache := getAnalyzeCache()
+	if ranked, ok := cache.get(key); ok {
+		resp, err := analysisFromRanked(b, played, limit, ranked)
+		return resp, pipCacheHit, err
+	}
+	ranked, err := rankAnalyze(ctx, b, depth)
+	if err != nil {
+		return analyzeResponse{}, pipCacheMiss, err
+	}
+	if err := ctx.Err(); err != nil {
+		return analyzeResponse{}, pipCacheMiss, err
+	}
+	cache.put(key, ranked)
+	resp, err := analysisFromRanked(b, played, limit, ranked)
+	return resp, pipCacheMiss, err
+}
+
+func analysisFromRanked(b bg.Board, played *bg.Move, limit int, ranked []bg.CandidateAnalysis) (analyzeResponse, error) {
 	end := len(ranked)
 	if limit > 0 && limit < end {
 		end = limit
