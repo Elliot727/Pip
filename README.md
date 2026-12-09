@@ -251,6 +251,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | POST | `/api/v1/moves` | Legal moves for a position |
 | POST | `/api/v1/analyze` | Ranked moves, losses, and grades. Omitted `depth` is static; a ladder id ranks with that bot's search |
 | GET | `/api/v1/history` | Saved games, filterable |
+| GET | `/api/v1/history/details` | Same filters as `/history`, with decoded move logs (paged; default 100) |
 | GET | `/api/v1/history/{id}` | One game with its decoded move log |
 | POST | `/api/v1/import/xg` | Import an XGID sequence / XG text dump into unrated history |
 | POST | `/api/v1/import/mat` | Import Jellyfish/GNU `.mat` text into unrated history (`source: import`) |

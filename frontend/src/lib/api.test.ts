@@ -5,7 +5,11 @@ import {
 	fetchGradeBands,
 	fetchHumanRatingHistory,
 	fetchQuizRating,
+	getHistory,
+	historyDetailsPath,
 	historyListPath,
+	HISTORY_DETAILS_PAGE_SIZE,
+	listAllHistoryDetails,
 	quizRatingPath,
 	QUIZ_RATING_HUD_LIMIT,
 	QUIZ_RATING_PANEL_LIMIT,
@@ -22,8 +26,11 @@ import {
 	spectatePayload,
 	startGame,
 	startGameBody,
-	startGamePayload
+	startGamePayload,
+	type HistoryDetail
 } from './api';
+import { careerFromDetails } from './analytics';
+import { summarizeSkills, tagGame } from './coach';
 
 function jsonResponse(status: number, body: unknown | string) {
 	const text = typeof body === 'string' ? body : body == null ? '' : JSON.stringify(body);
@@ -152,6 +159,110 @@ describe('historyListPath filters', () => {
 		).toBe(
 			'/api/v1/history?limit=200&cursor=abc%2Bdef&bot=ply2-full&result=win&from=2026-01-05&to=2026-01-06&minGrade=blunder'
 		);
+	});
+});
+
+describe('historyDetailsPath', () => {
+	it('uses /history/details with the same query as the list', () => {
+		expect(historyDetailsPath()).toBe('/api/v1/history/details');
+		expect(
+			historyDetailsPath({
+				bot: 'basic',
+				result: 'loss',
+				minGrade: 'error',
+				limit: 100,
+				cursor: 'page-2'
+			})
+		).toBe('/api/v1/history/details?limit=100&cursor=page-2&bot=basic&result=loss&minGrade=error');
+	});
+});
+
+function fakeHistoryDetail(id: string, lossMilli: number): HistoryDetail {
+	return {
+		id,
+		createdAt: 1,
+		status: 'finished',
+		botName: '1. Random',
+		botLevel: 1,
+		first: 'white',
+		winner: 'white',
+		plyCount: 1,
+		equity: 0.1,
+		openW: 6,
+		openB: 5,
+		log: {
+			header: { version: 4, first: 1, botLevel: 1, openW: 6, openB: 5 },
+			events: [
+				{
+					kind: 1,
+					side: 1,
+					d1: 3,
+					d2: 1,
+					decision: true,
+					lossMilli,
+					plays: [
+						{ from: 8, to: 5 },
+						{ from: 6, to: 5 }
+					],
+					candidates: [
+						{
+							plays: [
+								{ from: 8, to: 5 },
+								{ from: 6, to: 5 }
+							],
+							equityMilli: 0,
+							lossMilli
+						}
+					]
+				}
+			]
+		}
+	};
+}
+
+describe('listAllHistoryDetails', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('walks nextCursor instead of one request per game', async () => {
+		const page1 = Array.from({ length: HISTORY_DETAILS_PAGE_SIZE }, (_, i) =>
+			fakeHistoryDetail(`g${i}`, 0)
+		);
+		const page2 = [fakeHistoryDetail('last', 80)];
+		const urls: string[] = [];
+		vi.stubGlobal('fetch', async (url: string) => {
+			urls.push(url);
+			if (url.includes('cursor=p2')) {
+				return jsonResponse(200, { games: page2 });
+			}
+			return jsonResponse(200, { games: page1, nextCursor: 'p2' });
+		});
+		const games = await listAllHistoryDetails({ bot: 'basic' });
+		expect(urls).toEqual([
+			`/api/v1/history/details?limit=${HISTORY_DETAILS_PAGE_SIZE}&bot=basic`,
+			`/api/v1/history/details?limit=${HISTORY_DETAILS_PAGE_SIZE}&cursor=p2&bot=basic`
+		]);
+		expect(games).toHaveLength(HISTORY_DETAILS_PAGE_SIZE + 1);
+		expect(games.at(-1)?.id).toBe('last');
+	});
+
+	it('matches career stats and skill summaries from per-game getHistory', async () => {
+		const fixtures = [fakeHistoryDetail('a', 0), fakeHistoryDetail('b', 100)];
+		vi.stubGlobal('fetch', async (url: string) => {
+			if (url.startsWith('/api/v1/history/details')) {
+				return jsonResponse(200, { games: fixtures });
+			}
+			const id = url.split('/').pop() ?? '';
+			const one = fixtures.find((g) => g.id === id);
+			if (!one) return jsonResponse(404, { error: 'missing' });
+			return jsonResponse(200, one);
+		});
+		const bulk = await listAllHistoryDetails();
+		const per = await Promise.all(bulk.map((g) => getHistory(g.id)));
+		expect(careerFromDetails(bulk)).toEqual(careerFromDetails(per));
+		expect(summarizeSkills(bulk.flatMap(tagGame))).toEqual(summarizeSkills(per.flatMap(tagGame)));
 	});
 });
 

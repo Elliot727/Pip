@@ -48,6 +48,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/position/encode", s.positionEncode)
 	mux.HandleFunc("POST /api/v1/apply", s.apply)
 	mux.HandleFunc("GET /api/v1/history", s.historyList)
+	mux.HandleFunc("GET /api/v1/history/details", s.historyDetails)
 	mux.HandleFunc("GET /api/v1/history/{id}", s.historyGet)
 	mux.HandleFunc("POST /api/v1/import/xg", s.importXG)
 	mux.HandleFunc("POST /api/v1/import/mat", s.importMAT)
@@ -481,6 +482,26 @@ func (s *Server) historyList(w http.ResponseWriter, r *http.Request) {
 		list = []db.GameSummary{}
 	}
 	writeJSON(w, http.StatusOK, historyListResponse{Games: list, NextCursor: next})
+}
+
+func (s *Server) historyDetails(w http.ResponseWriter, r *http.Request) {
+	q, err := parseHistoryQuery(r.URL.Query())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(r.URL.Query().Get("limit")) == "" {
+		q.Limit = db.HistoryDetailsDefaultLimit
+	}
+	list, next, err := s.Store.ListHistoryDetails(q)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if list == nil {
+		list = []db.GameDetail{}
+	}
+	writeJSON(w, http.StatusOK, historyDetailsResponse{Games: list, NextCursor: next})
 }
 
 func (s *Server) historyGet(w http.ResponseWriter, r *http.Request) {

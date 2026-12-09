@@ -257,3 +257,11 @@ func (s *Store) GetHistory(id string) (*db.GameDetail, error) {
 	}
 	return s.db.GetGame(id)
 }
+
+// ListHistoryDetails returns a filtered page of saved games with decoded logs.
+func (s *Store) ListHistoryDetails(q db.HistoryQuery) ([]db.GameDetail, string, error) {
+	if s.db == nil {
+		return nil, "", nil
+	}
+	return s.db.ListGameDetails(q)
+}

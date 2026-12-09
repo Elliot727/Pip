@@ -5,7 +5,7 @@
 		importMat,
 		importXG,
 		looksLikeMat,
-		listAllHistory,
+		listAllHistoryDetails,
 		listHistory,
 		type HistoryDetail,
 		type HistoryGradeFilter,
@@ -400,17 +400,9 @@
 		insightsLoading = true;
 		err = null;
 		try {
-			const all = await listAllHistory(listOpts());
-			const details: HistoryDetail[] = [];
+			const details = await listAllHistoryDetails(listOpts());
 			const decisions: TaggedDecision[] = [];
-			for (let start = 0; start < all.length; start += 6) {
-				const settled = await Promise.allSettled(all.slice(start, start + 6).map((g) => getHistory(g.id)));
-				for (const item of settled) {
-					if (item.status !== 'fulfilled') continue;
-					details.push(item.value);
-					decisions.push(...tagGame(item.value));
-				}
-			}
+			for (const d of details) decisions.push(...tagGame(d));
 			career = careerFromDetails(details);
 			skillSummaries = summarizeSkills(decisions);
 			practiceQueue = decisions.filter((d) => !d.accurate).sort((a, b) => b.lossMilli - a.lossMilli).slice(0, 30);
@@ -431,14 +423,8 @@
 		exportProgress = 'Loading history…';
 		err = null;
 		try {
-			const all = await listAllHistory(listOpts());
-			const details: HistoryDetail[] = [];
-			for (let start = 0; start < all.length; start += 6) {
-				const batch = all.slice(start, start + 6);
-				const settled = await Promise.allSettled(batch.map((g) => getHistory(g.id)));
-				for (const item of settled) if (item.status === 'fulfilled') details.push(item.value);
-				exportProgress = `Exporting ${Math.min(start + batch.length, all.length)}/${all.length}…`;
-			}
+			const details = await listAllHistoryDetails(listOpts());
+			exportProgress = `Exporting ${details.length}…`;
 
 			const lines = ['# Pip game history', '', `Exported: ${new Date().toLocaleString()}`, `Games: ${details.length}`, '', '## Summary', '', '| Date | Opponent | Result | Plies | Equity |', '|---|---|---:|---:|---:|'];
 			for (const game of details) {

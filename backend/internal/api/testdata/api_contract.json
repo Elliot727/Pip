@@ -172,6 +172,53 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/history/details",
+    "status": 200,
+    "keys": [
+      "games"
+    ],
+    "nested": {
+      "games": [
+        "botLevel",
+        "botName",
+        "createdAt",
+        "cubeOwner",
+        "cubeValue",
+        "endedAt",
+        "equity",
+        "first",
+        "gradeCounts",
+        "id",
+        "log",
+        "openB",
+        "openW",
+        "plyCount",
+        "status"
+      ],
+      "games.gradeCounts": [
+        "blunder",
+        "doubtful",
+        "error",
+        "good",
+        "top"
+      ],
+      "games.log": [
+        "events",
+        "header"
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/history/details",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/history/{id}",
     "status": 200,
     "keys": [

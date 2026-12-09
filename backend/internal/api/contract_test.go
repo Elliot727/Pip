@@ -118,6 +118,8 @@ func TestContractSnapshot(t *testing.T) {
 		{method: "POST", route: "/api/v1/analyze", path: "/api/v1/analyze", body: nestedOpening()},
 		{method: "GET", route: "/api/v1/history", path: "/api/v1/history"},
 		{method: "GET", route: "/api/v1/history", path: "/api/v1/history?result=nope"},
+		{method: "GET", route: "/api/v1/history/details", path: "/api/v1/history/details"},
+		{method: "GET", route: "/api/v1/history/details", path: "/api/v1/history/details?result=nope"},
 		{method: "GET", route: "/api/v1/history/{id}", path: "/api/v1/history/" + imported.ID},
 		{method: "POST", route: "/api/v1/import/xg", path: "/api/v1/import/xg", raw: xg, contentType: "text/plain"},
 		{method: "POST", route: "/api/v1/import/mat", path: "/api/v1/import/mat", raw: mat, contentType: "text/plain"},
