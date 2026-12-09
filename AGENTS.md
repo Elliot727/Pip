@@ -94,3 +94,54 @@ Copied from Linear on 2026-12-09. No GitHub PRs were open on these files then. O
 | `README.md` | Product docs | PIP-52 — this ticket does not edit it |
 
 PIP-125 is this file only. Do not start other tickets in the same PR.
+
+## Recipes
+
+Checked against `main` on 2026-12-09. Each recipe names the files and the test to add.
+
+### API route
+
+1. Register in `backend/internal/api/server.go` `Handler()` (from line 29).
+2. Implement the handler under `backend/internal/api/` (new file or next to the feature).
+3. Add a row to the README API table (`README.md` from line 204).
+4. Add a helper in `frontend/src/lib/api.ts` and a vitest in `frontend/src/lib/api.test.ts`.
+5. Add a Go test under `backend/internal/api/` (`go test -short`).
+
+### Trainer page
+
+1. New route folder, same shape as `frontend/src/routes/cube/+page.svelte` or `frontend/src/routes/openings/+page.svelte` (static SPA; see `frontend/src/routes/+layout.ts`).
+2. Pure logic in `frontend/src/lib/` with a sibling `*.test.ts` (see `frontend/src/lib/cubeQuiz.ts` / `frontend/src/lib/openings.ts`).
+3. Until PIP-143 (training hub), add a more-menu link in `frontend/src/routes/+page.svelte` (line 1955). Then register on the hub instead.
+4. If it needs a new endpoint, follow **API route**.
+
+### localStorage key
+
+- Name `pip-<thing>-v1` (read/write in `try/catch`; see `frontend/src/routes/+page.svelte` 433–443 and `frontend/src/lib/packs.ts` 16–37).
+- Test parse/default in that module’s vitest (`frontend/src/lib/packs.test.ts`).
+
+### DB column or table
+
+Needs Elliot’s OK first. Back up `~/.pip/pip.db` (copy the file until PIP-180).
+
+1. Follow `ensureGameSourceColumn` in `backend/internal/db/db.go` (line 134). Quiz tables use the same pattern in `backend/internal/db/quiz.go`.
+2. Call it from `migrate()` / `migrateQuiz()`.
+3. Test in `backend/internal/db/quiz_migrate_test.go` (`go test -short`). Do not change how migrations work (PIP-195).
+
+### Gamelog bump
+
+1. Add the next `VersionV*` in `backend/internal/gamelog/format.go`. Keep `Decode` for v1–v6 (`knownVersion` at line 182).
+2. Header is 16 bytes. Bytes 10–13 are analysis, matchLen, scoreW, scoreB (`Decode` at 548–556). Bytes 14–15 stay unused.
+3. Round-trip old versions in `backend/internal/gamelog/format_test.go`.
+
+## Known traps
+
+1. `go test ./...` is ~10 minutes. Only `go test -short ./...` is allowed (`.github/workflows/ci.yml` 34–38).
+2. `Session.Human` is `json:"-"` (`backend/internal/game/session.go` 44). Analytics, blunder bank, coach, and History count `ev.side === 1` as the human (`frontend/src/lib/analytics.ts` 60, `frontend/src/lib/blunderBank.ts` 83, `frontend/src/lib/coach.ts` 98–99, `frontend/src/lib/components/HistoryPanel.svelte` 179). PIP-131.
+3. `.mat` and XG imports grade White only (`backend/internal/game/importmat.go` 142, `backend/internal/game/importxg.go` 136). Cube actions in `.mat` are skipped (`backend/internal/game/importmat.go` 20–21). PIP-130, PIP-136.
+4. Gamelog is binary v1–v6 with a 16-byte header (`backend/internal/gamelog/format.go` 1–13 and 534–556). Old versions must still decode.
+5. Schema is ad-hoc `ensure*Column` in `backend/internal/db/db.go` (122–140) and `backend/internal/db/quiz.go`. Any schema change needs Elliot’s OK.
+6. `frontend/src/routes/+page.svelte` is 3360 lines and `backend/internal/game/session.go` is 1040; both are hot files (one PR at a time). PIP-29 / PIP-176 will split them.
+
+## Where design decisions live
+
+UI tickets describe behaviour only. Elliot designs chrome. Anything labelled Needs Elliot's design is built only to his spec. Do not restyle, rename classes, or invent layout.
