@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -149,5 +150,97 @@ func TestHealthClosedDB(t *testing.T) {
 	}
 	if body.Status != "degraded" || body.DB != "error" {
 		t.Fatalf("health %+v", body)
+	}
+}
+
+func bodyLimitSink(w http.ResponseWriter, r *http.Request) {
+	_, err := io.Copy(io.Discard, r.Body)
+	if bodyTooLarge(err) {
+		writeBodyTooLarge(w)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type countingReader struct {
+	remain int
+	n      int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	if c.remain <= 0 {
+		return 0, io.EOF
+	}
+	if len(p) > c.remain {
+		p = p[:c.remain]
+	}
+	for i := range p {
+		p[i] = 'x'
+	}
+	c.remain -= len(p)
+	c.n += len(p)
+	return len(p), nil
+}
+
+func (c *countingReader) Close() error { return nil }
+
+func postLimited(t *testing.T, h http.Handler, body io.ReadCloser) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/analyze", body)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestBodyLimitDefaultAllows64KiB(t *testing.T) {
+	h := limitJSONBody(http.HandlerFunc(bodyLimitSink))
+	rec := postLimited(t, h, io.NopCloser(bytes.NewReader(bytes.Repeat([]byte("x"), jsonBodyMaxBytes))))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status %d body %s, want 204", rec.Code, rec.Body.Bytes())
+	}
+}
+
+func TestBodyLimitDefaultRejectsOver64KiB(t *testing.T) {
+	h := limitJSONBody(http.HandlerFunc(bodyLimitSink))
+	count := &countingReader{remain: 1 << 20}
+	rec := postLimited(t, h, count)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status %d body %s, want 413", rec.Code, rec.Body.Bytes())
+	}
+	var body struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error != "request too large" {
+		t.Fatalf("error %q", body.Error)
+	}
+	if count.n > jsonBodyMaxBytes+4096 {
+		t.Fatalf("read %d bytes of a 1MiB body, want about %d", count.n, jsonBodyMaxBytes)
+	}
+}
+
+func TestBodyLimitImportAllows1MiB(t *testing.T) {
+	h := limitImportBody(http.HandlerFunc(bodyLimitSink))
+	rec := postLimited(t, h, io.NopCloser(bytes.NewReader(bytes.Repeat([]byte("x"), importMaxBytes))))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status %d body %s, want 204", rec.Code, rec.Body.Bytes())
+	}
+}
+
+func TestBodyLimitImportRejectsOver1MiB(t *testing.T) {
+	h := limitImportBody(http.HandlerFunc(bodyLimitSink))
+	count := &countingReader{remain: importMaxBytes + 1}
+	rec := postLimited(t, h, count)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status %d body %s, want 413", rec.Code, rec.Body.Bytes())
+	}
+	if count.n > importMaxBytes+4096 {
+		t.Fatalf("read %d bytes, want about %d", count.n, importMaxBytes)
 	}
 }

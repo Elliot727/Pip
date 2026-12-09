@@ -4,12 +4,17 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"runtime/debug"
 	"time"
 )
+
+// jsonBodyMaxBytes is the default POST cap. Analyze with a full played list,
+// spectate, and apply are a few kilobytes; 64 KiB is >10× that.
+const jsonBodyMaxBytes = 64 << 10
 
 type requestIDKey struct{}
 
@@ -73,4 +78,30 @@ func recoverer(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+func limitJSONBody(next http.Handler) http.Handler {
+	return limitBody(jsonBodyMaxBytes)(next)
+}
+
+func limitImportBody(next http.Handler) http.Handler {
+	return limitBody(importMaxBytes)(next)
+}
+
+func limitBody(n int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, n)
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func bodyTooLarge(err error) bool {
+	var maxBytes *http.MaxBytesError
+	return errors.As(err, &maxBytes)
+}
+
+func writeBodyTooLarge(w http.ResponseWriter) {
+	writeErr(w, http.StatusRequestEntityTooLarge, "request too large")
 }
