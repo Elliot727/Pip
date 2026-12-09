@@ -1,6 +1,6 @@
 .PHONY: install dev backend frontend frontend-host build build-calibrate clean \
 	calibrate calibrate-quick calibrate-full test-long precheck backup fuzz \
-	slowtests caddy-check
+	slowtests caddy-check cover
 
 # caffeinate is macOS-only. Use it when present so sleep is prevented,
 # and run the command directly everywhere else.
@@ -79,3 +79,7 @@ caddy-check:
 		docker run --rm -v "$(CURDIR)/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
 			caddy:2-alpine validate --config /etc/caddy/Caddyfile --adapter caddyfile; \
 	fi
+
+# Go coverage vs backend/coverage-floors.txt (PIP-189). Always -short.
+cover:
+	bash scripts/check-coverage.sh
