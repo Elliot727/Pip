@@ -15,7 +15,7 @@ Pip is a desktop-only backgammon trainer (not multiplayer). A thin SvelteKit UI 
 ## backend/internal
 
 - `bg` — rules, board, XGID, cubeless eval, 0–4 ply search, rollouts, cube, MET, openings, bot ladder
-- `game` — live sessions (`session.go`), match/cube, `.mat`/XG import, gamelog events
+- `game` — live sessions (`session.go`, `start.go`, `human.go`, `bot_turn.go`, `finish.go`, `state.go`), match/cube, `.mat`/XG import, gamelog events
 - `gamelog` — versioned binary log (PIP1; v5 cube/match, v6 cube grades)
 - `api` — HTTP handlers; every route is registered in `server.go`
 - `db` — SQLite: games, ratings, quiz bank and history
@@ -80,7 +80,7 @@ Copied from Linear on 2026-12-09. No GitHub PRs were open on these files then. O
 | File | Why | Collisions |
 |------|-----|------------|
 | `frontend/src/routes/+page.svelte` | Play/analyze/history shell | PIP-29 split first; then 47, 66, 69, 74, 75, 76, 84 |
-| `backend/internal/game/session.go` | Live session store | PIP-52 gofmt; PIP-176 split; then 42→45→81→67; 153, 213 |
+| `backend/internal/game/session.go` (+ `start.go`, `human.go`, `bot_turn.go`, `finish.go`, `state.go`) | Live session store (PIP-176 split) | then 42→45→81→67; 153, 213 |
 | `backend/internal/db/db.go` | SQLite open/migrate | Schema tickets (PIP-42, 81, 195) — Elliot OK |
 | `backend/internal/db/quiz.go` | Quiz bank tables | PIP-139, PIP-51 |
 | `backend/internal/api/quiz.go` | Quiz HTTP | PIP-51 |
@@ -136,11 +136,11 @@ Needs Elliot’s OK first. Back up `~/.pip/pip.db` (copy the file until PIP-180)
 ## Known traps
 
 1. `go test ./...` is ~10 minutes. Only `go test -short ./...` is allowed (`.github/workflows/ci.yml` 34–38).
-2. `Session.Human` is `json:"-"` (`backend/internal/game/session.go` 44). Analytics, blunder bank, coach, and History count `ev.side === 1` as the human (`frontend/src/lib/analytics.ts` 60, `frontend/src/lib/blunderBank.ts` 83, `frontend/src/lib/coach.ts` 98–99, `frontend/src/lib/components/HistoryPanel.svelte` 179). PIP-131.
+2. `Session.Human` is `json:"-"` (`backend/internal/game/session.go` 39). Analytics, blunder bank, coach, and History count `ev.side === 1` as the human (`frontend/src/lib/analytics.ts` 60, `frontend/src/lib/blunderBank.ts` 83, `frontend/src/lib/coach.ts` 98–99, `frontend/src/lib/components/HistoryPanel.svelte` 179). PIP-131.
 3. `.mat` and XG imports grade White only (`backend/internal/game/importmat.go` 142, `backend/internal/game/importxg.go` 136). Cube actions in `.mat` are skipped (`backend/internal/game/importmat.go` 20–21). PIP-130, PIP-136.
 4. Gamelog is binary v1–v6 with a 16-byte header (`backend/internal/gamelog/format.go` 1–13 and 534–556). Old versions must still decode.
 5. Schema is ad-hoc `ensure*Column` in `backend/internal/db/db.go` (122–140) and `backend/internal/db/quiz.go`. Any schema change needs Elliot’s OK.
-6. `frontend/src/routes/+page.svelte` is 3360 lines and `backend/internal/game/session.go` is 1040; both are hot files (one PR at a time). PIP-29 / PIP-176 will split them.
+6. `frontend/src/routes/+page.svelte` is 3360 lines (PIP-29 will split it). Live session code is split across `session.go`, `start.go`, `human.go`, `bot_turn.go`, `finish.go`, and `state.go` (PIP-176); one PR at a time on those files.
 
 ## Where design decisions live
 
