@@ -35,7 +35,11 @@ func TestHardBotFewTurns(t *testing.T) {
 	b := NewStartingBoard()
 	b.Turn = Black
 	bot := HardBot{}
-	for i := 0; i < 15; i++ {
+	turns := 15
+	if testing.Short() {
+		turns = 4
+	}
+	for i := 0; i < turns; i++ {
 		if b.Winner() != None {
 			break
 		}

@@ -21,7 +21,13 @@ func TestPly3And4ChooseLegal(t *testing.T) {
 	for _, m := range b.LegalMoves() {
 		keys[moveKey(m.Plays)] = true
 	}
-	for _, d := range []Difficulty{DiffPly3Narrow, DiffPly3Full, DiffPly4Narrow} {
+	diffs := []Difficulty{DiffPly3Narrow, DiffPly3Full, DiffPly4Narrow}
+	if testing.Short() {
+		// One deep-rung legal check. FastEnough tests still Choose ply3-narrow
+		// and ply4-narrow once each.
+		diffs = []Difficulty{DiffPly3Full}
+	}
+	for _, d := range diffs {
 		m := Bot{Diff: d}.Choose(b)
 		if !keys[moveKey(m.Plays)] {
 			t.Errorf("%s chose illegal %v", d.Label(), m.Plays)
