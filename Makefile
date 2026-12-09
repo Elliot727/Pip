@@ -1,5 +1,5 @@
 .PHONY: install dev backend frontend frontend-host build build-calibrate clean \
-	calibrate calibrate-quick calibrate-full test-long precheck
+	calibrate calibrate-quick calibrate-full test-long precheck backup
 
 # caffeinate is macOS-only. Use it when present so sleep is prevented,
 # and run the command directly everywhere else.
@@ -52,3 +52,7 @@ test-long:
 
 precheck:
 	bash scripts/precheck.sh
+
+# VACUUM INTO ~/.pip/backups/pip-YYYYMMDD-HHMMSS.db (override with -db/-out/-keep).
+backup:
+	cd backend && go run ./cmd/backup
