@@ -16,6 +16,9 @@ import (
 	"github.com/Elliot727/pip-backend/internal/rating"
 )
 
+// version is set at build time with -ldflags "-X main.version=…". Default is dev.
+var version = "dev"
+
 func main() {
 	addr := ":8080"
 	if v := os.Getenv("PORT"); v != "" {
@@ -35,6 +38,7 @@ func main() {
 	}
 
 	store := game.NewStore(database)
+	api.Version = version
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()

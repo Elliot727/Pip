@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -116,6 +117,14 @@ func (d *DB) Path() string {
 
 func (d *DB) Close() error {
 	return d.sql.Close()
+}
+
+// PingContext is a 1s-budget health probe for GET /health.
+func (d *DB) PingContext(ctx context.Context) error {
+	if d == nil || d.sql == nil {
+		return fmt.Errorf("database closed")
+	}
+	return d.sql.PingContext(ctx)
 }
 
 func (d *DB) migrate() error {

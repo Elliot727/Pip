@@ -167,6 +167,31 @@ describe('API errors', () => {
 		expect(describeApiError(err)).not.toBe(NETWORK_ERROR_MESSAGE);
 	});
 
+	it('appends the request id from a JSON error body', async () => {
+		vi.stubGlobal(
+			'fetch',
+			async () =>
+				new Response(JSON.stringify({ error: 'internal error', requestId: 'test-req-1' }), {
+					status: 500,
+					statusText: 'Internal Server Error',
+					headers: { 'Content-Type': 'application/json' }
+				})
+		);
+		const err = await startGame().then(
+			() => {
+				throw new Error('expected startGame to reject');
+			},
+			(e: unknown) => e
+		);
+		expect(err).toMatchObject({
+			kind: 'http',
+			status: 500,
+			message: 'internal error',
+			requestId: 'test-req-1'
+		});
+		expect(describeApiError(err)).toBe('internal error (test-req-1)');
+	});
+
 	it('keeps the 404 rebuild hint for a non-JSON body', async () => {
 		vi.stubGlobal(
 			'fetch',
