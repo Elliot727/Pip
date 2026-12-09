@@ -1,5 +1,5 @@
 .PHONY: install dev backend frontend frontend-host build build-calibrate clean \
-	calibrate calibrate-quick calibrate-full test-long
+	calibrate calibrate-quick calibrate-full test-long precheck
 
 # caffeinate is macOS-only. Use it when present so sleep is prevented,
 # and run the command directly everywhere else.
@@ -49,3 +49,6 @@ clean:
 # Long backend suite: PIP_LONG_TESTS=1 go test -timeout 20m ./...
 test-long:
 	cd backend && PIP_LONG_TESTS=1 go test -timeout 20m ./...
+
+precheck:
+	bash scripts/precheck.sh
