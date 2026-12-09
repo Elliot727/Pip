@@ -93,6 +93,11 @@ func TestLadderChooseLegal(t *testing.T) {
 		if d == DiffPly3Rollout {
 			continue // same MC path as rollout; 3-ply seed is too slow for this loop
 		}
+		// -short keeps one deep-rung elsewhere: ply_test covers ply3/4,
+		// rollout_test covers DiffRollout. The long suite still walks every rung.
+		if testing.Short() && (d.Heavy() || d == DiffRollout) {
+			continue
+		}
 		if d.Heavy() {
 			SetCalibrateMode(true)
 		}

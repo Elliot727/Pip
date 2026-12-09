@@ -11,7 +11,10 @@ import (
 // beat Full/Rollout in calib when we only MC-ranked Full's favorites).
 func TestRolloutIncludesNarrowLine(t *testing.T) {
 	SetParallelSearch(false)
-	SetCalibrateMode(false)
+	// Full-strength MC is the long-suite sample. -short uses calib caps so
+	// DiffRollout.Choose is still exercised without the 240-game rollout.
+	SetCalibrateMode(testing.Short())
+	defer SetCalibrateMode(false)
 	defer SetParallelSearch(true)
 
 	b := NewStartingBoard()
