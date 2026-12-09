@@ -7,6 +7,15 @@ describe('historyResultLabel', () => {
 		expect(historyResultLabel({ status: 'finished', winner: 'black' })).toBe('Bot won');
 	});
 
+	it('says You won when the human played Black and won', () => {
+		expect(
+			historyResultLabel({ status: 'finished', winner: 'black', humanSide: 'black' })
+		).toBe('You won');
+		expect(
+			historyResultLabel({ status: 'finished', winner: 'white', humanSide: 'black' })
+		).toBe('Bot won');
+	});
+
 	it('labels a human resign as Resigned, not Bot won', () => {
 		expect(
 			historyResultLabel({ status: 'finished', winner: 'black', result: 'resigned' })

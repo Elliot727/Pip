@@ -40,6 +40,7 @@
 	import { gradeFromMilli } from '$lib/grades';
 	import { gradeMixDots, gradeMixTitle, historyResultLabel, historyRowMeta } from '$lib/historyRows';
 	import { extractBlunders, loadBank, mergeCards, saveBank } from '$lib/blunderBank';
+	import { botWon, humanSideName, humanSideOf, humanWon, isHumanEventSide } from '$lib/humanSide';
 	import { trapFocus } from '$lib/a11y';
 
 	type Props = {
@@ -174,12 +175,13 @@
 	const series = $derived(equitySeries(frames));
 	const shownEq = $derived(series.hasData ? series.values[scrub] : frame?.equity);
 	const currentTags = $derived(detail ? tagGame(detail) : []);
+	const human = $derived(humanSideOf(detail));
 	const performance = $derived.by(() => {
 		const analyzed = (detail?.log?.events ?? []).filter(
-			(ev) => ev.kind === 1 && ev.side === 1 && ev.decision && !!ev.candidates?.length
+			(ev) => ev.kind === 1 && isHumanEventSide(ev.side, human) && ev.decision && !!ev.candidates?.length
 		);
 		const legacy = (detail?.log?.events ?? []).filter(
-			(ev) => ev.kind === 1 && ev.side === 1 && ev.decision && ev.deltaMilli != null
+			(ev) => ev.kind === 1 && isHumanEventSide(ev.side, human) && ev.decision && ev.deltaMilli != null
 		);
 		const decisions = analyzed.length ? analyzed : legacy;
 		const lossMilli = analyzed.length
@@ -428,7 +430,11 @@
 
 			const lines = ['# Pip game history', '', `Exported: ${new Date().toLocaleString()}`, `Games: ${details.length}`, '', '## Summary', '', '| Date | Opponent | Result | Plies | Equity |', '|---|---|---:|---:|---:|'];
 			for (const game of details) {
-				const result = game.winner === 'white' ? 'Won' : game.winner === 'black' ? 'Lost' : game.status;
+				const result = humanWon(game.winner, humanSideOf(game))
+					? 'Won'
+					: botWon(game.winner, humanSideOf(game))
+						? 'Lost'
+						: game.status;
 				lines.push(`| ${mdCell(fmtTime(game.createdAt))} | ${mdCell(game.botName)} | ${result} | ${game.plyCount} | ${Number(game.equity).toFixed(3)} |`);
 			}
 			for (const game of details) {
@@ -482,9 +488,8 @@
 	}
 
 	function sideLabel(s?: number) {
-		if (s === 1) return 'You';
-		if (s === 2) return 'Bot';
-		return '';
+		if (s !== 1 && s !== 2) return '';
+		return isHumanEventSide(s, human) ? 'You' : 'Bot';
 	}
 
 	function snapTo(i: number) {
@@ -569,7 +574,7 @@
 
 	async function holdPass(target: ReplayFrame, gen: number) {
 		displayDice = target.dice[0] ? target.dice : [0, 0];
-		statusLine = `${target.side === 'white' ? 'You cannot move' : 'Bot cannot move'} — pass`;
+		statusLine = `${target.side === humanSideName(human) ? 'You cannot move' : 'Bot cannot move'} — pass`;
 		await sleep(1100);
 		if (gen === playGen) snapTo(frames.indexOf(target));
 	}
@@ -792,7 +797,7 @@
 							<span class="muted"
 								>vs {detail.botName}
 								{#if detail.winner}
-									· {detail.winner === 'white' ? 'you won' : 'bot won'}
+									· {humanWon(detail.winner, human) ? 'you won' : 'bot won'}
 								{/if}
 							</span>
 							{#if performance.decisions}
@@ -876,7 +881,7 @@
 											{#if ev.kind === 1 && ev.deltaMilli != null}
 												<span class="delta" class:negative={ev.deltaMilli < 0} title="Position swing, including dice luck">swing {(ev.deltaMilli / 1000).toFixed(3)}</span>
 											{/if}
-			{#if ev.kind === 1 && ev.side === 1 && ev.candidates?.length && ev.decision}
+			{#if ev.kind === 1 && isHumanEventSide(ev.side, human) && ev.candidates?.length && ev.decision}
 				<span class="delta negative">loss {((ev.lossMilli ?? 0) / 1000).toFixed(3)}</span>
 				<span class="grade" class:blunder={gradeLoss(ev.lossMilli ?? 0) === 'blunder'}>{gradeLoss(ev.lossMilli ?? 0)}</span>
 											{/if}
@@ -900,7 +905,11 @@
 													{/if}
 												{:else if ev.kind === 3}
 													<span class="s"
-														>winner {ev.winner === 1 ? 'you' : ev.winner === 2 ? 'bot' : '—'}</span
+														>winner {ev.winner === 1 || ev.winner === 2
+															? isHumanEventSide(ev.winner, human)
+																? 'you'
+																: 'bot'
+															: '—'}</span
 													>
 												{/if}
 										</button>

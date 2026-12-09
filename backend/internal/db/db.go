@@ -36,6 +36,9 @@ type GameSummary struct {
 	Source string `json:"source,omitempty"`
 	// GradeCounts tallies the human's graded decisions in this game.
 	GradeCounts GradeCounts `json:"gradeCounts"`
+	// HumanSide is "white" or "black" when the log recorded it.
+	// Omitted for legacy logs (byte 14 = 0), which reviews treat as White.
+	HumanSide string `json:"humanSide,omitempty"`
 }
 
 // GradeCounts is how many human decisions fell in each existing grade band.
@@ -300,7 +303,8 @@ FROM game WHERE id=?`, id).Scan(
 		return nil, fmt.Errorf("decode moves: %w", err)
 	}
 	g.Log = log
-	g.GradeCounts = countsFromEvents(log.Events)
+	g.HumanSide = humanSideJSON(log.Header.HumanSide)
+	g.GradeCounts = countsFromEvents(log.Events, log.Header.EffectiveHumanSide())
 	if log.Header.Version >= gamelog.VersionV5 {
 		cube, owner := gamelog.CubeFromLog(log)
 		g.CubeValue = cube

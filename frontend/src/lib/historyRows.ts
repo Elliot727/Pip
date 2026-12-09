@@ -1,5 +1,6 @@
 import type { HistorySummary } from './api';
 import { GRADE_BANDS, type GradeLabel } from './grades';
+import { botWon, humanSideOf, humanWon } from './humanSide';
 
 const GRADE_LABELS: Record<GradeLabel, string> = {
 	top: 'Top',
@@ -13,13 +14,14 @@ export type GradeMixDot = { key: GradeLabel; label: string; count: number };
 
 /** List-row result: resigned is distinct from a played-out Bot won. */
 export function historyResultLabel(
-	game: Pick<HistorySummary, 'status' | 'winner' | 'result'>
+	game: Pick<HistorySummary, 'status' | 'winner' | 'result' | 'humanSide'>
 ): string {
 	if (game.status === 'playing') return 'Current game';
 	if (game.status !== 'finished') return game.status;
 	if (game.result === 'resigned') return 'Resigned';
-	if (game.winner === 'white') return 'You won';
-	if (game.winner === 'black') return 'Bot won';
+	const human = humanSideOf(game);
+	if (humanWon(game.winner, human)) return 'You won';
+	if (botWon(game.winner, human)) return 'Bot won';
 	return 'Done';
 }
 

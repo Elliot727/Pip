@@ -1,4 +1,5 @@
 import type { HistoryDetail, HistoryEvent, Play } from '$lib/api';
+import { botWon, humanSideOf, humanWon, youOrBot } from '$lib/humanSide';
 import {
   applyPlay,
   cloneBoard,
@@ -173,6 +174,7 @@ function applyEvent(board: LocalBoard, ev: HistoryEvent): LocalBoard {
 export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
   const events = detail.log?.events ?? [];
   const frames: ReplayFrame[] = [];
+  const human = humanSideOf(detail);
 
   let board = startingBoard();
   // Opening dice: if first side is white, openW/openB are their first roll combo in session header
@@ -211,8 +213,11 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
         dice: [0, 0],
         side: null,
         kind: 'end',
-        label:
-          ev.winner === 1 ? 'You win' : ev.winner === 2 ? 'Bot wins' : 'Game over',
+        label: humanWon(ev.winner, human)
+          ? 'You win'
+          : ev.winner === 1 || ev.winner === 2
+            ? 'Bot wins'
+            : 'Game over',
         equity: ev.equityMilli != null ? ev.equityMilli / 1000 : detail.equity,
         ...cubeMatch()
       });
@@ -224,7 +229,7 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
       if (ev.owner != null) cubeOwner = cubeOwnerName(ev.owner);
       step++;
       const side = sideOf(ev);
-      const who = side === 'white' ? 'You' : 'Bot';
+      const who = youOrBot(ev.side, human);
       const action = cubeEventLabel(ev.kind, ev.cubeAction);
       const best =
         ev.bestAction && ev.bestAction !== action ? ` · best ${ev.bestAction}` : '';
@@ -248,7 +253,7 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
     const dice: [number, number] = [ev.d1 ?? 0, ev.d2 ?? 0];
     board = applyEvent(board, ev);
 
-    const who = side === 'white' ? 'You' : 'Bot';
+    const who = youOrBot(ev.side, human);
     const plays =
       ev.kind === KIND_TURN && ev.plays?.length
         ? ev.plays.map((p) => `${p.from}→${p.to || 'off'}`).join(' ')
@@ -275,13 +280,13 @@ export function buildReplayFrames(detail: HistoryDetail): ReplayFrame[] {
 /** Plain-text move list for clipboard export. */
 export function formatGameMoves(detail: HistoryDetail): string {
   const lines: string[] = [];
+  const human = humanSideOf(detail);
 
-  const winner =
-    detail.winner === 'white'
-      ? 'you won'
-      : detail.winner === 'black'
-        ? 'bot won'
-        : detail.status;
+  const winner = humanWon(detail.winner, human)
+    ? 'you won'
+    : botWon(detail.winner, human)
+      ? 'bot won'
+      : detail.status;
 
   lines.push(`Pip · vs ${detail.botName} · ${winner}`);
   lines.push(
@@ -295,12 +300,11 @@ export function formatGameMoves(detail: HistoryDetail): string {
 
   for (const ev of events) {
     if (ev.kind === KIND_END) {
-      const w =
-        ev.winner === 1
-          ? 'You win'
-          : ev.winner === 2
-            ? 'Bot wins'
-            : 'Game over';
+      const w = humanWon(ev.winner, human)
+        ? 'You win'
+        : ev.winner === 1 || ev.winner === 2
+          ? 'Bot wins'
+          : 'Game over';
 
       const equity =
         ev.equityMilli != null
@@ -315,7 +319,7 @@ export function formatGameMoves(detail: HistoryDetail): string {
 
     if (isCubeKind(ev.kind)) {
       n++;
-      const who = ev.side === 2 ? 'Bot' : 'You';
+      const who = youOrBot(ev.side, human);
       const action = cubeEventLabel(ev.kind, ev.cubeAction);
       const best =
         ev.bestAction && ev.bestAction !== action ? ` · best ${ev.bestAction}` : '';
@@ -332,7 +336,7 @@ export function formatGameMoves(detail: HistoryDetail): string {
 
     n++;
 
-    const who = ev.side === 2 ? 'Bot' : 'You';
+    const who = youOrBot(ev.side, human);
     const dice = `${ev.d1 ?? '?'}–${ev.d2 ?? '?'}`;
 
     const equity =

@@ -58,6 +58,26 @@ describe('extractBlunders', () => {
 		expect(cards).toEqual([]);
 	});
 
+	it('harvests Black decisions when the human played Black', () => {
+		const cards = extractBlunders(
+			historyDetail(
+				[
+					checkerEvent({
+						side: 2,
+						d1: 2,
+						d2: 1,
+						lossMilli: 90,
+						plays: [{ from: 1, to: 2 }],
+						candidates: [{ plays: [{ from: 1, to: 2 }], equityMilli: 0, lossMilli: 90 }]
+					})
+				],
+				{ humanSide: 'black', log: { header: { humanSide: 2 } } }
+			)
+		);
+		expect(cards).toHaveLength(1);
+		expect(cards[0].lossMilli).toBe(90);
+	});
+
 	it('snapshots the board from before the blunder and keys it by position', () => {
 		const [card] = extractBlunders(
 			historyDetail([

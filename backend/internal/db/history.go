@@ -137,12 +137,12 @@ WHERE status IN ('finished', 'playing')`)
 	}
 	switch q.Result {
 	case "win":
-		// Human is white. A resignation is not a normal loss.
-		b.WriteString(` AND winner = ? AND result = ''`)
-		args = append(args, int(gamelog.SideWhite))
+		// Human side is file byte 14 (SQLite substr is 1-based): 2 = Black, else White.
+		b.WriteString(` AND result = '' AND ((` + sqlHumanIsBlack + ` AND winner = ?) OR (NOT (` + sqlHumanIsBlack + `) AND winner = ?))`)
+		args = append(args, int(gamelog.SideBlack), int(gamelog.SideWhite))
 	case "loss":
-		b.WriteString(` AND winner = ? AND result = ''`)
-		args = append(args, int(gamelog.SideBlack))
+		b.WriteString(` AND result = '' AND ((` + sqlHumanIsBlack + ` AND winner = ?) OR (NOT (` + sqlHumanIsBlack + `) AND winner = ?))`)
+		args = append(args, int(gamelog.SideWhite), int(gamelog.SideBlack))
 	case "resigned":
 		b.WriteString(` AND result = 'resigned'`)
 	}
@@ -189,7 +189,8 @@ func scanHistoryRow(rows *sql.Rows) (GameDetail, error) {
 		return GameDetail{}, fmt.Errorf("decode moves: %w", err)
 	}
 	g.Log = log
-	g.GradeCounts = countsFromEvents(log.Events)
+	g.HumanSide = humanSideJSON(log.Header.HumanSide)
+	g.GradeCounts = countsFromEvents(log.Events, log.Header.EffectiveHumanSide())
 	if log.Header.Version >= gamelog.VersionV5 {
 		cube, owner := gamelog.CubeFromLog(log)
 		g.CubeValue = cube
@@ -199,20 +200,43 @@ func scanHistoryRow(rows *sql.Rows) (GameDetail, error) {
 	return g, nil
 }
 
-// countsFromEvents tallies human decisions. Checker grades are White-to-play
-// (the stored human side for v4 logs). Cube grades count any Decision cube
-// event. Loss is the per-move LossMilli already stored in the gamelog.
-func countsFromEvents(events []gamelog.Event) GradeCounts {
+// sqlHumanIsBlack is true when gamelog header byte 14 is Black (2).
+// substr on a BLOB is 1-based, so byte offset 14 is index 15.
+const sqlHumanIsBlack = `substr(moves, 15, 1) = x'02'`
+
+func humanSideJSON(h uint8) string {
+	switch h {
+	case gamelog.SideBlack:
+		return "black"
+	case gamelog.SideWhite:
+		return "white"
+	default:
+		return ""
+	}
+}
+
+func sqlHumanSideExpr() string {
+	return `CASE WHEN ` + sqlHumanIsBlack + ` THEN 2 ELSE 1 END`
+}
+
+// countsFromEvents tallies the human's decisions. Unknown human side (0) is White.
+// Cube grades count Decision cube events on the human's side.
+func countsFromEvents(events []gamelog.Event, human uint8) GradeCounts {
+	if human != gamelog.SideBlack {
+		human = gamelog.SideWhite
+	}
 	var c GradeCounts
 	for _, e := range events {
 		if !e.Decision {
 			continue
 		}
 		if e.Kind == gamelog.KindTurn {
-			if e.Side != gamelog.SideWhite {
+			if e.Side != human {
 				continue
 			}
 		} else if !gamelog.IsCubeKind(e.Kind) {
+			continue
+		} else if e.Side != human {
 			continue
 		}
 		switch GradeFromMilli(e.LossMilli) {

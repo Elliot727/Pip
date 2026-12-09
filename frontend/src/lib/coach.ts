@@ -1,6 +1,7 @@
 import type { HistoryDetail, Play } from './api';
 import { bandMinMilli } from './grades';
 import { applyPlay, cloneBoard, startingBoard, type LocalBoard, type Side } from './boardLogic';
+import { humanSideOf, isHumanEventSide } from './humanSide';
 
 export type CoachTag = 'ESCAPE' | 'MAKE A POINT' | 'HIT' | 'SPLIT' | 'BUILD' | 'RACE' | 'BEAR OFF' | 'DOUBLES' | 'ENTER FROM BAR' | 'ANCHOR' | 'PRIME' | 'SAFETY' | 'BREAK A POINT' | 'LEAVE A SHOT';
 export const COACH_TAGS: CoachTag[] = [
@@ -92,11 +93,12 @@ export function classifyMove(before: LocalBoard, plays: Play[], side: Side, dice
 
 export function tagGame(detail: HistoryDetail): TaggedDecision[] {
 	let board = startingBoard(); const out: TaggedDecision[] = [];
+	const human = humanSideOf(detail);
 	for (let i = 0; i < (detail.log?.events ?? []).length; i++) {
 		const ev = detail.log.events[i];
 		if (ev.kind !== 1 || !ev.plays?.length) continue;
 		const side: Side = ev.side === 2 ? 'black' : 'white';
-		if (side === 'white' && ev.decision && ev.candidates?.length) {
+		if (isHumanEventSide(ev.side, human) && ev.decision && ev.candidates?.length) {
 			const dice: [number, number] = [ev.d1 ?? 0, ev.d2 ?? 0];
 			const bestTags = classifyMove(board, ev.candidates[0].plays, side, dice);
 			const playedTags = classifyMove(board, ev.plays, side, dice);

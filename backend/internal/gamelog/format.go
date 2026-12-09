@@ -10,7 +10,8 @@
 //	  botLvl u8    = 2 → 2-ply hard
 //	  openW  u8    = opening die white (1-6)
 //	  openB  u8    = opening die black (1-6)
-//	  reserved[6]  v5: analysis, matchLen, scoreW, scoreB, 0, 0
+//	  reserved[6]  v5: analysis, matchLen, scoreW, scoreB, humanSide, 0
+//	  humanSide (file byte 14): 0 unknown (=White), 1 White, 2 Black. No version bump.
 //
 //	Then zero or more events:
 //	  kind u8
@@ -80,6 +81,17 @@ type Header struct {
 	MatchLength uint8 `json:"matchLength,omitempty"`
 	ScoreWhite  uint8 `json:"scoreWhite,omitempty"`
 	ScoreBlack  uint8 `json:"scoreBlack,omitempty"`
+	// HumanSide is file byte 14: 0 unknown (legacy, treat as White), 1 White, 2 Black.
+	HumanSide uint8 `json:"humanSide,omitempty"`
+}
+
+// EffectiveHumanSide is the colour reviews treat as "you".
+// Unknown (0) and White (1) are White; 2 is Black.
+func (h Header) EffectiveHumanSide() uint8 {
+	if h.HumanSide == SideBlack {
+		return SideBlack
+	}
+	return SideWhite
 }
 
 // MatchInfo is the JSON match block history export reads.
@@ -411,6 +423,7 @@ func Encode(h Header, events []Event) ([]byte, error) {
 		pad[2] = h.ScoreWhite
 		pad[3] = h.ScoreBlack
 	}
+	pad[4] = h.HumanSide
 	buf.Write(pad) // reserved to 16 bytes total
 
 	for _, e := range events {
@@ -539,13 +552,14 @@ func Decode(data []byte) (*Log, error) {
 		return nil, fmt.Errorf("bad magic")
 	}
 	h := Header{
-		Version:  data[4],
-		Flags:    data[5],
-		First:    data[6],
-		BotLevel: data[7],
-		OpenW:    data[8],
-		OpenB:    data[9],
-		Analysis: data[10],
+		Version:   data[4],
+		Flags:     data[5],
+		First:     data[6],
+		BotLevel:  data[7],
+		OpenW:     data[8],
+		OpenB:     data[9],
+		Analysis:  data[10],
+		HumanSide: data[14],
 	}
 	if !knownVersion(h.Version) {
 		return nil, fmt.Errorf("unsupported version %d", h.Version)
