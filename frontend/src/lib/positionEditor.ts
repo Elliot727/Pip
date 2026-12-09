@@ -21,6 +21,8 @@ export type EditorState = {
 	scoreWhite: number;
 	scoreBlack: number;
 	crawford: boolean;
+	/** XGID money rules bits: 0 none, 1 Jacoby, 2 beavers, 3 both. Ignored in a match. */
+	rules: number;
 };
 
 export type ValidationCode =
@@ -36,6 +38,8 @@ export type ValidationCode =
 	| 'crawford-not-1-away'
 	| 'negative-score'
 	| 'negative-match-length'
+	| 'invalid-match-length'
+	| 'invalid-money-rules'
 	| 'negative-bar-or-off';
 
 export type ValidationProblem = { code: ValidationCode };
@@ -48,6 +52,7 @@ export type ParsedPosition = Position & {
 	scoreWhite?: number;
 	scoreBlack?: number;
 	crawford?: boolean;
+	rules?: number;
 };
 
 const CUBE_VALUES: readonly CubeValue[] = [1, 2, 4, 8, 16, 32, 64];
@@ -65,8 +70,13 @@ export const VALIDATION_CODES: readonly ValidationCode[] = [
 	'crawford-not-1-away',
 	'negative-score',
 	'negative-match-length',
+	'invalid-match-length',
+	'invalid-money-rules',
 	'negative-bar-or-off'
 ];
+
+/** Mirrors `bg.ValidMatchLength`: money 0 or a match the MET can score (1–25). */
+export const MAX_MATCH_LENGTH = 25;
 
 function emptyBoard(): LocalBoard {
 	return {
@@ -92,7 +102,8 @@ function cloneState(state: EditorState): EditorState {
 		matchLength: state.matchLength,
 		scoreWhite: state.scoreWhite,
 		scoreBlack: state.scoreBlack,
-		crawford: state.crawford
+		crawford: state.crawford,
+		rules: state.rules
 	};
 }
 
@@ -115,7 +126,8 @@ export function startingPosition(): EditorState {
 		matchLength: 0,
 		scoreWhite: 0,
 		scoreBlack: 0,
-		crawford: false
+		crawford: false,
+		rules: 0
 	};
 }
 
@@ -131,6 +143,7 @@ export function clear(state: EditorState): EditorState {
 	next.scoreWhite = 0;
 	next.scoreBlack = 0;
 	next.crawford = false;
+	next.rules = 0;
 	return next;
 }
 
@@ -205,6 +218,7 @@ export function setMatch(
 		scoreWhite: number;
 		scoreBlack: number;
 		crawford: boolean;
+		rules?: number;
 	}
 ): EditorState {
 	const next = cloneState(state);
@@ -212,6 +226,7 @@ export function setMatch(
 	next.scoreWhite = match.scoreWhite;
 	next.scoreBlack = match.scoreBlack;
 	next.crawford = match.crawford;
+	if (match.rules !== undefined) next.rules = match.rules;
 	return next;
 }
 
@@ -268,6 +283,8 @@ export function validate(state: EditorState): ValidationProblem[] {
 
 	if (state.matchLength < 0 || !Number.isFinite(state.matchLength)) {
 		problems.push({ code: 'negative-match-length' });
+	} else if (!Number.isInteger(state.matchLength) || state.matchLength > MAX_MATCH_LENGTH) {
+		problems.push({ code: 'invalid-match-length' });
 	}
 	const scoresBad =
 		!Number.isFinite(state.scoreWhite) ||
@@ -290,6 +307,12 @@ export function validate(state: EditorState): ValidationProblem[] {
 		state.scoreBlack !== state.matchLength - 1
 	) {
 		problems.push({ code: 'crawford-not-1-away' });
+	}
+	if (
+		state.matchLength === 0 &&
+		(!Number.isInteger(state.rules) || state.rules < 0 || state.rules > 3)
+	) {
+		problems.push({ code: 'invalid-money-rules' });
 	}
 	return problems;
 }
@@ -321,7 +344,7 @@ export function toXGID(state: EditorState): string {
 	const pos = parts[0] ?? '';
 	const turn = parts[3] ?? (state.turn === 'black' ? '-1' : '1');
 	const dice = parts[4] ?? '00';
-	const rules = state.matchLength > 0 && state.crawford ? 1 : 0;
+	const rules = state.matchLength > 0 ? (state.crawford ? 1 : 0) : state.rules;
 	return `XGID=${pos}:${cubeExponent(state.cubeValue)}:${cubeOwnerField(state.cubeOwner)}:${turn}:${dice}:${state.scoreWhite}:${state.scoreBlack}:${rules}:${state.matchLength}:10`;
 }
 
@@ -348,7 +371,8 @@ export function stateFromParsed(position: ParsedPosition): EditorState {
 		matchLength: position.matchLength ?? 0,
 		scoreWhite: position.scoreWhite ?? 0,
 		scoreBlack: position.scoreBlack ?? 0,
-		crawford: !!position.crawford
+		crawford: !!position.crawford,
+		rules: position.rules ?? 0
 	};
 }
 

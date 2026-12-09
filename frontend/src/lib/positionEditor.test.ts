@@ -126,7 +126,8 @@ function stateFromXgidString(id: string): EditorState {
 		matchLength,
 		scoreWhite: Number(parts[5] ?? 0),
 		scoreBlack: Number(parts[6] ?? 0),
-		crawford: matchLength > 0 && rules !== 0
+		crawford: matchLength > 0 && rules !== 0,
+		rules
 	};
 }
 
@@ -145,7 +146,8 @@ function parsePayload(state: EditorState): { position: ParsedPosition; pipWhite:
 			matchLength: state.matchLength,
 			scoreWhite: state.scoreWhite,
 			scoreBlack: state.scoreBlack,
-			crawford: state.crawford
+			crawford: state.crawford,
+			rules: state.rules
 		},
 		pipWhite: 0,
 		pipBlack: 0
@@ -164,6 +166,7 @@ describe('startingPosition and clear', () => {
 		expect(start.scoreWhite).toBe(0);
 		expect(start.scoreBlack).toBe(0);
 		expect(start.crawford).toBe(false);
+		expect(start.rules).toBe(0);
 		expect(validate(start)).toEqual([]);
 	});
 
@@ -331,6 +334,25 @@ describe('validate', () => {
 			})
 		},
 		{
+			code: 'invalid-match-length',
+			state: setMatch(startingPosition(), {
+				matchLength: 26,
+				scoreWhite: 0,
+				scoreBlack: 0,
+				crawford: false
+			})
+		},
+		{
+			code: 'invalid-money-rules',
+			state: setMatch(startingPosition(), {
+				matchLength: 0,
+				scoreWhite: 0,
+				scoreBlack: 0,
+				crawford: false,
+				rules: 4
+			})
+		},
+		{
 			code: 'negative-bar-or-off',
 			state: from({ board: { ...startingBoard(), barWhite: -1 } })
 		}
@@ -392,12 +414,14 @@ describe('toXGID', () => {
 	});
 });
 
-describe('invalid XGIDs from xgid_test.go', () => {
+describe('invalid XGIDs from xgid_test.go TestXGIDMatchRejects', () => {
 	const ids = [
 		`XGID=${OPENING_POS}:0:0:1:00:0:0:2:7:10`,
 		`XGID=${OPENING_POS}:0:0:1:00:4:2:1:7:10`,
+		`XGID=${OPENING_POS}:0:0:1:00:0:0:4:0:10`,
 		`XGID=${OPENING_POS}:0:0:1:00:-1:0:0:7:10`,
 		`XGID=${OPENING_POS}:0:0:1:00:0:0:0:-3:10`,
+		`XGID=${OPENING_POS}:0:0:1:00:0:0:0:26:10`,
 		`XGID=${OPENING_POS}:0:0:1:00:x:0:0:7:10`
 	];
 
