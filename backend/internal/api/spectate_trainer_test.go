@@ -195,3 +195,58 @@ func TestSpectateMatch(t *testing.T) {
 		t.Fatalf("negative matchLength %d %s", neg.Code, neg.Body.Bytes())
 	}
 }
+
+func TestSpectateMatchLength(t *testing.T) {
+	h := New(game.NewStore(nil)).Handler()
+	const limit = "matchLength must be 0 or 1–25"
+	tests := []struct {
+		name     string
+		length   any
+		omit     bool
+		wantCode int
+		wantLen  int
+		wantErr  string
+	}{
+		{name: "omitted is money", omit: true, wantCode: http.StatusOK, wantLen: 0},
+		{name: "met max", length: 25, wantCode: http.StatusOK, wantLen: 25},
+		{name: "clips met", length: 26, wantCode: http.StatusBadRequest, wantErr: limit},
+		{name: "far over", length: 99, wantCode: http.StatusBadRequest, wantErr: limit},
+		{name: "negative", length: -1, wantCode: http.StatusBadRequest, wantErr: limit},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			body := map[string]any{
+				"whiteDifficulty": "random",
+				"blackDifficulty": "random",
+				"seed":            int64(42),
+			}
+			if !tc.omit {
+				body["matchLength"] = tc.length
+			}
+			rec := doJSON(t, h, http.MethodPost, "/api/v1/spectate", body)
+			if rec.Code != tc.wantCode {
+				t.Fatalf("status %d, want %d, body %s", rec.Code, tc.wantCode, rec.Body.Bytes())
+			}
+			if tc.wantErr != "" {
+				var resp struct {
+					Error string `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatal(err)
+				}
+				if resp.Error != tc.wantErr {
+					t.Fatalf("error %q, want %q", resp.Error, tc.wantErr)
+				}
+				return
+			}
+			var got bg.SpectatorMatch
+			decodeJSON(t, rec, &got)
+			if got.MatchLength != tc.wantLen {
+				t.Fatalf("matchLength %d, want %d", got.MatchLength, tc.wantLen)
+			}
+			if len(got.Frames) == 0 {
+				t.Fatal("no frames")
+			}
+		})
+	}
+}
