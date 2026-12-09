@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeXGID, startingBoard, type LocalBoard } from './boardLogic';
+import { encodeXGID, startingBoard } from './boardLogic';
 import {
 	CUBE_EXPORT_IGNORED,
 	buildReplayFrames,
@@ -9,24 +9,7 @@ import {
 	frameXGID,
 	type ReplayFrame
 } from './replay';
-import type { HistoryDetail } from './api';
-
-function detail(over: Partial<HistoryDetail> = {}): HistoryDetail {
-	return {
-		id: 'g1',
-		createdAt: 0,
-		status: 'finished',
-		botName: 'Ply-2',
-		botLevel: 2,
-		first: 'white',
-		plyCount: 1,
-		equity: 0,
-		openW: 3,
-		openB: 1,
-		log: { header: { version: 4, first: 1, botLevel: 2, openW: 3, openB: 1 }, events: [] },
-		...over
-	};
-}
+import { cubeEvent, historyDetail, historyEvent, localBoard } from './testing/fixtures';
 
 function frame(partial: Partial<ReplayFrame> & Pick<ReplayFrame, 'kind'>): ReplayFrame {
 	return {
@@ -90,14 +73,7 @@ describe('frameXGID', () => {
 	});
 
 	it('encodes a mid-game board as-is', () => {
-		const board: LocalBoard = {
-			points: Array(25).fill(0),
-			barWhite: 1,
-			barBlack: 0,
-			offWhite: 2,
-			offBlack: 0
-		};
-		board.points[6] = 5;
+		const board = localBoard({ points: { 6: 5 }, barWhite: 1, offWhite: 2 });
 		const mid = frame({ kind: 'turn', side: 'black', board, dice: [6, 5] });
 		expect(frameXGID(mid)).toBe(encodeXGID(board, 'white', null));
 	});
@@ -170,12 +146,12 @@ describe('history export copy', () => {
 	});
 
 	it('puts the same cube/match line on a move-list export', () => {
-		const ignored = formatGameMoves(detail());
+		const ignored = formatGameMoves(historyDetail());
 		expect(ignored).toContain(CUBE_EXPORT_IGNORED);
 		expect(ignored).not.toContain('Money game, no doubling cube');
 
 		const withMatch = formatGameMoves(
-			detail({
+			historyDetail([], {
 				cubeValue: 2,
 				cubeOwner: 'white',
 				match: {
@@ -193,22 +169,18 @@ describe('history export copy', () => {
 
 	it('lists a cube decision with its grade in the move export', () => {
 		const text = formatGameMoves(
-			detail({
-				log: {
-					header: { version: 5, first: 1, botLevel: 2, openW: 3, openB: 1 },
-					events: [
-						{
-							kind: 4,
-							side: 1,
-							decision: true,
-							cubeAction: 'double',
-							bestAction: 'no double',
-							lossMilli: 60
-						},
-						{ kind: 3, winner: 1, equityMilli: 1000 }
-					]
-				}
-			})
+			historyDetail(
+				[
+					cubeEvent({
+						decision: true,
+						cubeAction: 'double',
+						bestAction: 'no double',
+						lossMilli: 60
+					}),
+					historyEvent({ kind: 3, winner: 1, equityMilli: 1000 })
+				],
+				{ log: { header: { version: 5 } } }
+			)
 		);
 		expect(text).toContain('You double · best no double · loss 0.060');
 		expect(text).toContain('You win');
@@ -216,17 +188,17 @@ describe('history export copy', () => {
 
 	it('lists double and take with cube face in the move export', () => {
 		const text = formatGameMoves(
-			detail({
-				cubeValue: 2,
-				cubeOwner: 'black',
-				log: {
-					header: { version: 5, first: 1, botLevel: 2, openW: 3, openB: 1 },
-					events: [
-						{ kind: 4, side: 1, cube: 1, owner: 0 },
-						{ kind: 5, side: 2, cube: 2, owner: 2 }
-					]
+			historyDetail(
+				[
+					cubeEvent({ kind: 4, side: 1, cube: 1, owner: 0 }),
+					cubeEvent({ kind: 5, side: 2, cube: 2, owner: 2 })
+				],
+				{
+					cubeValue: 2,
+					cubeOwner: 'black',
+					log: { header: { version: 5 } }
 				}
-			})
+			)
 		);
 		expect(text).toContain('You double · cube 1, centred');
 		expect(text).toContain('Bot take · cube 2, on Black');
@@ -236,31 +208,19 @@ describe('history export copy', () => {
 
 describe('buildReplayFrames cube events', () => {
 	it('keeps the board and names the cube action', () => {
-		const frames = buildReplayFrames({
-			id: 'g1',
-			createdAt: 0,
-			status: 'finished',
-			botName: 'Ply-2',
-			botLevel: 2,
-			first: 'white',
-			plyCount: 0,
-			equity: 0,
-			openW: 3,
-			openB: 1,
-			log: {
-				header: { version: 5, first: 1, botLevel: 2, openW: 3, openB: 1 },
-				events: [
-					{
-						kind: 7,
-						side: 1,
-						decision: true,
+		const frames = buildReplayFrames(
+			historyDetail(
+				[
+					cubeEvent({
 						cubeAction: 'no double',
 						bestAction: 'no double',
+						decision: true,
 						lossMilli: 0
-					}
-				]
-			}
-		});
+					})
+				],
+				{ plyCount: 0, log: { header: { version: 5 } } }
+			)
+		);
 		const cube = frames.find((f) => f.kind === 'cube');
 		expect(cube?.label).toBe('You no double');
 		expect(cube?.board).toEqual(startingBoard());
@@ -268,24 +228,27 @@ describe('buildReplayFrames cube events', () => {
 
 	it('walks cube events onto later replay frames', () => {
 		const frames = buildReplayFrames(
-			detail({
-				cubeValue: 2,
-				cubeOwner: 'black',
-				log: {
-					header: { version: 5, first: 1, botLevel: 2, openW: 3, openB: 1 },
-					events: [
-						{ kind: 4, side: 1, cube: 1, owner: 0 },
-						{ kind: 5, side: 2, cube: 2, owner: 2 },
-						{
-							kind: 1,
-							side: 1,
-							d1: 3,
-							d2: 1,
-							plays: [{ from: 8, to: 5 }, { from: 6, to: 5 }]
-						}
-					]
+			historyDetail(
+				[
+					cubeEvent({ kind: 4, side: 1, cube: 1, owner: 0 }),
+					cubeEvent({ kind: 5, side: 2, cube: 2, owner: 2 }),
+					historyEvent({
+						kind: 1,
+						side: 1,
+						d1: 3,
+						d2: 1,
+						plays: [
+							{ from: 8, to: 5 },
+							{ from: 6, to: 5 }
+						]
+					})
+				],
+				{
+					cubeValue: 2,
+					cubeOwner: 'black',
+					log: { header: { version: 5 } }
 				}
-			})
+			)
 		);
 		expect(frames[0]?.cubeValue).toBe(1);
 		expect(frames[0]?.cubeOwner).toBe('centre');
