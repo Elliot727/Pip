@@ -1,6 +1,6 @@
 .PHONY: install dev backend frontend frontend-host build build-calibrate clean \
 	calibrate calibrate-quick calibrate-full test-long precheck backup fuzz \
-	slowtests caddy-check cover
+	slowtests caddy-check cover fixture
 
 # caffeinate is macOS-only. Use it when present so sleep is prevented,
 # and run the command directly everywhere else.
@@ -83,3 +83,9 @@ caddy-check:
 # Go coverage vs backend/coverage-floors.txt (PIP-189). Always -short.
 cover:
 	bash scripts/check-coverage.sh
+
+# Deterministic SQLite for local runs and agent swarms (PIP-140).
+# Then: PIP_DB=./fixture.db make backend
+FIXTURE_OUT ?= fixture.db
+fixture:
+	cd backend && go run ./cmd/fixturedb -out "$(abspath $(FIXTURE_OUT))"

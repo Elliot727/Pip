@@ -29,6 +29,7 @@ Pip is a desktop-only backgammon trainer (not multiplayer). A thin SvelteKit UI 
 - `calibrate` — bot-vs-bot Glicko calibration
 - `seedquiz` — generate ranked quiz bank from self-play
 - `importquiz` — import JSONL quiz positions
+- `fixturedb` — deterministic SQLite fixture (`make fixture`; then `PIP_DB=./fixture.db make backend`)
 
 ## Frontend
 
@@ -60,7 +61,7 @@ npm run check
 npm run build
 ```
 
-Never `go test ./...` without `-short` (full suite ~10 minutes). Never `make test-long`. `make check` is not in the Makefile yet; PIP-52 will add it. Local run targets are `make backend` and `make frontend` (see README); they are not CI.
+Never `go test ./...` without `-short` (full suite ~10 minutes). Never `make test-long`. `make check` is not in the Makefile yet; PIP-52 will add it. Local run targets are `make backend` and `make frontend` (see README); they are not CI. `make fixture` writes `./fixture.db`; then `PIP_DB=./fixture.db make backend`.
 
 ## Agent rules
 

@@ -143,7 +143,7 @@ make frontend
 
 The frontend is served at http://localhost:5173. Vite proxies `/api` and `/health` to the Go process on `:8080`. Leave `VITE_API_URL` unset in development.
 
-Game history and ratings are stored in SQLite at `~/.pip/pip.db`. Set `PIP_DB` to use a different path. Run a backup before deploying any schema-change PR.
+Game history and ratings are stored in SQLite at `~/.pip/pip.db`. Set `PIP_DB` to use a different path. Run a backup before deploying any schema-change PR. `make fixture` writes `./fixture.db`; then `PIP_DB=./fixture.db make backend`.
 
 ```bash
 # Frontend tests
@@ -178,6 +178,7 @@ Run `make precheck` (`scripts/precheck.sh`). It checks only what changed: `gofmt
 | `make test-long` | Long backend test suite (`PIP_LONG_TESTS=1`) |
 | `make slowtests` | Print `-short` tests slower than 500ms (`scripts/slowtests.py`) |
 | `make caddy-check` | `caddy validate` in the `caddy:2-alpine` image (skips if Docker is missing) |
+| `make fixture` | Write `./fixture.db` (deterministic SQLite). Then `PIP_DB=./fixture.db make backend` |
 | `make backup` | `VACUUM INTO` a timestamped copy of the SQLite database |
 | `make clean` | Remove `bin`, `frontend/build`, and `frontend/.svelte-kit` |
 
