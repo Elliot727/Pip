@@ -1,0 +1,10 @@
+{
+	"$schema": "https://unpkg.com/knip@6/schema.json",
+	"entry": [
+		"src/routes/**/+{page,layout,error}{,@*}{,.js,.ts,.svelte}",
+		"src/service-worker.{js,ts}",
+		"src/**/*.{test,spec}.{js,ts}",
+		"src/test/**/*.ts"
+	],
+	"project": ["src/**/*.{js,ts,svelte}"]
+}

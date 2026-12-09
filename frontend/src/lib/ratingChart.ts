@@ -4,8 +4,8 @@ import type { HumanRatingPoint } from './api';
 export const HUMAN_RATING_PRIOR = 1500;
 
 /** Quiz/You polyline pads empty vertical range to this band. */
-export const RATING_CHART_FLOOR = 1400;
-export const RATING_CHART_CEIL = 1600;
+const RATING_CHART_FLOOR = 1400;
+const RATING_CHART_CEIL = 1600;
 
 export function ratingChartRange(values: number[]): { min: number; max: number } {
 	const min = Math.min(...values, RATING_CHART_FLOOR);

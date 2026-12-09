@@ -4,7 +4,7 @@ import { gradeFromMilli } from './grades';
 
 export type Rating = 1 | 2 | 3 | 4; // Again, Hard, Good, Easy
 
-export type FsrsState = 'new' | 'learning' | 'review' | 'relearning';
+type FsrsState = 'new' | 'learning' | 'review' | 'relearning';
 
 export type FsrsCard = {
 	due: number;
@@ -50,7 +50,7 @@ function initDifficulty(g: Rating) {
 	return clampD(W[4] - Math.exp(W[5] * (g - 1)) + 1);
 }
 
-export function retrievability(elapsedDays: number, stability: number) {
+function retrievability(elapsedDays: number, stability: number) {
 	if (stability <= 0) return 0;
 	return Math.pow(1 + FACTOR * elapsedDays / stability, DECAY);
 }

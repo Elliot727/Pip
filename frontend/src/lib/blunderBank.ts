@@ -1,13 +1,13 @@
 import type { HistoryDetail, Play } from '$lib/api';
 import { applyPlay, cloneBoard, startingBoard, type LocalBoard } from '$lib/boardLogic';
 import { classifyMove, type CoachTag } from '$lib/coach';
-import { newFsrsCard, ratingFromLoss, retrievability, review, type FsrsCard, type Rating } from '$lib/fsrs';
+import { newFsrsCard, ratingFromLoss, review, type FsrsCard, type Rating } from '$lib/fsrs';
 import { bandMinMilli, gradeFromMilli } from '$lib/grades';
 
 const STORAGE = 'pip-blunder-bank-v1';
 const MIN_LOSS = bandMinMilli('doubtful');
 
-export type BankCandidate = { plays: Play[]; lossMilli: number };
+type BankCandidate = { plays: Play[]; lossMilli: number };
 
 export type BlunderCard = {
 	id: string;
@@ -171,7 +171,7 @@ export async function harvestGames(
 	return { bank: next, failedIds };
 }
 
-export function cardErrorRate(card: BlunderCard) {
+function cardErrorRate(card: BlunderCard) {
 	const recent = card.reviews.slice(-8);
 	if (!recent.length) return 1;
 	return recent.filter((r) => r.rating === 1).length / recent.length;
@@ -283,8 +283,3 @@ export function parseBankJson(raw: string): BlunderBank | null {
 	}
 }
 
-export function cardRetrievability(card: BlunderCard, now = Date.now()) {
-	if (card.fsrs.stability <= 0) return 0;
-	const elapsed = card.fsrs.lastReview ? (now - card.fsrs.lastReview) / 86400000 : 0;
-	return retrievability(elapsed, card.fsrs.stability);
-}

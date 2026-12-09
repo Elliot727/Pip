@@ -5,7 +5,7 @@ export type GradeBand = GradeLabel;
 
 export type GradeMix = Record<GradeBand, number>;
 
-export type BotRow = {
+type BotRow = {
 	name: string;
 	games: number;
 	wins: number;
@@ -30,7 +30,7 @@ export type CareerStats = {
 
 const EMPTY_MIX: GradeMix = { top: 0, good: 0, doubtful: 0, error: 0, blunder: 0 };
 
-export function gradeBand(lossMilli: number): GradeBand {
+function gradeBand(lossMilli: number): GradeBand {
 	return gradeFromMilli(lossMilli);
 }
 

@@ -265,8 +265,6 @@ export type Difficulty =
 /** Eval mix on a ladder bot. Omitted / standard is the default eval. */
 export type BotStyle = 'standard' | 'prime' | 'race' | 'contact';
 
-export const BOT_STYLES: BotStyle[] = ['standard', 'prime', 'race', 'contact'];
-
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
 	let res: Response;
 	try {
@@ -325,7 +323,7 @@ function attachExactSeed<T>(data: T, text: string): T {
 	return data;
 }
 
-export function seedDigits(seed: number | string | undefined | null): string | undefined {
+function seedDigits(seed: number | string | undefined | null): string | undefined {
 	if (seed == null || seed === '') return undefined;
 	const text = String(seed).trim();
 	if (!SEED_DIGITS.test(text)) return undefined;
@@ -412,12 +410,13 @@ export function loadXGID(
 	});
 }
 
+/** PIP-181 resume-after-reload will call GET /api/v1/game/{id}. @public */
 export function getGame(id: string) {
 	return req<GameState>(`/api/v1/game/${id}`);
 }
 
 /** Server XGID for a live session: cube, score, and match, not the cubeless client string. */
-export function encodeGameXGID(id: string) {
+function encodeGameXGID(id: string) {
 	return req<{ xgid: string }>('/api/v1/xgid/encode', {
 		method: 'POST',
 		body: JSON.stringify({ id })
@@ -594,7 +593,7 @@ export type HistoryDetail = HistorySummary & {
 };
 
 /** Page size used when walking `nextCursor` instead of `limit=10000`. */
-export const HISTORY_PAGE_SIZE = 200;
+const HISTORY_PAGE_SIZE = 200;
 
 export function historyListPath(opts: HistoryListOpts = {}): string {
 	const q = new URLSearchParams();
@@ -662,10 +661,6 @@ export type OpeningTrainer = {
 	note: string;
 };
 
-export function getOpeningMoves(d1: number, d2: number) {
-	return req<OpeningTrainer>(`/api/v1/trainer/opening?d1=${d1}&d2=${d2}`);
-}
-
 export function getOpeningByIndex(index: number) {
 	return req<OpeningTrainer>(`/api/v1/trainer/opening?index=${index}`);
 }
@@ -693,7 +688,7 @@ export function fetchLegalMoves(board: {
 	});
 }
 
-export type SpectatorFrame = {
+type SpectatorFrame = {
 	points: number[];
 	barWhite: number;
 	barBlack: number;
@@ -762,7 +757,7 @@ export type Position = {
 	cubeOwner?: string;
 };
 
-export type AnalyzeCandidate = {
+type AnalyzeCandidate = {
 	plays: Play[] | null;
 	notation: string;
 	equity: number;

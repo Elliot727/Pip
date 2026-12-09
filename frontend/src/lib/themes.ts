@@ -740,7 +740,7 @@ export const THEMES: Theme[] = [
 	}
 ];
 
-export const DEFAULT_THEME: ThemeId = 'tournament';
+const DEFAULT_THEME: ThemeId = 'tournament';
 
 export function getTheme(id: string | null | undefined): Theme {
 	return THEMES.find((t) => t.id === id) ?? THEMES[0];
