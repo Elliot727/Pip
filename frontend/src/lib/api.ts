@@ -215,11 +215,22 @@ export type QuizAttempt = {
 
 export type QuizRatingResponse = {
 	rating: number;
+	total: number;
 	attempts: QuizAttempt[];
 };
 
-export function fetchQuizRating() {
-	return req<QuizRatingResponse>('/api/v1/quiz/rating');
+/** Latest attempt only: enough for lastQuizChange on the quiz HUD. */
+export const QUIZ_RATING_HUD_LIMIT = 1;
+/** Ratings panel list/chart. Server default is 100; max is 1000. */
+export const QUIZ_RATING_PANEL_LIMIT = 200;
+
+export function quizRatingPath(limit?: number): string {
+	if (limit == null) return '/api/v1/quiz/rating';
+	return `/api/v1/quiz/rating?limit=${limit}`;
+}
+
+export function fetchQuizRating(limit?: number) {
+	return req<QuizRatingResponse>(quizRatingPath(limit));
 }
 
 /** Canonical move-grade table from GET /api/v1/config/grades. */

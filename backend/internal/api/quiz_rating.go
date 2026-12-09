@@ -13,14 +13,37 @@ import (
 	"github.com/Elliot727/pip-backend/internal/rating"
 )
 
+const (
+	quizRatingDefaultLimit = 100
+	quizRatingMaxLimit     = 1000
+)
+
 type quizRatingResponse struct {
 	Rating   float64          `json:"rating"`
+	Total    int              `json:"total"`
 	Attempts []db.QuizAttempt `json:"attempts"`
 }
 
+func parseQuizRatingLimit(raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return quizRatingDefaultLimit, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > quizRatingMaxLimit {
+		return 0, fmt.Errorf("invalid limit %q: want an integer from 1 to %d", raw, quizRatingMaxLimit)
+	}
+	return n, nil
+}
+
 func (s *Server) quizRating(w http.ResponseWriter, r *http.Request) {
+	limit, err := parseQuizRatingLimit(r.URL.Query().Get("limit"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if s.Store == nil {
-		writeJSON(w, http.StatusOK, quizRatingResponse{Rating: rating.DefaultQuizRating, Attempts: []db.QuizAttempt{}})
+		writeJSON(w, http.StatusOK, quizRatingResponse{Rating: rating.DefaultQuizRating, Total: 0, Attempts: []db.QuizAttempt{}})
 		return
 	}
 	current, err := s.Store.QuizRating(rating.HumanID)
@@ -28,12 +51,20 @@ func (s *Server) quizRating(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	attempts, err := s.Store.ListQuizAttempts(rating.HumanID)
+	total, err := s.Store.CountQuizAttempts(rating.HumanID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, quizRatingResponse{Rating: current, Attempts: attempts})
+	attempts, err := s.Store.ListQuizAttemptsLimit(rating.HumanID, limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if attempts == nil {
+		attempts = []db.QuizAttempt{}
+	}
+	writeJSON(w, http.StatusOK, quizRatingResponse{Rating: current, Total: total, Attempts: attempts})
 }
 
 // gradeQuiz validates one graded answer, then updates the rating and writes

@@ -21,6 +21,20 @@ func (s *Store) ListQuizAttempts(playerID string) ([]db.QuizAttempt, error) {
 	return s.db.ListQuizAttempts(playerID)
 }
 
+func (s *Store) ListQuizAttemptsLimit(playerID string, limit int) ([]db.QuizAttempt, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("no database")
+	}
+	return s.db.ListQuizAttemptsLimit(playerID, limit)
+}
+
+func (s *Store) CountQuizAttempts(playerID string) (int, error) {
+	if s == nil || s.db == nil {
+		return 0, fmt.Errorf("no database")
+	}
+	return s.db.CountQuizAttempts(playerID)
+}
+
 // RecordQuizAnswer writes the rating update and one attempt row.
 func (s *Store) RecordQuizAnswer(a db.QuizAnswer, apply func(before float64) (float64, float64, error)) (before, after, change float64, err error) {
 	if s == nil || s.db == nil {

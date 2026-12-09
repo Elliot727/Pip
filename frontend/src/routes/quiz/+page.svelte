@@ -20,6 +20,7 @@
 		analyzePosition,
 		describeApiError,
 		fetchQuizRating,
+		QUIZ_RATING_HUD_LIMIT,
 		type Move,
 		type Play
 	} from '$lib/api';
@@ -179,7 +180,7 @@
 	async function loadRating() {
 		const seq = ++ratingSeq;
 		try {
-			const data = await fetchQuizRating();
+			const data = await fetchQuizRating(QUIZ_RATING_HUD_LIMIT);
 			if (seq !== ratingSeq) return;
 			liveRating = data.rating;
 			lastChange = lastQuizChange(data.attempts);

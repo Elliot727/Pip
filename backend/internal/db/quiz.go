@@ -615,6 +615,42 @@ FROM quiz_attempt WHERE player_id=? ORDER BY id ASC`, playerID)
 	return out, rows.Err()
 }
 
+// CountQuizAttempts is the number of attempt rows for this player.
+func (d *DB) CountQuizAttempts(playerID string) (int, error) {
+	var n int
+	err := d.sql.QueryRow(`SELECT COUNT(*) FROM quiz_attempt WHERE player_id=?`, playerID).Scan(&n)
+	return n, err
+}
+
+// ListQuizAttemptsLimit returns the latest limit attempts, oldest of those first.
+func (d *DB) ListQuizAttemptsLimit(playerID string, limit int) ([]QuizAttempt, error) {
+	if limit < 1 {
+		return []QuizAttempt{}, nil
+	}
+	rows, err := d.sql.Query(`
+SELECT id, player_id, played_at, xgid, dice, move, equity_loss, rating_before, rating_after
+FROM quiz_attempt WHERE player_id=? ORDER BY id DESC LIMIT ?`, playerID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []QuizAttempt{}
+	for rows.Next() {
+		var a QuizAttempt
+		if err := rows.Scan(&a.ID, &a.PlayerID, &a.PlayedAt, &a.XGID, &a.Dice, &a.Move, &a.EquityLoss, &a.RatingBefore, &a.RatingAfter); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
+}
+
 // QuizPositionFilter selects ranked-bank rows for ListQuizPositions.
 // Empty Family, Tier, or Source means any. Inactive rows are omitted unless
 // IncludeInactive is set.

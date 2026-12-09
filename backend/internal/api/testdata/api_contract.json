@@ -415,7 +415,8 @@
     "status": 200,
     "keys": [
       "attempts",
-      "rating"
+      "rating",
+      "total"
     ],
     "nested": {
       "attempts": [
