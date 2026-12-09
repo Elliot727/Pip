@@ -1,0 +1,10 @@
+# One repo-relative path per line, then a short reason.
+# Update this list when PIP-176 / PIP-29 shrink the hottest files.
+frontend/src/routes/+page.svelte	live play chrome; 5–6 Dec swarm overlap
+backend/internal/game/session.go	live game session
+frontend/src/lib/components/HistoryPanel.svelte	post-game review panel
+frontend/src/lib/components/Board.svelte	shared board
+backend/internal/api/server.go	HTTP mux
+.github/workflows/ci.yml	CI
+Makefile	local commands
+README.md	docs
