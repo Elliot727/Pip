@@ -176,6 +176,8 @@ Run `make precheck` (`scripts/precheck.sh`). It checks only what changed: `gofmt
 | `make calibrate-quick` | Fast smoke run with light search and no rollouts |
 | `make calibrate-full` | Heavy calibration sample (300 games) |
 | `make test-long` | Long backend test suite (`PIP_LONG_TESTS=1`) |
+| `make slowtests` | Print `-short` tests slower than 500ms (`scripts/slowtests.py`) |
+| `make caddy-check` | `caddy validate` in the `caddy:2-alpine` image (skips if Docker is missing) |
 | `make backup` | `VACUUM INTO` a timestamped copy of the SQLite database |
 | `make clean` | Remove `bin`, `frontend/build`, and `frontend/.svelte-kit` |
 
