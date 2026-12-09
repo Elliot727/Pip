@@ -23,7 +23,7 @@ func TestParseSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.MatchLength != 1 || len(f.Games) != 2 {
+	if f.MatchLength != 7 || len(f.Games) != 2 {
 		t.Fatalf("match %+v games %d", f.MatchLength, len(f.Games))
 	}
 	g := f.Games[0]
@@ -47,7 +47,7 @@ func TestParseSample(t *testing.T) {
 		}
 	}
 	if !foundCube {
-		t.Fatal("sample should include a skipped cube action")
+		t.Fatal("sample should include a cube action")
 	}
 	first := g.Plies[0]
 	if first.Side != bg.White || first.D1 != 3 || first.D2 != 1 {

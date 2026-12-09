@@ -223,6 +223,125 @@ func TestImportMATMalformed(t *testing.T) {
 	}
 }
 
+func TestImportMATCubeTakeAndDrop(t *testing.T) {
+	store, h := newHandler(t)
+
+	t.Run("take", func(t *testing.T) {
+		raw, err := os.ReadFile(filepath.Join("testdata", "imports", "sample.mat"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/import/mat", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "text/plain")
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Games []struct {
+				ID string `json:"id"`
+			} `json:"games"`
+		}
+		decodeJSON(t, rec, &body)
+		if len(body.Games) < 1 {
+			t.Fatalf("games %+v", body.Games)
+		}
+		got, err := store.GetHistory(body.Games[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.CubeValue != 2 || got.CubeOwner != "black" {
+			t.Fatalf("history cube %d %s", got.CubeValue, got.CubeOwner)
+		}
+		if got.Match == nil || got.Match.Length != 7 || got.Match.ScoreWhite != 0 || got.Match.ScoreBlack != 0 {
+			t.Fatalf("match %+v", got.Match)
+		}
+		var dbl, take gamelog.Event
+		for _, e := range got.Log.Events {
+			if e.Kind == gamelog.KindDouble {
+				dbl = e
+			}
+			if e.Kind == gamelog.KindTake {
+				take = e
+			}
+		}
+		if !dbl.Decision || dbl.CubeAction != "double" || dbl.BestAction == "" {
+			t.Fatalf("double %+v", dbl)
+		}
+		if take.CubeAction != "take" || take.Decision {
+			t.Fatalf("take %+v", take)
+		}
+	})
+
+	t.Run("drop", func(t *testing.T) {
+		raw, err := os.ReadFile(filepath.Join("testdata", "imports", "cube-drop.mat"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/import/mat", bytes.NewReader(raw))
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Games []struct {
+				ID     string `json:"id"`
+				Winner string `json:"winner"`
+			} `json:"games"`
+		}
+		decodeJSON(t, rec, &body)
+		if len(body.Games) != 1 || body.Games[0].Winner != "white" {
+			t.Fatalf("games %+v", body.Games)
+		}
+		got, err := store.GetHistory(body.Games[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.CubeValue != 1 {
+			t.Fatalf("drop cube %d", got.CubeValue)
+		}
+		var drop gamelog.Event
+		for _, e := range got.Log.Events {
+			if e.Kind == gamelog.KindDrop {
+				drop = e
+			}
+		}
+		if drop.CubeAction != "drop" || drop.Points != 1 {
+			t.Fatalf("drop %+v", drop)
+		}
+		sum, err := store.Ratings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range sum.Players {
+			if p.ID == rating.HumanID && p.Games != 0 {
+				t.Fatalf("import rated the human: games=%d", p.Games)
+			}
+		}
+	})
+}
+
+func TestImportMATMalformedCube(t *testing.T) {
+	_, h := newHandler(t)
+	for _, name := range []string{"cube-beaver.mat", "cube-crawford.mat"} {
+		raw, err := os.ReadFile(filepath.Join("testdata", "imports", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/import/mat", bytes.NewReader(raw))
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s status %d %s", name, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "game 1 move 2") {
+			t.Fatalf("%s body %s", name, rec.Body.String())
+		}
+	}
+}
+
 func TestImportMATJSONBody(t *testing.T) {
 	_, h := newHandler(t)
 	raw, err := os.ReadFile(filepath.Join("testdata", "imports", "sample.mat"))
