@@ -127,10 +127,10 @@ func TestQuizRatingEndpoint(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got.Rating != rating.DefaultQuizRating || len(got.Attempts) != 0 {
+		if got.Rating != rating.DefaultQuizRating || got.Total != 0 || len(got.Attempts) != 0 {
 			t.Fatalf("got %+v", got)
 		}
-		if !strings.Contains(rec.Body.String(), `"attempts":[]`) {
+		if !strings.Contains(rec.Body.String(), `"attempts":[]`) || !strings.Contains(rec.Body.String(), `"total":0`) {
 			t.Fatalf("body %s", rec.Body.String())
 		}
 	})
@@ -175,8 +175,8 @@ func TestQuizRatingEndpoint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got.Attempts) != 2 {
-			t.Fatalf("attempts %+v", got.Attempts)
+		if got.Total != 2 || len(got.Attempts) != 2 {
+			t.Fatalf("total %d attempts %+v", got.Total, got.Attempts)
 		}
 		first, second := got.Attempts[0], got.Attempts[1]
 		if first.ID >= second.ID || first.Move != "8/5 6/5" || second.Move != "13/10 24/23" {

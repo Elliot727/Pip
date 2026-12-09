@@ -180,6 +180,9 @@ describe('quiz page', () => {
 		await renderLoaded(fetchMock);
 
 		expect(screen.getByText('1500.0')).toBeTruthy();
+		expect(
+			fetchMock.mock.calls.some((call) => String(call[0]).includes('/api/v1/quiz/rating?limit=1'))
+		).toBe(true);
 		await fireEvent.click(screen.getByLabelText(/Point 8,/));
 		await fireEvent.click(screen.getByLabelText(/Point 5,/));
 		await waitFor(() => {

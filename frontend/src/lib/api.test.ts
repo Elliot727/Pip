@@ -4,7 +4,11 @@ import {
 	describeApiError,
 	fetchGradeBands,
 	fetchHumanRatingHistory,
+	fetchQuizRating,
 	historyListPath,
+	quizRatingPath,
+	QUIZ_RATING_HUD_LIMIT,
+	QUIZ_RATING_PANEL_LIMIT,
 	HUMAN_RATING_HISTORY_LIMIT,
 	humanRatingHistoryPath,
 	importMat,
@@ -25,6 +29,30 @@ function jsonResponse(status: number, body: unknown | string) {
 	const text = typeof body === 'string' ? body : body == null ? '' : JSON.stringify(body);
 	return new Response(text, { status, headers: { 'Content-Type': 'application/json' } });
 }
+
+describe('quizRatingPath', () => {
+	it('omits limit unless asked', () => {
+		expect(quizRatingPath()).toBe('/api/v1/quiz/rating');
+		expect(quizRatingPath(QUIZ_RATING_HUD_LIMIT)).toBe('/api/v1/quiz/rating?limit=1');
+		expect(quizRatingPath(QUIZ_RATING_PANEL_LIMIT)).toBe('/api/v1/quiz/rating?limit=200');
+	});
+});
+
+describe('fetchQuizRating', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('reads rating, total, and attempts from GET /api/v1/quiz/rating', async () => {
+		const body = { rating: 1534.2, total: 4213, attempts: [] };
+		vi.stubGlobal('fetch', async (url: string) => {
+			expect(url).toBe('/api/v1/quiz/rating?limit=1');
+			return jsonResponse(200, body);
+		});
+		await expect(fetchQuizRating(QUIZ_RATING_HUD_LIMIT)).resolves.toEqual(body);
+	});
+});
 
 describe('fetchGradeBands', () => {
 	afterEach(() => {

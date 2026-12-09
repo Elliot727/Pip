@@ -2,6 +2,7 @@
 	import {
 		fetchHumanRatingHistory,
 		fetchQuizRating,
+		QUIZ_RATING_PANEL_LIMIT,
 		fetchRatings,
 		type HumanRatingPoint,
 		type PlayerRating,
@@ -30,6 +31,7 @@
 	let youErr = $state(null as string | null);
 	let tab = $state('ladder' as 'ladder' | 'you' | 'pairs' | 'quiz');
 	let quizRating = $state(1500);
+	let quizTotal = $state(0);
 	let quizAttempts = $state([] as QuizAttempt[]);
 	let humanHistory = $state([] as HumanRatingPoint[]);
 	let panelEl: HTMLDivElement | undefined = $state();
@@ -56,7 +58,7 @@
 		try {
 			const [ratingsResult, quizResult, historyResult] = await Promise.allSettled([
 				fetchRatings(),
-				fetchQuizRating(),
+				fetchQuizRating(QUIZ_RATING_PANEL_LIMIT),
 				fetchHumanRatingHistory()
 			]);
 			if (ratingsResult.status === 'fulfilled') {
@@ -68,6 +70,7 @@
 			}
 			if (quizResult.status === 'fulfilled') {
 				quizRating = quizResult.value.rating;
+				quizTotal = quizResult.value.total ?? 0;
 				quizAttempts = quizResult.value.attempts ?? [];
 			}
 			if (historyResult.status === 'fulfilled') {
@@ -222,9 +225,12 @@
 		{:else}
 			<div class="quiz-summary">
 				<div><span>Current rating</span><strong>{quizRating.toFixed(1)}</strong></div>
-				<div><span>Attempts</span><strong>{quizAttempts.length}</strong></div>
+				<div><span>Attempts</span><strong>{quizTotal}</strong></div>
 				{#if quizAttempts.length}<div><span>Last change</span><strong>{quizChange(quizAttempts.at(-1)!)}</strong></div>{/if}
 			</div>
+			{#if quizTotal > quizAttempts.length}
+				<p class="muted">Showing last {quizAttempts.length} of {quizTotal}</p>
+			{/if}
 			{#if quizAttempts.length}
 				<div class="quiz-chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Quiz rating over time"><polyline points={ratingPolylinePoints(quizAttempts.map((a) => a.ratingAfter))} fill="none" vector-effect="non-scaling-stroke" /></svg></div>
 				<table><thead><tr><th>Date</th><th>Rating</th><th>Change</th><th>Loss</th></tr></thead><tbody>
