@@ -7,12 +7,14 @@ export const NETWORK_ERROR_MESSAGE =
 export class ApiError extends Error {
 	readonly kind: 'network' | 'http';
 	readonly status?: number;
+	readonly requestId?: string;
 
-	constructor(message: string, kind: 'network' | 'http', status?: number) {
+	constructor(message: string, kind: 'network' | 'http', status?: number, requestId?: string) {
 		super(message);
 		this.name = 'ApiError';
 		this.kind = kind;
 		this.status = status;
+		this.requestId = requestId;
 	}
 }
 
@@ -21,7 +23,10 @@ export function networkApiError(): ApiError {
 }
 
 export function describeApiError(err: unknown): string {
-	if (err instanceof ApiError) return err.message;
+	if (err instanceof ApiError) {
+		if (err.requestId) return `${err.message} (${err.requestId})`;
+		return err.message;
+	}
 	if (err instanceof TypeError) return NETWORK_ERROR_MESSAGE;
 	if (err instanceof Error) return err.message;
 	return String(err);
@@ -34,6 +39,14 @@ function jsonErrorMessage(data: unknown): string | null {
 	return null;
 }
 
+function jsonRequestId(data: unknown): string | undefined {
+	if (data && typeof data === 'object' && data !== null && 'requestId' in data) {
+		const id = (data as { requestId: unknown }).requestId;
+		if (typeof id === 'string' && id.trim()) return id.trim();
+	}
+	return undefined;
+}
+
 /** Vite's /api proxy returns an empty 502/503/504 when :8080 is down. */
 export function apiErrorFromStatus(
 	status: number,
@@ -43,7 +56,8 @@ export function apiErrorFromStatus(
 	statusText = ''
 ): ApiError {
 	const jsonErr = jsonErrorMessage(data);
-	if (jsonErr) return new ApiError(jsonErr, 'http', status);
+	const requestId = jsonRequestId(data);
+	if (jsonErr) return new ApiError(jsonErr, 'http', status, requestId);
 	if (status === 502 || status === 503 || status === 504) return networkApiError();
 	if (status === 404) {
 		return new ApiError(

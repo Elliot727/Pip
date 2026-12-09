@@ -150,9 +150,18 @@ func TestLegalMovesPositionValidation(t *testing.T) {
 				t.Fatalf("status %d, want %d, body %s", rec.Code, tt.status, rec.Body.Bytes())
 			}
 			if tt.wantErr != "" {
-				want := "{\"error\":\"" + tt.wantErr + "\"}\n"
-				if rec.Body.String() != want {
-					t.Fatalf("body %q, want %q", rec.Body.String(), want)
+				var got struct {
+					Error     string `json:"error"`
+					RequestID string `json:"requestId"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Error != tt.wantErr {
+					t.Fatalf("error %q, want %q", got.Error, tt.wantErr)
+				}
+				if got.RequestID == "" {
+					t.Fatal("missing requestId")
 				}
 				return
 			}

@@ -235,6 +235,15 @@ func (s *Store) SessionCount() int {
 	return len(s.byID)
 }
 
+// Ping reports whether the session database still answers. A nil store or a
+// store with no database is treated as healthy so tests without SQLite keep working.
+func (s *Store) Ping(ctx context.Context) error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.PingContext(ctx)
+}
+
 func newID() string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])

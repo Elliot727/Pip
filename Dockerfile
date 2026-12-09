@@ -16,7 +16,8 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 ENV CGO_ENABLED=0
-RUN go build -trimpath -ldflags='-s -w' -o /pip ./cmd
+ARG VERSION=dev
+RUN go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /pip ./cmd
 
 FROM caddy:2-alpine
 COPY --from=backend /pip /usr/local/bin/pip
@@ -28,5 +29,5 @@ ENV PIP_DB=/data/pip.db
 VOLUME /data
 EXPOSE 80
 HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=8 \
-	CMD wget -qO- http://127.0.0.1/health || exit 1
+	CMD wget -qO- http://127.0.0.1/health | grep -q '"status":"ok"' || exit 1
 ENTRYPOINT ["/entrypoint.sh"]

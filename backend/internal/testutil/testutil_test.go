@@ -33,11 +33,14 @@ func TestNewServerAndDo(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("health %d %s", rec.Code, rec.Body.String())
 	}
-	var health map[string]string
+	var health struct {
+		Status string `json:"status"`
+		DB     string `json:"db"`
+	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &health); err != nil {
 		t.Fatal(err)
 	}
-	if health["status"] != "ok" {
+	if health.Status != "ok" || health.DB != "ok" {
 		t.Fatalf("health %+v", health)
 	}
 }

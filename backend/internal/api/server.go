@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,6 +21,11 @@ import (
 type Server struct {
 	Store *game.Store
 }
+
+// Version is the build id shown on GET /health. main sets it from ldflags.
+var Version = "dev"
+
+var startedAt = time.Now()
 
 func New(store *game.Store) *Server {
 	return &Server{Store: store}
@@ -56,7 +62,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/quiz/next", s.quizNext)
 	mux.HandleFunc("GET /api/v1/quiz/rating", s.quizRating)
 	mux.HandleFunc("POST /api/v1/spectate", s.spectate)
-	return accessLog(cors(mux))
+	return accessLog(recoverer(withRequestID(cors(mux))))
 }
 
 type spectateReq struct {
@@ -174,7 +180,27 @@ func (s *Server) legalMoves(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	dbStatus := "ok"
+	httpStatus := http.StatusOK
+	status := "ok"
+	sessions := 0
+	if s.Store != nil {
+		sessions = s.Store.SessionCount()
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if err := s.Store.Ping(ctx); err != nil {
+			dbStatus = "error"
+			httpStatus = http.StatusServiceUnavailable
+			status = "degraded"
+		}
+	}
+	writeJSON(w, httpStatus, map[string]any{
+		"status":    status,
+		"db":        dbStatus,
+		"sessions":  sessions,
+		"version":   Version,
+		"uptimeSec": int(time.Since(startedAt).Seconds()),
+	})
 }
 
 func (s *Server) grades(w http.ResponseWriter, r *http.Request) {
@@ -545,7 +571,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+	body := struct {
+		Error     string `json:"error"`
+		RequestID string `json:"requestId,omitempty"`
+	}{Error: msg, RequestID: w.Header().Get("X-Request-Id")}
+	writeJSON(w, status, body)
 }
 
 func corsOrigin() string {
@@ -559,7 +589,8 @@ func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", corsOrigin())
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Request-Id")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Request-Id")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -583,6 +614,6 @@ func accessLog(next http.Handler) http.Handler {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
-		log.Printf("%s %s %d %dms", r.Method, r.URL.Path, sw.status, time.Since(start).Milliseconds())
+		log.Printf("%s %s %d %dms %s", r.Method, r.URL.Path, sw.status, time.Since(start).Milliseconds(), sw.Header().Get("X-Request-Id"))
 	})
 }
