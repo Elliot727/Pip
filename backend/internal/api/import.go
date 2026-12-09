@@ -20,6 +20,10 @@ func (s *Server) importXG(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !runHeavy(w, r, "import") {
+		return
+	}
+	defer releaseHeavy()
 	detail, err := s.Store.ImportXG(text)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -38,6 +42,10 @@ func (s *Server) importMAT(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !runHeavy(w, r, "import") {
+		return
+	}
+	defer releaseHeavy()
 	games, err := s.Store.ImportMAT(text)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())

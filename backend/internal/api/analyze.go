@@ -111,6 +111,10 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if !runHeavy(w, r, "analyze") {
+			return
+		}
+		defer releaseHeavy()
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), analyzeTimeout)

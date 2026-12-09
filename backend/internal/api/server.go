@@ -101,6 +101,10 @@ func (s *Server) spectate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !runHeavy(w, r, "spectate") {
+		return
+	}
+	defer releaseHeavy()
 	writeJSON(w, http.StatusOK, bg.PlaySpectatorMatch(bg.Bot{Diff: white}, bg.Bot{Diff: black}, bg.SpectatorOpts{
 		Seed:        req.Seed,
 		MatchLength: matchLength,
@@ -670,7 +674,7 @@ func cors(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Origin", corsOrigin())
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Request-Id")
-		w.Header().Set("Access-Control-Expose-Headers", "X-Request-Id")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
