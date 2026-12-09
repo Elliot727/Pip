@@ -1,5 +1,5 @@
 .PHONY: install dev backend frontend frontend-host build build-calibrate clean \
-	calibrate calibrate-quick calibrate-full test-long precheck backup
+	calibrate calibrate-quick calibrate-full test-long precheck backup fuzz
 
 # caffeinate is macOS-only. Use it when present so sleep is prevented,
 # and run the command directly everywhere else.
@@ -56,3 +56,12 @@ precheck:
 # VACUUM INTO ~/.pip/backups/pip-YYYYMMDD-HHMMSS.db (override with -db/-out/-keep).
 backup:
 	cd backend && go run ./cmd/backup
+
+# Parser fuzz for XGID, gamelog, .mat, and XG text (PIP-173).
+# Override with make fuzz FUZZTIME=60s.
+FUZZTIME ?= 30s
+fuzz:
+	cd backend && go test -run '^$$' -fuzz=FuzzParseXGID -fuzztime=$(FUZZTIME) ./internal/bg/
+	cd backend && go test -run '^$$' -fuzz=FuzzGamelogDecode -fuzztime=$(FUZZTIME) ./internal/gamelog/
+	cd backend && go test -run '^$$' -fuzz=FuzzMatParse -fuzztime=$(FUZZTIME) ./internal/mat/
+	cd backend && go test -run '^$$' -fuzz=FuzzImportXG -fuzztime=$(FUZZTIME) ./internal/game/
