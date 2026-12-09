@@ -1,5 +1,6 @@
 .PHONY: install dev backend frontend frontend-host build build-calibrate clean \
-	calibrate calibrate-quick calibrate-full test-long precheck backup fuzz
+	calibrate calibrate-quick calibrate-full test-long precheck backup fuzz \
+	slowtests caddy-check
 
 # caffeinate is macOS-only. Use it when present so sleep is prevented,
 # and run the command directly everywhere else.
@@ -65,3 +66,16 @@ fuzz:
 	cd backend && go test -run '^$$' -fuzz=FuzzGamelogDecode -fuzztime=$(FUZZTIME) ./internal/gamelog/
 	cd backend && go test -run '^$$' -fuzz=FuzzMatParse -fuzztime=$(FUZZTIME) ./internal/mat/
 	cd backend && go test -run '^$$' -fuzz=FuzzImportXG -fuzztime=$(FUZZTIME) ./internal/game/
+
+# Tests slower than 500ms from go test -short -json (PIP-190).
+slowtests:
+	cd backend && go test -short -json ./... | python3 ../scripts/slowtests.py
+
+# Validate deploy/Caddyfile in the same image the Dockerfile uses (PIP-197).
+caddy-check:
+	@if ! command -v docker >/dev/null 2>&1; then \
+		echo "make caddy-check: docker not found; skip"; \
+	else \
+		docker run --rm -v "$(CURDIR)/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+			caddy:2-alpine validate --config /etc/caddy/Caddyfile --adapter caddyfile; \
+	fi
