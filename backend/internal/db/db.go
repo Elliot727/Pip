@@ -74,6 +74,30 @@ func Open(path string) (*DB, error) {
 	return d, nil
 }
 
+// OpenReadOnly opens an existing database for reads only. It does not create
+// directories, migrate, or set WAL. Use this for tools that must not block or
+// modify a live PIP_DB.
+func OpenReadOnly(path string) (*DB, error) {
+	if path == "" {
+		path = defaultPath()
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	dsn := "file:" + filepath.ToSlash(abs) + "?mode=ro&_pragma=busy_timeout(5000)"
+	sqlDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	sqlDB.SetMaxOpenConns(1)
+	if err := sqlDB.Ping(); err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+	return &DB{sql: sqlDB}, nil
+}
+
 func defaultPath() string {
 	if v := os.Getenv("PIP_DB"); v != "" {
 		return v
