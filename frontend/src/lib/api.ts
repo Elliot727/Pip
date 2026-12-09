@@ -47,6 +47,14 @@ function jsonRequestId(data: unknown): string | undefined {
 	return undefined;
 }
 
+function jsonErrorCode(data: unknown): string | undefined {
+	if (data && typeof data === 'object' && data !== null && 'code' in data) {
+		const c = (data as { code: unknown }).code;
+		if (typeof c === 'string' && c.trim()) return c.trim();
+	}
+	return undefined;
+}
+
 /** Vite's /api proxy returns an empty 502/503/504 when :8080 is down. */
 export function apiErrorFromStatus(
 	status: number,
@@ -57,17 +65,19 @@ export function apiErrorFromStatus(
 ): ApiError {
 	const jsonErr = jsonErrorMessage(data);
 	const requestId = jsonRequestId(data);
-	if (jsonErr) return new ApiError(jsonErr, 'http', status, requestId);
-	if (status === 502 || status === 503 || status === 504) return networkApiError();
-	if (status === 404) {
+	const code = jsonErrorCode(data);
+	if (code === 'route_not_found' || (status === 404 && !jsonErr)) {
 		return new ApiError(
 			`${status} ${statusText || 'error'} on ${path}` +
 				(text.trim() ? `: ${text.trim().slice(0, 120)}` : '') +
 				' — restart the Go backend (new routes like /ratings need a rebuild).',
 			'http',
-			status
+			status,
+			requestId
 		);
 	}
+	if (jsonErr) return new ApiError(jsonErr, 'http', status, requestId);
+	if (status === 502 || status === 503 || status === 504) return networkApiError();
 	if (text.trim()) {
 		return new ApiError(
 			`${status} ${statusText || 'error'} on ${path}` + `: ${text.trim().slice(0, 120)}`,

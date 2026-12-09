@@ -135,6 +135,8 @@ func TestContractSnapshot(t *testing.T) {
 			"blackDifficulty": "random",
 			"seed":            int64(1),
 		}},
+		{method: "GET", route: "/api/v1/nope", path: "/api/v1/nope"},
+		{method: "DELETE", route: "/api/v1/history/x", path: "/api/v1/history/x"},
 	}
 	live := []probe{
 		{method: "POST", route: "/api/v1/game/start", path: "/api/v1/game/start", body: map[string]any{"difficulty": "basic", "seed": int64(1)}},

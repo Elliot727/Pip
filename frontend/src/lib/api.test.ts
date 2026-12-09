@@ -17,6 +17,7 @@ import {
 	humanRatingHistoryPath,
 	importMat,
 	importXG,
+	getGame,
 	liveCopyXGID,
 	looksLikeMat,
 	NETWORK_ERROR_MESSAGE,
@@ -337,6 +338,27 @@ describe('API errors', () => {
 			async () => new Response('404 page not found', { status: 404, statusText: 'Not Found' })
 		);
 		await expect(startGame()).rejects.toThrow(/restart the Go backend/);
+	});
+
+	it('shows the restart hint for route_not_found', async () => {
+		vi.stubGlobal(
+			'fetch',
+			async () => jsonResponse(404, { error: 'unknown route', code: 'route_not_found' })
+		);
+		await expect(startGame()).rejects.toThrow(/restart the Go backend/);
+	});
+
+	it('keeps a game-not-found 404 as the server message', async () => {
+		vi.stubGlobal('fetch', async () => jsonResponse(404, { error: 'game not found' }));
+		const err = await getGame('missing').then(
+			() => {
+				throw new Error('expected getGame to reject');
+			},
+			(e: unknown) => e
+		);
+		expect(err).toMatchObject({ kind: 'http', status: 404, message: 'game not found' });
+		expect(describeApiError(err)).toBe('game not found');
+		expect(describeApiError(err)).not.toMatch(/restart the Go backend/);
 	});
 
 	it('treats an empty Vite proxy 502 as unreachable, not as a 4xx', async () => {
