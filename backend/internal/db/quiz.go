@@ -292,44 +292,7 @@ func (d *DB) ImportQuizPosition(xgid string, dice [2]int, tier, family, source s
 }
 
 func (d *DB) insertQuizPosition(xgid string, dice [2]int, tier, family, source string) (int64, error) {
-	if xgid == "" || dice[0] < 1 || dice[0] > 6 || dice[1] < 1 || dice[1] > 6 {
-		return 0, fmt.Errorf("invalid quiz position")
-	}
-	if tier != "core" && tier != "advanced" {
-		return 0, fmt.Errorf("invalid quiz tier %q", tier)
-	}
-	if err := ValidateQuizFamily(family, true); err != nil {
-		return 0, err
-	}
-	turn, err := quizTurnFromXGID(xgid)
-	if err != nil {
-		return 0, fmt.Errorf("invalid quiz position")
-	}
-	if family == "" {
-		res, err := d.sql.Exec(`
-INSERT INTO quiz_position (xgid, die_one, die_two, tier, turn, family, source) VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier, turn, family, source)
-		if err != nil {
-			return 0, err
-		}
-		return res.RowsAffected()
-	}
-	var id int64
-	err = d.sql.QueryRow(`SELECT id FROM quiz_position WHERE xgid=? AND die_one=? AND die_two=?`, xgid, dice[0], dice[1]).Scan(&id)
-	if err == nil {
-		_, err = d.sql.Exec(`UPDATE quiz_position SET family=?, tier=? WHERE id=?`, family, tier, id)
-		return 0, err
-	}
-	if err != sql.ErrNoRows {
-		return 0, err
-	}
-	res, err := d.sql.Exec(`
-INSERT INTO quiz_position (xgid, die_one, die_two, tier, turn, family, source) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		xgid, dice[0], dice[1], tier, turn, family, source)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return insertQuizPositionOn(d.sql, xgid, dice, tier, family, source)
 }
 
 // SetQuizPositionFamily tags a curated row with a position pack.
@@ -727,4 +690,116 @@ func (d *DB) ListQuizPositions(filter QuizPositionFilter) ([]QuizPositionRow, er
 		out = []QuizPositionRow{}
 	}
 	return out, rows.Err()
+}
+
+// QuizImportRow is one researched ranked-quiz position for a batch import.
+type QuizImportRow struct {
+	XGID   string
+	Dice   [2]int
+	Tier   string
+	Family string
+	Source string
+}
+
+type quizExecer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+func insertQuizPositionOn(ex quizExecer, xgid string, dice [2]int, tier, family, source string) (int64, error) {
+	if xgid == "" || dice[0] < 1 || dice[0] > 6 || dice[1] < 1 || dice[1] > 6 {
+		return 0, fmt.Errorf("invalid quiz position")
+	}
+	if tier != "core" && tier != "advanced" {
+		return 0, fmt.Errorf("invalid quiz tier %q", tier)
+	}
+	if err := ValidateQuizFamily(family, true); err != nil {
+		return 0, err
+	}
+	turn, err := quizTurnFromXGID(xgid)
+	if err != nil {
+		return 0, fmt.Errorf("invalid quiz position")
+	}
+	if family == "" {
+		res, err := ex.Exec(`
+INSERT INTO quiz_position (xgid, die_one, die_two, tier, turn, family, source) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(xgid, die_one, die_two) DO NOTHING`, xgid, dice[0], dice[1], tier, turn, family, source)
+		if err != nil {
+			return 0, err
+		}
+		return res.RowsAffected()
+	}
+	var id int64
+	err = ex.QueryRow(`SELECT id FROM quiz_position WHERE xgid=? AND die_one=? AND die_two=?`, xgid, dice[0], dice[1]).Scan(&id)
+	if err == nil {
+		_, err = ex.Exec(`UPDATE quiz_position SET family=?, tier=? WHERE id=?`, family, tier, id)
+		return 0, err
+	}
+	if err != sql.ErrNoRows {
+		return 0, err
+	}
+	res, err := ex.Exec(`
+INSERT INTO quiz_position (xgid, die_one, die_two, tier, turn, family, source) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		xgid, dice[0], dice[1], tier, turn, family, source)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// ImportQuizPositions inserts researched ranked-quiz positions in one
+// transaction. On any error nothing from the batch is written. A duplicate
+// xgid+dice is skipped the same way as ImportQuizPosition, including tagging
+// family and tier in place when family is set.
+func (d *DB) ImportQuizPositions(rows []QuizImportRow) (inserted, skipped int, err error) {
+	if len(rows) == 0 {
+		return 0, 0, nil
+	}
+	tx, err := d.sql.Begin()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for i, row := range rows {
+		source := strings.TrimSpace(row.Source)
+		if source == "" {
+			return 0, 0, fmt.Errorf("row %d: invalid quiz source", i+1)
+		}
+		n, err := insertQuizPositionOn(tx, row.XGID, row.Dice, row.Tier, strings.TrimSpace(row.Family), source)
+		if err != nil {
+			return 0, 0, err
+		}
+		if n > 0 {
+			inserted++
+		} else {
+			skipped++
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, err
+	}
+	return inserted, skipped, nil
+}
+
+// QuizPositionExists reports whether xgid+dice is already in the ranked bank.
+func (d *DB) QuizPositionExists(xgid string, dice [2]int) (bool, error) {
+	var id int64
+	err := d.sql.QueryRow(
+		`SELECT id FROM quiz_position WHERE xgid=? AND die_one=? AND die_two=?`,
+		xgid, dice[0], dice[1],
+	).Scan(&id)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// CountQuizPositions returns the number of ranked-bank rows, including inactive.
+func (d *DB) CountQuizPositions() (int, error) {
+	var n int
+	err := d.sql.QueryRow(`SELECT COUNT(*) FROM quiz_position`).Scan(&n)
+	return n, err
 }
