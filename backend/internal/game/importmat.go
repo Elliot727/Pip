@@ -17,8 +17,9 @@ const MatImportBotName = "MAT import"
 const ImportSource = "import"
 
 // ImportMAT replays Jellyfish/GNU .mat games into unrated history.
-// Cube actions are parsed and skipped (checker search is cubeless); a drop
-// ends the game. Illegal checker plays fail with the game and move number.
+// Cube actions are replayed and graded with the live v6 cube grader.
+// A drop ends the game at the current stake. Beavers are rejected.
+// Illegal checker plays or cube actions fail with the game and move number.
 func (s *Store) ImportMAT(text string) ([]db.GameSummary, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("history unavailable")
@@ -29,10 +30,14 @@ func (s *Store) ImportMAT(text string) ([]db.GameSummary, error) {
 	}
 	now := time.Now()
 	out := make([]db.GameSummary, 0, len(file.Games))
+	crawfordPlayed := false
 	for i, g := range file.Games {
-		sess, err := replayMAT(g)
+		sess, err := replayMAT(g, file.MatchLength, crawfordPlayed)
 		if err != nil {
 			return nil, err
+		}
+		if sess.Crawford {
+			crawfordPlayed = true
 		}
 		sess.Created = now.Add(time.Duration(i) * time.Second)
 		if err := s.persist(sess, "finished"); err != nil {
@@ -47,7 +52,7 @@ func (s *Store) ImportMAT(text string) ([]db.GameSummary, error) {
 	return out, nil
 }
 
-func replayMAT(g mat.Game) (*Session, error) {
+func replayMAT(g mat.Game, matchLength int, crawfordPlayed bool) (*Session, error) {
 	now := time.Now()
 	bot := strings.TrimSpace(g.BlackName)
 	if bot == "" {
@@ -60,7 +65,7 @@ func replayMAT(g mat.Game) (*Session, error) {
 		BotName: bot,
 		Source:  ImportSource,
 	}
-	board := bg.NewStartingBoard()
+	applyMATMatch(sess, g, matchLength, crawfordPlayed)
 	first, openW, openB := matOpening(g)
 	sess.initLog(openW, openB, first)
 	sess.LogHeader.BotLevel = 0
@@ -72,31 +77,44 @@ func replayMAT(g mat.Game) (*Session, error) {
 			break
 		}
 		switch ply.Kind {
-		case mat.ActDouble, mat.ActTake:
-			continue
+		case mat.ActDouble:
+			if err := sess.importCubeOffer(ply); err != nil {
+				return nil, fmt.Errorf("game %d move %d: %w", g.Number, ply.Number, err)
+			}
+		case mat.ActTake:
+			if err := sess.importCubeTake(ply); err != nil {
+				return nil, fmt.Errorf("game %d move %d: %w", g.Number, ply.Number, err)
+			}
 		case mat.ActDrop:
-			sess.Winner = ply.Side.Opp().String()
+			if err := sess.importCubeDrop(ply); err != nil {
+				return nil, fmt.Errorf("game %d move %d: %w", g.Number, ply.Number, err)
+			}
 			ended = true
 		case mat.ActWin:
 			sess.Winner = ply.Side.String()
+			if ply.Points > 0 {
+				sess.Points = ply.Points
+			}
 			ended = true
 		case mat.ActPlay, mat.ActPass:
-			board.Turn = ply.Side
-			board.SetDice(ply.D1, ply.D2)
-			move, err := board.MatchMove(ply.Hops)
+			if sess.PendingDouble != bg.None {
+				return nil, fmt.Errorf("game %d move %d: play with a double pending", g.Number, ply.Number)
+			}
+			sess.Board.Turn = ply.Side
+			sess.Board.SetDice(ply.D1, ply.D2)
+			move, err := sess.Board.MatchMove(ply.Hops)
 			if err != nil {
 				return nil, fmt.Errorf("game %d move %d: illegal play %s", g.Number, ply.Number, ply.Raw)
 			}
-			sess.Board = board
-			sess.TurnDice = board.Dice
+			sess.TurnDice = sess.Board.Dice
 			n, err := sess.importCheckerTurn(ply.Side, move)
 			if err != nil {
 				return nil, fmt.Errorf("game %d move %d: %w", g.Number, ply.Number, err)
 			}
 			plays += n
-			board = sess.Board
-			if w := board.Winner(); w != bg.None {
+			if w := sess.Board.Winner(); w != bg.None {
 				sess.Winner = w.String()
+				sess.Points = sess.importCheckerPoints(w)
 				ended = true
 			}
 		}
@@ -105,9 +123,104 @@ func replayMAT(g mat.Game) (*Session, error) {
 	if plays == 0 {
 		return nil, fmt.Errorf("game %d: no checker plays", g.Number)
 	}
-	sess.Board = board
 	sess.appendEnd()
 	return sess, nil
+}
+
+func applyMATMatch(sess *Session, g mat.Game, matchLength int, crawfordPlayed bool) {
+	sess.MatchLength = matchLength
+	sess.ScoreWhite = g.WhiteScore
+	sess.ScoreBlack = g.BlackScore
+	sess.Crawford = bg.CrawfordNow(matchLength, g.WhiteScore, g.BlackScore, crawfordPlayed)
+	away := matchLength > 0 &&
+		(g.WhiteScore == matchLength-1 || g.BlackScore == matchLength-1) &&
+		g.WhiteScore < matchLength && g.BlackScore < matchLength
+	sess.PostCrawford = !sess.Crawford && away
+	sess.Board = bg.NewStartingBoard()
+	sess.Board.MatchLength = matchLength
+	sess.Board.ScoreWhite = g.WhiteScore
+	sess.Board.ScoreBlack = g.BlackScore
+	sess.Board.Crawford = sess.Crawford
+}
+
+func (sess *Session) importCheckerPoints(w bg.Color) int {
+	if sess.MatchLength > 0 {
+		return sess.Board.MatchPoints(w)
+	}
+	return sess.Board.MoneyPoints(w)
+}
+
+func (sess *Session) clearDiceForCube(side bg.Color) {
+	sess.Board.Turn = side
+	sess.Board.Dice = [2]int8{}
+	sess.Board.Remaining = nil
+	sess.TurnDice = [2]int8{}
+}
+
+func matBeaver(raw string) bool {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	return s == "beaver" || s == "beavers"
+}
+
+func (sess *Session) importCubeOffer(ply mat.Ply) error {
+	if sess.Crawford {
+		return bg.IllegalCube("no doubling in the Crawford game")
+	}
+	if sess.PendingDouble != bg.None {
+		return bg.IllegalCube("beavers are not allowed")
+	}
+	sess.clearDiceForCube(ply.Side)
+	if err := sess.Board.OfferDouble(ply.Side, sess.PendingDouble); err != nil {
+		return err
+	}
+	if ply.Cube > 0 && sess.Board.CubeStake()*2 != ply.Cube {
+		return fmt.Errorf("cube %d, want %d", sess.Board.CubeStake()*2, ply.Cube)
+	}
+	grade := sess.gradeCubeOffer(true)
+	sess.appendDouble(ply.Side)
+	sess.attachCubeGrade(grade, ply.Side == bg.White)
+	sess.PendingDouble = ply.Side
+	return nil
+}
+
+func (sess *Session) importCubeTake(ply mat.Ply) error {
+	if matBeaver(ply.Raw) {
+		return bg.IllegalCube("beavers are not allowed")
+	}
+	if sess.PendingDouble == bg.None {
+		return bg.IllegalCube("no double is pending")
+	}
+	if ply.Side != sess.PendingDouble.Opp() {
+		return bg.IllegalCube("not your turn")
+	}
+	grade := sess.gradeCubeResponse(true)
+	if err := sess.Board.TakeDouble(sess.PendingDouble); err != nil {
+		return err
+	}
+	sess.appendTake(ply.Side)
+	sess.attachCubeGrade(grade, ply.Side == bg.White)
+	sess.PendingDouble = bg.None
+	return nil
+}
+
+func (sess *Session) importCubeDrop(ply mat.Ply) error {
+	if sess.PendingDouble == bg.None {
+		return bg.IllegalCube("no double is pending")
+	}
+	if ply.Side != sess.PendingDouble.Opp() {
+		return bg.IllegalCube("not your turn")
+	}
+	grade := sess.gradeCubeResponse(false)
+	winner, points, err := sess.Board.DropResult(sess.PendingDouble)
+	if err != nil {
+		return err
+	}
+	sess.appendDrop(ply.Side, points)
+	sess.attachCubeGrade(grade, ply.Side == bg.White)
+	sess.PendingDouble = bg.None
+	sess.Winner = winner.String()
+	sess.Points = points
+	return nil
 }
 
 func matOpening(g mat.Game) (first bg.Color, openW, openB int8) {

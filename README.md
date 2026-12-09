@@ -236,7 +236,7 @@ All routes are registered in `backend/internal/api/server.go`.
 - Live **Double** / **Roll** are shipped; there is no take/drop chrome when the bot offers the cube. The cube trainer API is `GET /quiz/next?kind=cube` plus `POST /quiz/answer` with `action`; beavers stay rejected
 - Checker search is still cubeless; the cube on the board is the live stake, not a cubeful search
 - Live play is Jacoby on, beavers off. Imported money XGID rules bits are honored
-- `.mat` cube actions (Doubles / Takes / Drops) are skipped; checker plays are graded cubeless at cube 1. A drop ends the imported game
+- `.mat` cube actions (Doubles / Takes / Drops) are replayed and graded; a drop ends the imported game at the current stake. Beavers are rejected
 - No user accounts. The blunder bank lives in the browser; game history and ratings live in the backend SQLite database
 
 ## Roadmap
