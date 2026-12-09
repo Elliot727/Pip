@@ -1,0 +1,11 @@
+# Go coverage floors: package, percent.
+# Measured 2026-12-09 on origin/main 801e430 with
+# `go test -short -coverprofile` then `go tool cover -func` totals.
+# Floor = current minus 2 points. Edit this file when a drop is intentional.
+# package          floor
+internal/bg        82.3
+internal/gamelog   65.8
+internal/rating    43.0
+internal/db        55.8
+internal/game      60.1
+internal/api       83.0
