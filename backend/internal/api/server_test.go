@@ -323,6 +323,100 @@ func TestCORSDefaultStar(t *testing.T) {
 	}
 }
 
+func TestNotFoundUnknownRoute(t *testing.T) {
+	h := New(nil).Handler()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/nope", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status %d, want 404, body %s", rec.Code, rec.Body.Bytes())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Fatalf("Content-Type %q, want JSON", ct)
+	}
+	var got struct {
+		Error     string `json:"error"`
+		Code      string `json:"code"`
+		RequestID string `json:"requestId"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Error != "unknown route" || got.Code != "route_not_found" {
+		t.Fatalf("body %+v, want unknown route / route_not_found", got)
+	}
+	if got.RequestID == "" {
+		t.Fatal("missing requestId")
+	}
+}
+
+func TestNotFoundGameUnchanged(t *testing.T) {
+	h := New(game.NewStore(nil)).Handler()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/game/missing-game", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status %d, want 404, body %s", rec.Code, rec.Body.Bytes())
+	}
+	var got struct {
+		Error string `json:"error"`
+		Code  string `json:"code"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Error != "game not found" {
+		t.Fatalf("error %q, want game not found", got.Error)
+	}
+	if got.Code != "" {
+		t.Fatalf("code %q, want empty", got.Code)
+	}
+}
+
+func TestMethodNotAllowedJSON(t *testing.T) {
+	h := New(nil).Handler()
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/history/x", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status %d, want 405, body %s", rec.Code, rec.Body.Bytes())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Fatalf("Content-Type %q, want JSON", ct)
+	}
+	allow := rec.Header().Get("Allow")
+	if !strings.Contains(allow, http.MethodGet) {
+		t.Fatalf("Allow %q, want GET", allow)
+	}
+	var got struct {
+		Error     string `json:"error"`
+		Code      string `json:"code"`
+		RequestID string `json:"requestId"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Error != "method not allowed" || got.Code != "method_not_allowed" {
+		t.Fatalf("body %+v, want method not allowed / method_not_allowed", got)
+	}
+	if got.RequestID == "" {
+		t.Fatal("missing requestId")
+	}
+	if strings.Contains(rec.Body.String(), "Method Not Allowed") {
+		t.Fatalf("plain-text mux body leaked: %s", rec.Body.Bytes())
+	}
+}
+
+func TestMethodOptionsStill204(t *testing.T) {
+	h := New(nil).Handler()
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/nope", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status %d, want 204, body %s", rec.Code, rec.Body.Bytes())
+	}
+}
+
 func TestAccessLog(t *testing.T) {
 	var buf bytes.Buffer
 	log.SetOutput(&buf)

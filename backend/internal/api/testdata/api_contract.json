@@ -523,6 +523,26 @@
     }
   },
   {
+    "method": "GET",
+    "path": "/api/v1/nope",
+    "status": 404,
+    "keys": [
+      "code",
+      "error",
+      "requestId"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/history/x",
+    "status": 405,
+    "keys": [
+      "code",
+      "error",
+      "requestId"
+    ]
+  },
+  {
     "method": "POST",
     "path": "/api/v1/game/start",
     "status": 200,

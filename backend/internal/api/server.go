@@ -63,7 +63,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/quiz/next", s.quizNext)
 	mux.HandleFunc("GET /api/v1/quiz/rating", s.quizRating)
 	mux.HandleFunc("POST /api/v1/spectate", s.spectate)
-	return accessLog(recoverer(withRequestID(limitRequestBody(cors(mux)))))
+	return accessLog(recoverer(withRequestID(limitRequestBody(cors(jsonMux(mux))))))
 }
 
 type spectateReq struct {
@@ -604,11 +604,58 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeErrCode(w, status, msg, "")
+}
+
+func writeErrCode(w http.ResponseWriter, status int, msg, code string) {
 	body := struct {
 		Error     string `json:"error"`
+		Code      string `json:"code,omitempty"`
 		RequestID string `json:"requestId,omitempty"`
-	}{Error: msg, RequestID: w.Header().Get("X-Request-Id")}
+	}{Error: msg, Code: code, RequestID: w.Header().Get("X-Request-Id")}
 	writeJSON(w, status, body)
+}
+
+// jsonMux rewrites ServeMux's default text 404/405 into JSON. mux.Handler
+// returns an empty pattern for both unknown routes and wrong methods, so we
+// intercept WriteHeader instead. Handlers that already wrote JSON (game not
+// found, and so on) keep their body; Allow on 405 is left in place.
+func jsonMux(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(&muxJSONStatus{ResponseWriter: w}, r)
+	})
+}
+
+type muxJSONStatus struct {
+	http.ResponseWriter
+	wrote bool
+}
+
+func (m *muxJSONStatus) WriteHeader(code int) {
+	if m.wrote {
+		m.ResponseWriter.WriteHeader(code)
+		return
+	}
+	if !strings.Contains(m.Header().Get("Content-Type"), "application/json") {
+		switch code {
+		case http.StatusNotFound:
+			m.wrote = true
+			writeErrCode(m.ResponseWriter, code, "unknown route", "route_not_found")
+			return
+		case http.StatusMethodNotAllowed:
+			m.wrote = true
+			writeErrCode(m.ResponseWriter, code, "method not allowed", "method_not_allowed")
+			return
+		}
+	}
+	m.ResponseWriter.WriteHeader(code)
+}
+
+func (m *muxJSONStatus) Write(p []byte) (int, error) {
+	if m.wrote {
+		return len(p), nil
+	}
+	return m.ResponseWriter.Write(p)
 }
 
 func corsOrigin() string {
