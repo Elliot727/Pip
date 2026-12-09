@@ -651,3 +651,80 @@ FROM quiz_attempt WHERE player_id=? ORDER BY id ASC`, playerID)
 	}
 	return out, rows.Err()
 }
+
+// QuizPositionFilter selects ranked-bank rows for ListQuizPositions.
+// Empty Family, Tier, or Source means any. Inactive rows are omitted unless
+// IncludeInactive is set.
+type QuizPositionFilter struct {
+	Family          string
+	Tier            string
+	Source          string
+	IncludeInactive bool
+}
+
+// QuizPositionRow is one quiz_position for listing and export.
+type QuizPositionRow struct {
+	ID     int64
+	XGID   string
+	Dice   [2]int
+	Tier   string
+	Family string
+	Source string
+	Active bool
+}
+
+// ListQuizPositions returns ranked-bank rows matching filter, ordered by id.
+func (d *DB) ListQuizPositions(filter QuizPositionFilter) ([]QuizPositionRow, error) {
+	family := strings.TrimSpace(filter.Family)
+	if err := ValidateQuizFamily(family, true); err != nil {
+		return nil, err
+	}
+	tier := strings.TrimSpace(filter.Tier)
+	if tier != "" && tier != "core" && tier != "advanced" {
+		return nil, fmt.Errorf("invalid quiz tier %q", tier)
+	}
+	source := strings.TrimSpace(filter.Source)
+
+	q := `SELECT id, xgid, die_one, die_two, tier, family, source, active FROM quiz_position`
+	var where []string
+	var args []any
+	if !filter.IncludeInactive {
+		where = append(where, `active=1`)
+	}
+	if family != "" {
+		where = append(where, `family=?`)
+		args = append(args, family)
+	}
+	if tier != "" {
+		where = append(where, `tier=?`)
+		args = append(args, tier)
+	}
+	if source != "" {
+		where = append(where, `source=?`)
+		args = append(args, source)
+	}
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, ` AND `)
+	}
+	q += ` ORDER BY id ASC`
+
+	rows, err := d.sql.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []QuizPositionRow
+	for rows.Next() {
+		var p QuizPositionRow
+		var active int
+		if err := rows.Scan(&p.ID, &p.XGID, &p.Dice[0], &p.Dice[1], &p.Tier, &p.Family, &p.Source, &active); err != nil {
+			return nil, err
+		}
+		p.Active = active != 0
+		out = append(out, p)
+	}
+	if out == nil {
+		out = []QuizPositionRow{}
+	}
+	return out, rows.Err()
+}

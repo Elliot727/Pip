@@ -454,3 +454,80 @@ func openRawQuiz(t *testing.T, path string) *sql.DB {
 	}
 	return sqlDB
 }
+
+func TestListQuizPositions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database := openQuizDB(t, path)
+	defer database.Close()
+
+	got, err := database.ListQuizPositions(db.QuizPositionFilter{})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("empty %+v err %v", got, err)
+	}
+
+	opening := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
+	prime := quizXGID(bg.White, bg.CubeCentre, [2]int{6, 5})
+	holding := quizXGID(bg.White, bg.CubeBlack, [2]int{4, 2})
+	inactive := quizXGID(bg.White, bg.CubeCentre, [2]int{5, 3})
+	rows := []struct {
+		xgid, tier, family, source string
+		dice                       [2]int
+	}{
+		{opening, "core", db.QuizFamilyOpening, "book", [2]int{3, 1}},
+		{prime, "advanced", db.QuizFamilyPrime, "gnu", [2]int{6, 5}},
+		{holding, "core", db.QuizFamilyHolding, db.QuizSourceSeed, [2]int{4, 2}},
+		{inactive, "advanced", db.QuizFamilyOpening, "gnu", [2]int{5, 3}},
+	}
+	for _, row := range rows {
+		if _, err := database.ImportQuizPosition(row.xgid, row.dice, row.tier, row.family, row.source); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setQuizActive(t, path, inactive, 0)
+
+	active, err := database.ListQuizPositions(db.QuizPositionFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 3 {
+		t.Fatalf("active %d, want 3", len(active))
+	}
+	if active[0].XGID != opening || active[1].XGID != prime || active[2].XGID != holding {
+		t.Fatalf("order %+v", active)
+	}
+	if active[0].Source != "book" || active[1].Family != db.QuizFamilyPrime || !active[0].Active {
+		t.Fatalf("fields %+v", active)
+	}
+
+	all, err := database.ListQuizPositions(db.QuizPositionFilter{IncludeInactive: true})
+	if err != nil || len(all) != 4 || all[3].XGID != inactive || all[3].Active {
+		t.Fatalf("include-inactive %+v err %v", all, err)
+	}
+
+	openingOnly, err := database.ListQuizPositions(db.QuizPositionFilter{Family: db.QuizFamilyOpening})
+	if err != nil || len(openingOnly) != 1 || openingOnly[0].XGID != opening {
+		t.Fatalf("family %+v err %v", openingOnly, err)
+	}
+	openingAll, err := database.ListQuizPositions(db.QuizPositionFilter{Family: db.QuizFamilyOpening, IncludeInactive: true})
+	if err != nil || len(openingAll) != 2 {
+		t.Fatalf("family+inactive %+v err %v", openingAll, err)
+	}
+
+	bySource, err := database.ListQuizPositions(db.QuizPositionFilter{Source: "gnu"})
+	if err != nil || len(bySource) != 1 || bySource[0].XGID != prime {
+		t.Fatalf("source %+v err %v", bySource, err)
+	}
+	byTier, err := database.ListQuizPositions(db.QuizPositionFilter{Tier: "advanced"})
+	if err != nil || len(byTier) != 1 || byTier[0].XGID != prime {
+		t.Fatalf("tier %+v err %v", byTier, err)
+	}
+
+	_, err = database.ListQuizPositions(db.QuizPositionFilter{Family: "theme"})
+	if err == nil || !strings.Contains(err.Error(), "invalid quiz family") {
+		t.Fatalf("err %v, want invalid quiz family", err)
+	}
+	_, err = database.ListQuizPositions(db.QuizPositionFilter{Tier: "expert"})
+	if err == nil || !strings.Contains(err.Error(), "invalid quiz tier") {
+		t.Fatalf("err %v, want invalid quiz tier", err)
+	}
+}
