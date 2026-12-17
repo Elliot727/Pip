@@ -14,7 +14,8 @@ import (
 )
 
 type DB struct {
-	sql *sql.DB
+	sql            *sql.DB
+	migrationSteps int
 }
 
 type GameSummary struct {
@@ -128,43 +129,6 @@ func (d *DB) PingContext(ctx context.Context) error {
 		return fmt.Errorf("database closed")
 	}
 	return d.sql.PingContext(ctx)
-}
-
-func (d *DB) migrate() error {
-	_, err := d.sql.Exec(`
-CREATE TABLE IF NOT EXISTS game (
-  id          TEXT PRIMARY KEY,
-  created_at  INTEGER NOT NULL,
-  ended_at    INTEGER,
-  status      TEXT NOT NULL,
-  bot_name    TEXT NOT NULL,
-  bot_level   INTEGER NOT NULL,
-  first_side  INTEGER NOT NULL,
-  winner      INTEGER NOT NULL DEFAULT 0,
-  open_w      INTEGER NOT NULL,
-  open_b      INTEGER NOT NULL,
-  ply_count   INTEGER NOT NULL DEFAULT 0,
-  equity      REAL NOT NULL DEFAULT 0,
-  format      INTEGER NOT NULL DEFAULT 1,
-  moves       BLOB NOT NULL,
-  result      TEXT NOT NULL DEFAULT '',
-  source      TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS idx_game_created ON game(created_at DESC);
-`)
-	if err != nil {
-		return err
-	}
-	if err := d.ensureGameResultColumn(); err != nil {
-		return err
-	}
-	if err := d.ensureGameSourceColumn(); err != nil {
-		return err
-	}
-	if err := d.migrateRatings(); err != nil {
-		return err
-	}
-	return d.migrateQuiz()
 }
 
 func (d *DB) ensureGameSourceColumn() error {
