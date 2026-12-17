@@ -2,8 +2,17 @@
 # make build-server writes bin/pip; make build-calibrate writes bin/calibrate.
 bin/
 
-# Generated fixture databases (PIP-140).
+# Generated fixture databases (PIP-140) and local SQLite copies.
 /fixture.db
+*.db
 
 # Calibrate binary previously built in the backend directory.
 backend/calibrate
+
+# Coverage output (Go coverprofile dirs and vitest coverage/).
+coverage/
+
+# Editor
+.idea/
+**/.vscode/*
+!**/.vscode/extensions.json

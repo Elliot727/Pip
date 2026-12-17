@@ -1,6 +1,6 @@
 .PHONY: install dev backend frontend frontend-host build build-calibrate clean \
-	calibrate calibrate-quick calibrate-full test-long precheck backup fuzz \
-	slowtests caddy-check cover fixture
+	calibrate calibrate-quick calibrate-full test fmt vet check test-long \
+	precheck backup fuzz slowtests caddy-check cover fixture
 
 # caffeinate is macOS-only. Use it when present so sleep is prevented,
 # and run the command directly everywhere else.
@@ -46,6 +46,30 @@ calibrate-full: build-calibrate
 
 clean:
 	rm -rf bin frontend/build frontend/.svelte-kit
+
+# Short suite: same Go tests as CI, plus frontend vitest.
+test:
+	cd backend && go test -short ./...
+	cd frontend && npm test
+
+fmt:
+	gofmt -w backend
+
+vet:
+	cd backend && go vet ./...
+
+# gofmt -l, go vet, go test -short, svelte-check, vitest. Never a full go test.
+check:
+	@files=$$(gofmt -l backend); \
+	if [ -n "$$files" ]; then \
+		echo "gofmt needed:"; \
+		echo "$$files"; \
+		exit 1; \
+	fi
+	cd backend && go vet ./...
+	cd backend && go test -short ./...
+	cd frontend && npm run check
+	cd frontend && npm test
 
 # Long backend suite: PIP_LONG_TESTS=1 go test -timeout 20m ./...
 test-long:

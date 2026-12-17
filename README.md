@@ -47,7 +47,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - Bot picker shows live Glicko as `1670 ±80` from `GET /api/v1/bots`; ply labels stay until that answers
 - **Bot style** next to the bot picker: **Std**, **Prime**, **Race**, or **Contact**. Same ladder bot, different eval mix. Not a board theme
 - Theme picker caption: **Board colours, not bot personality.**
-- Bot-vs-bot spectator mode, with optional dice `seed` and the same **Money** / **7-pt** length as live play. Bots double, take, or drop using the cube market. Cube face on the spectator board is a later ticket
+- Bot-vs-bot spectator mode, with optional dice `seed` and the same **Money** / **7-pt** length as live play. Bots double, take, or drop using the cube market. The spectator board shows the cube face and owner
 - Chrome loads Inter from Google Fonts in `+layout.svelte`, so the declared stack is what you see
 
 **History and improvement**
@@ -148,11 +148,14 @@ Game history and ratings are stored in SQLite at `~/.pip/pip.db`. Set `PIP_DB` t
 Heavy work (deep analyze, spectate, imports) is capped by `PIP_MAX_HEAVY` (default `max(1, NumCPU/2)`). When the cap is full the API waits 250ms, then returns `503 {"error":"server busy, try again"}` with `Retry-After: 2`. Live game routes and static analyze are not limited.
 
 ```bash
-# Frontend tests
+# Same local checks as CI (gofmt, go vet, go test -short, svelte-check, vitest)
+make check
+
+# Frontend tests only
 cd frontend && npm test
 
-# Backend tests
-cd backend && go test ./...
+# Backend tests (always -short; full `go test ./...` is ~10 minutes)
+cd backend && go test -short ./...
 ```
 
 Same-origin Docker (UI and API on http://localhost:8080, SQLite in a volume):
@@ -165,7 +168,7 @@ Do not set `VITE_API_URL` for that recipe. Details are in `frontend/README.md`.
 
 ### Before you open a PR
 
-Run `make precheck` (`scripts/precheck.sh`). It checks only what changed: `gofmt -l`, `go vet`, and `go test -short` for touched Go packages and the packages that import them; vitest `related` plus `npm run check` for frontend edits. Docs-only changes skip those suites. It never runs Go tests without `-short`. Use `--base REF` to pick the merge base. An opt-in pre-push hook is documented in the script header. `PRECHECK_FULL=1` runs `make check` when that target exists.
+Run `make precheck` (`scripts/precheck.sh`). It checks only what changed: `gofmt -l`, `go vet`, and `go test -short` for touched Go packages and the packages that import them; vitest `related` plus `npm run check` for frontend edits. Docs-only changes skip those suites. It never runs Go tests without `-short`. Use `--base REF` to pick the merge base. An opt-in pre-push hook is documented in the script header. `PRECHECK_FULL=1` runs `make check`.
 
 ### Other make targets
 
@@ -173,6 +176,10 @@ Run `make precheck` (`scripts/precheck.sh`). It checks only what changed: `gofmt
 |--------|--------------|
 | `make build` | Build the Go binary to `bin/pip` and the production frontend |
 | `make build-server` | Build only the Go server |
+| `make test` | `go test -short ./...` then frontend `npm test` |
+| `make fmt` | `gofmt -w backend` |
+| `make vet` | `go vet ./...` in backend |
+| `make check` | gofmt check, `go vet`, `go test -short`, `npm run check`, `npm test` |
 | `make precheck` | Check only the files you changed (`gofmt`, `go vet`, `go test -short`, vitest related) |
 | `make calibrate` | Full-strength Glicko-2 calibration across all ladder bots (150 cubeless money games). Add `-cube` or `-match 7` on `./bin/calibrate` for cubeful money or Crawford matches |
 | `make calibrate-quick` | Fast smoke run with light search and no rollouts |
