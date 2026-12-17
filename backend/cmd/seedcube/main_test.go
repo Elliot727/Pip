@@ -173,3 +173,46 @@ func TestSeedCubeQuizNextNot204(t *testing.T) {
 		t.Fatalf("body %s, want kind=cube", rec.Body.Bytes())
 	}
 }
+
+func TestSeedCubeRerunAddsNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+
+	rng := rand.New(rand.NewPCG(20261114, 20261114^0x9e3779b97f4a7c15))
+	seeds, attempts := generateCubeBank(rng, 1, 1, 80)
+	if len(seeds) != 2 {
+		t.Fatalf("seeds %d, want 2 (attempts %d)", len(seeds), attempts)
+	}
+	insert := func() {
+		t.Helper()
+		for _, row := range seeds {
+			if err := database.AddQuizCubePosition(row.XGID, row.Prompt); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	insert()
+	ids := map[string]int64{}
+	for _, row := range seeds {
+		got, err := database.ActiveQuizCubePosition(row.XGID, row.Prompt)
+		if err != nil || got == nil {
+			t.Fatalf("after seed %+v err %v", got, err)
+		}
+		ids[row.XGID+"\x00"+row.Prompt] = got.ID
+	}
+	insert()
+	for _, row := range seeds {
+		got, err := database.ActiveQuizCubePosition(row.XGID, row.Prompt)
+		if err != nil || got == nil {
+			t.Fatalf("after rerun %+v err %v", got, err)
+		}
+		want := ids[row.XGID+"\x00"+row.Prompt]
+		if got.ID != want {
+			t.Fatalf("rerun replaced (%s, %s) id %d with %d", row.XGID, row.Prompt, want, got.ID)
+		}
+	}
+}
