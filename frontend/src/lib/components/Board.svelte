@@ -9,7 +9,13 @@
 	} from '$lib/boardLogic';
 	import type { Play } from '$lib/api';
 	import { cubeFaceLabel, cubeOwnerOf, normalizedCubeValue } from '$lib/cube';
-	import { barAriaLabel, diceLiveText, pointAriaLabel, trayAriaLabel } from '$lib/a11y';
+	import {
+		barAriaLabel,
+		diceLiveText,
+		pointAriaLabel,
+		prefersReducedMotion,
+		trayAriaLabel
+	} from '$lib/a11y';
 
 	type Props = {
 		board: LocalBoard;
@@ -103,6 +109,7 @@
 
 	let rootEl: HTMLDivElement | undefined = $state();
 	let flyNode: HTMLDivElement | undefined = $state();
+	let reducedMotion = $state(typeof window !== 'undefined' && prefersReducedMotion());
 
 	const DRAG_THRESHOLD = 10;
 
@@ -417,11 +424,26 @@
 		return () => unbindDragListeners();
 	});
 
+	$effect(() => {
+		if (!window.matchMedia) return;
+		const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+		reducedMotion = mq.matches;
+		const sync = () => {
+			reducedMotion = mq.matches;
+		};
+		mq.addEventListener('change', sync);
+		return () => mq.removeEventListener('change', sync);
+	});
+
 	// Smooth arc flight aimed at real stack slots (no center snap on land)
 	$effect(() => {
 		const f = fly;
-		const node = flyNode;
 		if (!f || !rootEl) return;
+		if (reducedMotion) {
+			onFlyEnd?.();
+			return;
+		}
+		const node = flyNode;
 		if (!node) return;
 
 		const color = f.color;
@@ -509,7 +531,7 @@
 </script>
 
 <!-- Fixed overlay: never participates in board grid layout -->
-{#if fly}
+{#if fly && !reducedMotion}
 	<div class="fly-layer" aria-hidden="true">
 		<div class="fly chk {fly.color}" bind:this={flyNode}></div>
 	</div>
@@ -1458,6 +1480,12 @@
 		50% {
 			opacity: 0.7;
 			filter: brightness(1.15);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.from-indicator,
+		.tray.glow {
+			animation: none;
 		}
 	}
 	@keyframes bounce {

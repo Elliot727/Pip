@@ -104,6 +104,7 @@
 		type BlunderBank,
 		type BlunderCard
 	} from '$lib/blunderBank';
+	import { announceBotMove, announceGrade } from '$lib/a11y';
 	import { prettyTag } from '$lib/coach';
 	import { clearLiveGrade, pinLiveGrade } from '$lib/liveGrade';
 	import {
@@ -231,6 +232,7 @@
 		clearGradeTimer();
 		gradeFading = false;
 		applyGradePin(pinLiveGrade({ grade: shownGrade ?? null, matchGame: gradeMatchGame }, g, matchGame));
+		if (g) announceGrade(g);
 	}
 
 	function dismissGrade() {
@@ -685,7 +687,10 @@
 			await sleep(isBot ? 300 : 120);
 			if (trainerOpen) return b;
 		}
-		if (isBot) await sleep(200);
+		if (isBot) {
+			announceBotMove(plays, side, board);
+			await sleep(200);
+		}
 		if (trainerOpen) return b;
 		return b;
 	}
@@ -874,6 +879,7 @@
 			if (turn.plays?.length) board = await playSequence(turn.plays, liveBot, board);
 			else {
 				await holdLivePass('bot');
+				announceBotMove([], liveBot);
 			}
 			if (trainerOpen) return board;
 		}
