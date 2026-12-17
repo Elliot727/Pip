@@ -11,9 +11,10 @@
 	} from '$lib/replay';
 	import Board from '$lib/components/Board.svelte';
 	import HistoryReplayScrub from './HistoryReplayScrub.svelte';
+	import { checkerPerformance } from '$lib/analytics';
 	import { tagGame } from '$lib/coach';
 	import { fmtTime } from '$lib/historyPanelFormat';
-	import { humanSideName, humanSideOf, humanWon, isHumanEventSide } from '$lib/humanSide';
+	import { humanSideName, humanSideOf, humanWon } from '$lib/humanSide';
 	import {
 		animateBackward,
 		animateForward,
@@ -55,24 +56,7 @@
 	const shownEq = $derived(series.hasData ? series.values[scrub] : frame?.equity);
 	const currentTags = $derived(tagGame(detail));
 	const human = $derived(humanSideOf(detail));
-	const performance = $derived.by(() => {
-		const analyzed = (detail.log?.events ?? []).filter(
-			(ev) => ev.kind === 1 && isHumanEventSide(ev.side, human) && ev.decision && !!ev.candidates?.length
-		);
-		const legacy = (detail.log?.events ?? []).filter(
-			(ev) => ev.kind === 1 && isHumanEventSide(ev.side, human) && ev.decision && ev.deltaMilli != null
-		);
-		const decisions = analyzed.length ? analyzed : legacy;
-		const lossMilli = analyzed.length
-			? analyzed.reduce((sum, ev) => sum + (ev.lossMilli ?? 0), 0)
-			: legacy.reduce((sum, ev) => sum + Math.max(0, -(ev.deltaMilli ?? 0)), 0);
-		return {
-			decisions: decisions.length,
-			loss: lossMilli / 1000,
-			score: decisions.length ? lossMilli / decisions.length : 0,
-			proper: analyzed.length > 0
-		};
-	});
+	const performance = $derived(checkerPerformance(detail.log?.events ?? [], human));
 
 	function cancelNav() {
 		playing = false;
