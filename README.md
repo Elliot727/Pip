@@ -237,6 +237,8 @@ go run ./cmd/importquiz positions.jsonl
 
 Illegal XGIDs are rejected. A duplicate xgid+dice with an empty family is skipped. A duplicate with a theme family (`holding`, `backgame`, `prime`, `blitz`, `race`, `opening`) updates family and tier so import can tag a seedquiz row. `GET /api/v1/quiz/next?source=ranked&family=holding` returns 204 when that pack is empty. Imported `source` is stored so seedquiz rows can be deactivated later.
 
+`go run ./cmd/exportquiz` dumps that ranked bank as the same JSONL (`xgid`, `dice` as `[d1,d2]`, `family`, `source`, `tier`), ordered by id. Default is stdout; `-out file.jsonl` writes a file. Filters: `-family`, `-tier`, `-source`. Inactive rows are skipped unless `-include-inactive`. Summary counts go to stderr.
+
 The cube trainer bank (`quiz_cube_position`) is a separate command. Same `-db` default (`PIP_DB` or `~/.pip/pip.db`). `-seed` is deterministic (default `20261114`). `-double N` and `-take N` default to 200 each. Optional `-in file.jsonl` of `{"xgid","prompt"}` researched positions. Every stored XGID is pre-roll (dice `00`). Duplicate `(xgid, prompt)` is ignored, so reruns add nothing. After seeding, `GET /api/v1/quiz/next?kind=cube` returns a position instead of 204.
 
 ```bash
