@@ -96,6 +96,29 @@ SHA: <head sha>
 
 `.github/workflows/review-marker.yml` fails the PR check if the newest issue comment lacks that grammar.
 
+## Merge policy
+
+A PR may merge only when all three hold. Check them from the GitHub PR page or `gh pr view` / `gh pr checks` — no extra tools. Do not set GitHub branch protection here (PIP-128). Do not edit `ci.yml` (PIP-52).
+
+1. **Reviewed.** Newest issue comment is `GROK REVIEW: APPROVE` or `REVIEW: APPROVE` whose `SHA:` equals the current PR head (PIP-126 grammar). Any push after that comment voids the approval; re-review.
+2. **CI green on that head.** Jobs named `backend` and `frontend` (`.github/workflows/ci.yml`) succeeded on that SHA. Optional `review-marker` is not a merge condition.
+3. **On latest main.** Head contains current `origin/main` (rebased or merged). `backend` and `frontend` re-ran green after that. If main moved, rebase and wait for those jobs again.
+
+**Push voids approval.** A new commit changes the head SHA; the previous APPROVE no longer matches.
+
+**Main red = stop merging.** If `backend` or `frontend` failed on `main`, merge nothing except one fix-forward PR that restores those jobs.
+
+Serialise merges that touch the same hot file. Merge at most one PR per `main` CI cycle: wait for `main`'s `backend` and `frontend` to finish green before the next merge.
+
+### Coordinator checklist (before each merge)
+
+- Newest comment is APPROVE; `SHA:` equals `gh pr view N --json headRefOid` (or the SHA on the PR page).
+- `gh pr checks N` (or the Checks tab): `backend` and `frontend` success on that SHA.
+- Branch is up to date with `main` (`gh pr view N --json mergeStateStatus` is not `BEHIND`; or the PR page says up to date). If it was behind, rebase/merge `main` and re-check the two bullets above.
+- `main` itself is green (`backend` + `frontend` on the default branch). If red, stop.
+- No other open PR already merging the same hot file.
+- Template merge checklist filled: linked ticket, `-short` tests, schema OK, files vs Exact files, conflicts.
+
 ## Hot files (one agent at a time)
 
 Copied from Linear on 2026-12-09. No GitHub PRs were open on these files then. One agent, one PR per file.
@@ -116,7 +139,7 @@ Copied from Linear on 2026-12-09. No GitHub PRs were open on these files then. O
 | `frontend/src/lib/api.ts` | HTTP client | PIP-134, 186 |
 | `README.md` | Product docs | PIP-52 — this ticket does not edit it |
 
-PIP-125 created this file. PIP-126 owns the review-format section until it merges. Do not start other AGENTS.md tickets in the same PR.
+PIP-125 created this file. PIP-126 added Review format. PIP-127 owns the Merge policy section until it merges. Do not start other AGENTS.md tickets in the same PR.
 
 ## Recipes
 
