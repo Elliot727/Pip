@@ -662,16 +662,60 @@ func (m *muxJSONStatus) Write(p []byte) (int, error) {
 	return m.ResponseWriter.Write(p)
 }
 
-func corsOrigin() string {
-	if v := os.Getenv("PIP_CORS_ORIGIN"); v != "" {
-		return v
+func defaultCORSOrigins() []string {
+	return []string{"http://localhost:5173", "http://127.0.0.1:5173"}
+}
+
+func corsOrigins() []string {
+	raw := strings.TrimSpace(os.Getenv("PIP_CORS_ORIGIN"))
+	if raw == "" {
+		return defaultCORSOrigins()
 	}
-	return "*"
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return defaultCORSOrigins()
+	}
+	return out
+}
+
+// CORSMode is the allowlist (or "*") printed on startup.
+func CORSMode() string {
+	return strings.Join(corsOrigins(), ", ")
+}
+
+// corsOrigin returns the Access-Control-Allow-Origin value for a request.
+// Empty means omit the header. "*" only when PIP_CORS_ORIGIN is set to it.
+func corsOrigin(requestOrigin string) string {
+	allowed := corsOrigins()
+	for _, a := range allowed {
+		if a == "*" {
+			return "*"
+		}
+	}
+	if requestOrigin == "" {
+		return ""
+	}
+	for _, a := range allowed {
+		if requestOrigin == a {
+			return requestOrigin
+		}
+	}
+	return ""
 }
 
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", corsOrigin())
+		w.Header().Set("Vary", "Origin")
+		if origin := corsOrigin(r.Header.Get("Origin")); origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Request-Id")
 		w.Header().Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After")

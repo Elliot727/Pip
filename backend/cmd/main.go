@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,10 +21,7 @@ import (
 var version = "dev"
 
 func main() {
-	addr := ":8080"
-	if v := os.Getenv("PORT"); v != "" {
-		addr = ":" + v
-	}
+	addr := listenAddr()
 
 	database, err := db.Open(os.Getenv("PIP_DB"))
 	if err != nil {
@@ -47,7 +45,7 @@ func main() {
 		}
 	}()
 	httpSrv := newHTTPServer(addr, api.New(store).Handler())
-	fmt.Printf("pip backend listening on %s\n", addr)
+	fmt.Printf("pip backend listening on %s (CORS %s)\n", addr, api.CORSMode())
 	fmt.Printf("game database: %s (override with PIP_DB)\n", dbPath())
 
 	errCh := make(chan error, 1)
@@ -71,6 +69,20 @@ func main() {
 			log.Fatalf("shutdown: %v", err)
 		}
 	}
+}
+
+// listenAddr is PIP_BIND:PORT. Defaults 127.0.0.1:8080 so the API is
+// not reachable from the LAN unless PIP_BIND is set (for example 0.0.0.0).
+func listenAddr() string {
+	host := strings.TrimSpace(os.Getenv("PIP_BIND"))
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := strings.TrimSpace(os.Getenv("PORT"))
+	if port == "" {
+		port = "8080"
+	}
+	return host + ":" + port
 }
 
 func newHTTPServer(addr string, handler http.Handler) *http.Server {
