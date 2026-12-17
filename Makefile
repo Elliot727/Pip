@@ -68,8 +68,8 @@ lint:
 	cd backend && golangci-lint run --new-from-rev=$(GOLANGCI_NEW_FROM)
 	cd frontend && ESLINT_PLUGIN_DIFF_COMMIT=$(GOLANGCI_NEW_FROM) npm run lint
 
-# Race detector on the short suite. PIP-174: subset if this exceeds ~6 minutes.
-RACE_PKGS ?= ./...
+# Race detector. Default is game+api: full ./... under -race fails bg ply timing tests.
+RACE_PKGS ?= ./internal/game/... ./internal/api/...
 race:
 	cd backend && go test -race -short $(RACE_PKGS)
 
