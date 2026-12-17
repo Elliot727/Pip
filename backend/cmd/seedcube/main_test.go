@@ -14,7 +14,7 @@ import (
 	"github.com/Elliot727/pip-backend/internal/game"
 )
 
-const moneyTakeXGID = "XGID=----EE-------------ee-----:0:0:1:00:0:0:1:0:10"
+const moneyTakeXGID = "XGID=----E-E-----------e-e-----:0:0:1:00:0:0:1:0:10"
 
 func TestGenerateCubeBank(t *testing.T) {
 	const seed = uint64(20261114)
@@ -119,7 +119,7 @@ func TestImportCubeJSONL(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "illegal XGID") {
 		t.Fatalf("err %v, want illegal XGID", err)
 	}
-	rolled := "XGID=----EE-------------ee-----:0:0:1:31:0:0:1:0:10"
+	rolled := "XGID=----E-E-----------e-e-----:0:0:1:31:0:0:1:0:10"
 	_, err = importCubeJSONL(strings.NewReader(`{"xgid":"`+rolled+`","prompt":"double"}`+"\n"), database)
 	if err == nil || !strings.Contains(err.Error(), "pre-roll") {
 		t.Fatalf("err %v, want pre-roll", err)

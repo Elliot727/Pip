@@ -194,8 +194,8 @@ var cubeSeeds = []struct {
 	XGID   string
 	Prompt string
 }{
-	{XGID: "XGID=----EE-------------ee-----:0:0:1:00:0:0:1:0:10", Prompt: db.CubePromptDouble},
-	{XGID: "XGID=----EE-------------ee-----:0:0:1:00:0:0:1:0:10", Prompt: db.CubePromptTake},
+	{XGID: "XGID=----E-E-----------e-e-----:0:0:1:00:0:0:1:0:10", Prompt: db.CubePromptDouble},
+	{XGID: "XGID=----E-E-----------e-e-----:0:0:1:00:0:0:1:0:10", Prompt: db.CubePromptTake},
 	{XGID: "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:10", Prompt: db.CubePromptDouble},
 	{XGID: "XGID=-A----------------------n-:0:0:1:00:0:0:0:0:10", Prompt: db.CubePromptTake},
 }
