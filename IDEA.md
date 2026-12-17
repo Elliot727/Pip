@@ -48,7 +48,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 ### Analysis and quiz
 
 - **Position analysis** — ranked checker plays with leaf equity, loss vs best, and cubeless win/gammon/backgammon probs. Money at cube 1 is cubeless. Matches and turned-cube money use cubeful leaf eval (Janowski + MET). Live games and `POST /api/v1/analyze` with omitted `depth` use that static ranking (`RankedStaticMoves`). When `depth` is a ladder id, `/analyze` ranks with that bot's search (`RankedSearchMoves`); GradeBands stay the same. An unknown id is 400. The handler deadline is 5s. Analyze chrome sends that id from a `.speed` select (Static omits `depth`)
-- **Live move grade** — after a human checker decision with a real choice, or a cube action (double, take, drop, or rolling when they could have doubled), the session carries a grade (`lastGrade`)
+- **Live move grade** — after a human checker decision with a real choice, or a cube action (double, take, drop, or rolling when they could have doubled), the session carries a grade (`lastGrade`). Checker plays are ranked by `ply1-plus` (`GradeReference`) for every opponent, including Random; older saved games keep the grades they stored
 - **Ranked quiz** — `GET /api/v1/quiz/next?source=ranked` returns a random curated `{id, xgid, dice}` from the server-side `quiz_position` bank. Optional `tier` (`core`|`advanced`) and `family` (`holding`|`backgame`|`prime`|`blitz`|`race`|`opening`) keep only matching rows. An unknown value is 400. Empty filters include untagged seedquiz rows. `POST /api/v1/quiz/answer` grades one full turn (rank, loss, grade, best notation). The persistent quiz rating and attempt log change only when that answer is an active bank row (the position id, or the same xgid and dice). Any other position is graded and left unrated. The response never includes the answer; no matching row is 204
 - **Saved-game quiz** — `source=mine`, `source=bot`, and `source=mixed` on the same route still return a saved decision from history. They do not use the ranked bank. Optional `tag` keeps a decision whose coach label matches (`HIT`, `PRIME`, and the rest). The quiz chrome selects map onto these query params
 - **Drill mistakes** — the on-board trainer uses only the browser-local blunder bank and FSRS schedule. It is personal practice and never changes the ranked quiz rating
@@ -202,7 +202,7 @@ Rating     — Glicko-2 rating, RD, volatility for the human and for each ladder
 
 - Go HTTP API
 - Rules engine: legal moves, apply move, XGID parse/serialize including cube and match
-- In-house engine in `internal/bg`: static eval (basic, aggressive, full), cubeless W/G/BG and money equity, cubeful leaves (Janowski + MET) for matches and a turned money cube, 0–4 ply search, Monte Carlo rollouts. Bots use the search. Live checker grades use the opponent bot's search; omitted-depth `/analyze` stays static
+- In-house engine in `internal/bg`: static eval (basic, aggressive, full), cubeless W/G/BG and money equity, cubeful leaves (Janowski + MET) for matches and a turned money cube, 0–4 ply search, Monte Carlo rollouts. Bots use the search. Live checker grades use `ply1-plus` (`GradeReference`) for every opponent; omitted-depth `/analyze` stays static
 - Bot player: the 14-level ladder (`bot_levels.go`)
 - Game session is server-side (`internal/game`). Human is White by default, or Black via `humanColor`. Optional dice seed
 - SQLite (`internal/db`): games, Glicko-2 ratings, pair stats, `rating_history`. `cmd/calibrate` fills bot ratings from bot-vs-bot games

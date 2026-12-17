@@ -3,7 +3,9 @@ package bg
 import (
 	"context"
 	"math"
+	"sort"
 	"testing"
+	"time"
 )
 
 func TestAnalyzeMoveRanksAndScoresBest(t *testing.T) {
@@ -142,6 +144,13 @@ func contact54() Board {
 	return b
 }
 
+func openingDice(d1, d2 int8) Board {
+	b := NewStartingBoard()
+	b.Turn = White
+	b.SetDice(d1, d2)
+	return b
+}
+
 func TestGradeLiveMoveExposesStaticAndSearch(t *testing.T) {
 	b := contact54()
 	static := RankedStaticMoves(b)
@@ -152,8 +161,11 @@ func TestGradeLiveMoveExposesStaticAndSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if engine != "ply1-full" {
+	if engine != GradeReference.String() {
 		t.Fatalf("engine %q", engine)
+	}
+	if GradeReference != DiffPly1Plus || engine != "ply1-plus" {
+		t.Fatalf("GradeReference %v %q", GradeReference, engine)
 	}
 	if st.Rank != 1 || st.EquityLoss != 0 {
 		t.Fatalf("static rank %d loss %v", st.Rank, st.EquityLoss)
@@ -186,18 +198,120 @@ func TestGradeLiveMoveCanceledFallsBackToStatic(t *testing.T) {
 	}
 }
 
-func TestGradeLiveMoveRandomStaysStatic(t *testing.T) {
+func TestGradeLiveMoveRandomUsesReference(t *testing.T) {
 	b := contact54()
 	static := RankedStaticMoves(b)
 	live, st, engine, err := GradeLiveMove(context.Background(), b, static[0].Move, DiffRandom, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if engine != "static" {
+	if engine != GradeReference.String() {
 		t.Fatalf("engine %q", engine)
 	}
-	if live.Rank != st.Rank || live.EquityLoss != st.EquityLoss {
-		t.Fatalf("random live %+v static %+v", live, st)
+	ref, _, refEngine, err := GradeLiveMove(context.Background(), b, static[0].Move, DiffBasic0, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refEngine != engine || live.Rank != ref.Rank || live.EquityLoss != ref.EquityLoss {
+		t.Fatalf("random live %+v ref %+v", live, ref)
+	}
+	if live.Rank == st.Rank && live.EquityLoss == st.EquityLoss && live.Rank != 1 {
+		t.Fatal("random grade matched static on a non-top play")
+	}
+}
+
+func TestGradeLiveMoveIndependentOfOpponent(t *testing.T) {
+	opponents := []Difficulty{DiffBasic0, DiffPly2Full, DiffPly4Narrow}
+	fixtures := []struct {
+		name  string
+		board Board
+	}{
+		{"opening 5-4", contact54()},
+		{"opening 3-1", openingDice(3, 1)},
+		{"opening 6-5", openingDice(6, 5)},
+	}
+	start := time.Now()
+	for _, fx := range fixtures {
+		static := RankedStaticMoves(fx.board)
+		if len(static) < 2 {
+			t.Fatalf("%s: need a choice", fx.name)
+		}
+		played := static[len(static)-1].Move
+		var wantLive MoveAnalysis
+		var wantEngine string
+		for i, d := range opponents {
+			live, st, engine, err := GradeLiveMove(context.Background(), fx.board, played, d, 5)
+			if err != nil {
+				t.Fatalf("%s %s: %v", fx.name, d, err)
+			}
+			if engine != GradeReference.String() {
+				t.Fatalf("%s %s engine %q", fx.name, d, engine)
+			}
+			if st.Rank < 1 {
+				t.Fatalf("%s static rank %d", fx.name, st.Rank)
+			}
+			if i == 0 {
+				wantLive = live
+				wantEngine = engine
+				continue
+			}
+			if engine != wantEngine || live.Rank != wantLive.Rank || live.EquityLoss != wantLive.EquityLoss {
+				t.Fatalf("%s %s live rank %d loss %v engine %q, want rank %d loss %v engine %q",
+					fx.name, d, live.Rank, live.EquityLoss, engine, wantLive.Rank, wantLive.EquityLoss, wantEngine)
+			}
+		}
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("grading three fixtures against ply4-narrow took %s; opponent search leaked", elapsed)
+	}
+}
+
+func TestGradeLiveMoveReferenceP95(t *testing.T) {
+	boards := []Board{contact54(), openingDice(3, 1), openingDice(6, 5)}
+	samples := make([]time.Duration, 0, 24)
+	for _, b := range boards {
+		static := RankedStaticMoves(b)
+		if len(static) == 0 {
+			t.Fatal("no moves")
+		}
+		played := static[0].Move
+		for i := 0; i < 8; i++ {
+			t0 := time.Now()
+			_, _, engine, err := GradeLiveMove(context.Background(), b, played, DiffBasic0, 5)
+			elapsed := time.Since(t0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if engine != GradeReference.String() {
+				t.Fatalf("engine %q", engine)
+			}
+			samples = append(samples, elapsed)
+		}
+	}
+	sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
+	p50 := samples[(len(samples)*50)/100]
+	p95Idx := int(math.Ceil(0.95*float64(len(samples)))) - 1
+	if p95Idx < 0 {
+		p95Idx = 0
+	}
+	p95 := samples[p95Idx]
+	t.Logf("GradeReference n=%d p50=%s p95=%s max=%s", len(samples), p50.Round(time.Microsecond), p95.Round(time.Microsecond), samples[len(samples)-1].Round(time.Microsecond))
+	if p95 > 300*time.Millisecond {
+		t.Fatalf("p95 %s exceeds 300ms at GradeReference=%s", p95, GradeReference)
+	}
+}
+
+func BenchmarkGradeLiveMoveReference(b *testing.B) {
+	board := contact54()
+	static := RankedStaticMoves(board)
+	played := static[0].Move
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, _, _, err := GradeLiveMove(context.Background(), board, played, DiffBasic0, 5)
+		if err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

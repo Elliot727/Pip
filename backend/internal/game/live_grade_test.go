@@ -34,7 +34,7 @@ func TestApplyHumanLastGradeUsesPly1Engine(t *testing.T) {
 	if g == nil {
 		t.Fatal("lastGrade missing")
 	}
-	if g.Engine != "ply1-full" {
+	if g.Engine != bg.GradeReference.String() {
 		t.Fatalf("engine %q", g.Engine)
 	}
 	if g.StaticRank != 1 {
@@ -67,7 +67,7 @@ func TestApplyHumanLastGradeUsesPly1Engine(t *testing.T) {
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Engine != "ply1-full" || payload.StaticRank != 1 || payload.SearchRank < 2 || payload.Rank != payload.SearchRank {
+	if payload.Engine != bg.GradeReference.String() || payload.StaticRank != 1 || payload.SearchRank < 2 || payload.Rank != payload.SearchRank {
 		t.Fatalf("json lastGrade %+v body %s", payload, raw)
 	}
 }
@@ -75,7 +75,7 @@ func TestApplyHumanLastGradeUsesPly1Engine(t *testing.T) {
 func TestApplyHumanLastGradeSearchBestIsTop(t *testing.T) {
 	store := NewStore(nil)
 	board := contact54Board()
-	search, err := bg.RankedSearchMoves(context.Background(), board, bg.DiffPly1Full)
+	search, err := bg.RankedSearchMoves(context.Background(), board, bg.GradeReference)
 	if err != nil || len(search) == 0 {
 		t.Fatalf("search %v n=%d", err, len(search))
 	}
@@ -91,7 +91,7 @@ func TestApplyHumanLastGradeSearchBestIsTop(t *testing.T) {
 	if g == nil {
 		t.Fatal("lastGrade missing")
 	}
-	if g.Engine != "ply1-full" || g.Rank != 1 || g.SearchRank != 1 {
+	if g.Engine != bg.GradeReference.String() || g.Rank != 1 || g.SearchRank != 1 {
 		t.Fatalf("grade %+v", g)
 	}
 	if g.StaticRank < 2 {
@@ -115,13 +115,13 @@ func TestApplyHumanLastGradeRandomStaysStatic(t *testing.T) {
 	if g == nil {
 		t.Fatal("lastGrade missing")
 	}
-	if g.Engine != "static" {
+	if g.Engine != bg.GradeReference.String() {
 		t.Fatalf("engine %q", g.Engine)
 	}
-	if g.StaticRank != 1 || g.Rank != 1 {
-		t.Fatalf("rank %d staticRank %d", g.Rank, g.StaticRank)
+	if g.StaticRank != 1 {
+		t.Fatalf("staticRank %d", g.StaticRank)
 	}
-	if g.SearchRank != 0 {
-		t.Fatalf("searchRank %d", g.SearchRank)
+	if g.SearchRank < 1 || g.Rank != g.SearchRank {
+		t.Fatalf("rank %d searchRank %d", g.Rank, g.SearchRank)
 	}
 }

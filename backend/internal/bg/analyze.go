@@ -144,7 +144,7 @@ func rankedStaticMoves(b Board) []CandidateAnalysis {
 
 // RankedStaticMoves is the static ranking live lastGrade keeps as StaticRank.
 // Money at cube 1 is cubeless. Matches and turned-cube money use CubefulEquity.
-// Random (and a failed search) still grade with it. Candidates are best-first
+// A canceled or failed search still grades with it. Candidates are best-first
 // for the side to move. A position with no legal checker play returns an empty
 // slice, not the pass sentinel.
 func RankedStaticMoves(b Board) []CandidateAnalysis {
@@ -220,10 +220,18 @@ func AnalyzeRankedMove(b Board, played Move, ranked []CandidateAnalysis, limit i
 	}, nil
 }
 
-// GradeLiveMove grades a live checker play the way POST /analyze does when
-// depth is the opponent bot. Random (and a failed search) stay on static
-// ranking. Static rank/loss are always computed so lastGrade can expose both.
+// GradeReference is the single search that grades live checker plays,
+// whatever the opponent bot is. ply1-plus is the cheapest rung with the
+// full eval (Elliot, PIP-153).
+const GradeReference = DiffPly1Plus
+
+// GradeLiveMove grades a live checker play with GradeReference, the same
+// ranking POST /analyze uses at that ladder id. Difficulty d stays on the
+// signature so callers do not change; it does not affect ranking. A canceled
+// or failed search falls back to static. Static rank/loss are always computed
+// so lastGrade can expose both. The engine id is GradeReference's id.
 func GradeLiveMove(ctx context.Context, b Board, played Move, d Difficulty, limit int) (live, static MoveAnalysis, engine string, err error) {
+	_ = d // opponent bot; ranking always uses GradeReference
 	staticRanked := RankedStaticMoves(b)
 	static, err = AnalyzeRankedMove(b, played, staticRanked, limit)
 	if err != nil {
@@ -231,13 +239,10 @@ func GradeLiveMove(ctx context.Context, b Board, played Move, d Difficulty, limi
 	}
 	engine = "static"
 	live = static
-	if d == DiffRandom {
-		return live, static, engine, nil
-	}
 	if err := ctx.Err(); err != nil {
 		return live, static, engine, nil
 	}
-	ranked, err := RankedSearchMoves(ctx, b, d)
+	ranked, err := RankedSearchMoves(ctx, b, GradeReference)
 	if err != nil || len(ranked) == 0 {
 		return live, static, engine, nil
 	}
@@ -245,5 +250,5 @@ func GradeLiveMove(ctx context.Context, b Board, played Move, d Difficulty, limi
 	if err != nil {
 		return live, static, engine, nil
 	}
-	return search, static, d.String(), nil
+	return search, static, GradeReference.String(), nil
 }
