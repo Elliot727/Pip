@@ -508,7 +508,8 @@ func (d *DB) columnExists(table, column string) (bool, error) {
 
 // RollbackQuiz is the down migration. It drops the cube trainer bank, the
 // attempt log, a quiz_rating table from an earlier draft of this change, and
-// the quiz_rating column. It is safe to run more than once.
+// the quiz_rating column. It is safe to run more than once. It resets
+// PRAGMA user_version so the next Open reapplies the baseline.
 func (d *DB) RollbackQuiz() error {
 	if _, err := d.sql.Exec(`DROP TABLE IF EXISTS quiz_cube_position`); err != nil {
 		return err
@@ -520,11 +521,15 @@ func (d *DB) RollbackQuiz() error {
 		return err
 	}
 	found, err := d.columnExists("rating", "quiz_rating")
-	if err != nil || !found {
+	if err != nil {
 		return err
 	}
-	_, err = d.sql.Exec(`ALTER TABLE rating DROP COLUMN quiz_rating`)
-	return err
+	if found {
+		if _, err = d.sql.Exec(`ALTER TABLE rating DROP COLUMN quiz_rating`); err != nil {
+			return err
+		}
+	}
+	return d.setUserVersion(0)
 }
 
 // QuizRating returns the player's quiz rating.
