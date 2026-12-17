@@ -116,7 +116,11 @@ Serialise merges that touch the same hot file. Merge at most one PR per `main` C
 - Branch is up to date with `main` (`gh pr view N --json mergeStateStatus` is not `BEHIND`; or the PR page says up to date). If it was behind, rebase/merge `main` and re-check the two bullets above.
 - `main` itself is green (`backend` + `frontend` on the default branch). If red, stop.
 - No other open PR already merging the same hot file.
-- Template merge checklist filled: linked ticket, `-short` tests, schema OK, files vs Exact files, conflicts.
+- PR body has the seven PIP-193 headings filled (see **PR body**).
+
+## PR body
+
+`.github/pull_request_template.md` (PIP-193). Stable `##` headings, each once, in this order: Ticket, What changed, Files touched, Schema change, Tests, UI, Blocked by / conflicts. Check a body file with `scripts/check-pr-body.sh <file>` (good/bad samples in `scripts/testdata/`). Changing a heading must update the checker. Review grammar and the merge gate stay in the sections above.
 
 ## Hot files (one agent at a time)
 
@@ -138,7 +142,7 @@ Copied from Linear on 2026-12-09. No GitHub PRs were open on these files then. O
 | `frontend/src/lib/api.ts` | HTTP client | PIP-134, 186 |
 | `README.md` | Product docs | PIP-52 — this ticket does not edit it |
 
-PIP-125 created this file. PIP-126 added Review format. PIP-127 owns the Merge policy section until it merges. Do not start other AGENTS.md tickets in the same PR.
+PIP-125 created this file. PIP-126 added Review format. PIP-127 added Merge policy. PIP-193 documents the PR template headings. Do not start other AGENTS.md tickets in the same PR.
 
 ## Recipes
 
