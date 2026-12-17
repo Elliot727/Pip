@@ -11,6 +11,7 @@
 	} from '$lib/api';
 	import { trapFocus } from '$lib/a11y';
 	import {
+		groupH2HPairs,
 		humanRatingChange,
 		ratingChartRange,
 		ratingDate,
@@ -29,6 +30,7 @@
 	let loading = $state(false);
 	let err = $state(null as string | null);
 	let youErr = $state(null as string | null);
+	let partialErr = $state(null as string | null);
 	let tab = $state('ladder' as 'ladder' | 'you' | 'pairs' | 'quiz');
 	let quizRating = $state(1500);
 	let quizTotal = $state(0);
@@ -41,6 +43,7 @@
 	const youGames = $derived(youPlayer?.games ?? humanHistory.length);
 	const youRatings = $derived(humanHistory.map((h) => h.rating));
 	const youRange = $derived(ratingChartRange(youRatings));
+	const h2h = $derived(groupH2HPairs(pairs, players));
 
 	$effect(() => {
 		if (open) void load();
@@ -55,6 +58,7 @@
 		loading = true;
 		err = null;
 		youErr = null;
+		partialErr = null;
 		try {
 			const [ratingsResult, quizResult, historyResult] = await Promise.allSettled([
 				fetchRatings(),
@@ -79,6 +83,12 @@
 				const reason = historyResult.reason;
 				youErr = reason instanceof Error ? reason.message : String(reason);
 				humanHistory = [];
+			}
+			if (ratingsResult.status === 'fulfilled') {
+				const failed: string[] = [];
+				if (quizResult.status === 'rejected') failed.push('quiz rating');
+				if (historyResult.status === 'rejected') failed.push('rating history');
+				if (failed.length) partialErr = `Could not load ${failed.join(' and ')}.`;
 			}
 		} finally {
 			loading = false;
@@ -123,6 +133,10 @@
 				{loading ? '…' : 'Refresh'}
 			</button>
 		</div>
+
+		{#if partialErr}
+			<p class="err muted">{partialErr}</p>
+		{/if}
 
 		{#if err}
 			<p class="err">{err}</p>
@@ -210,17 +224,32 @@
 			{#if !pairs.length}
 				<p class="muted">No head-to-head games yet. Run <code>make calibrate</code>.</p>
 			{:else}
-				<ul class="pairs">
-					{#each pairs.slice(0, 40) as p}
-						<li>
-							<span class="vs">{p.nameA} <em>vs</em> {p.nameB}</span>
-							<span class="stat"
-								>{p.games}g · {p.aWins}–{p.bWins}
-								<span class="pct">({(p.aWinRate * 100).toFixed(0)}% A)</span></span
-							>
-						</li>
-					{/each}
-				</ul>
+				{#snippet pairItem(p: PairStat)}
+					<li>
+						<span class="vs">{p.nameA} <em>vs</em> {p.nameB}</span>
+						<span class="stat"
+							>{p.games}g · {p.aWins}–{p.bWins}
+							<span class="pct">({(p.aWinRate * 100).toFixed(0)}% A)</span></span
+						>
+					</li>
+				{/snippet}
+				{#if h2h.human.length}
+					<ul class="pairs">
+						{#each h2h.human as p}
+							{@render pairItem(p)}
+						{/each}
+					</ul>
+				{/if}
+				{#if h2h.bot.length}
+					<details>
+						<summary>Bot vs bot</summary>
+						<ul class="pairs">
+							{#each h2h.bot as p}
+								{@render pairItem(p)}
+							{/each}
+						</ul>
+					</details>
+				{/if}
 			{/if}
 		{:else}
 			<div class="quiz-summary">

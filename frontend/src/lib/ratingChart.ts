@@ -1,4 +1,4 @@
-import type { HumanRatingPoint } from './api';
+import type { HumanRatingPoint, PairStat, PlayerRating } from './api';
 
 /** Glicko prior for a human with no previous history row. */
 export const HUMAN_RATING_PRIOR = 1500;
@@ -44,4 +44,28 @@ export function humanRatingChange(history: HumanRatingPoint[], index: number): s
 	const point = history[index];
 	const before = index > 0 ? history[index - 1].rating : HUMAN_RATING_PRIOR;
 	return ratingDelta(point.rating, before);
+}
+
+/** Human-vs-bot when either side is a `kind === 'human'` player; otherwise bot-vs-bot. */
+export function h2hPairKind(
+	pair: Pick<PairStat, 'playerA' | 'playerB'>,
+	players: Pick<PlayerRating, 'id' | 'kind'>[]
+): 'human' | 'bot' {
+	const humanIds = new Set(players.filter((p) => p.kind === 'human').map((p) => p.id));
+	if (humanIds.has(pair.playerA) || humanIds.has(pair.playerB)) return 'human';
+	return 'bot';
+}
+
+/** Human-vs-bot rows first (original order kept within each group). */
+export function groupH2HPairs<T extends Pick<PairStat, 'playerA' | 'playerB'>>(
+	pairs: T[],
+	players: Pick<PlayerRating, 'id' | 'kind'>[]
+): { human: T[]; bot: T[] } {
+	const human: T[] = [];
+	const bot: T[] = [];
+	for (const pair of pairs) {
+		if (h2hPairKind(pair, players) === 'human') human.push(pair);
+		else bot.push(pair);
+	}
+	return { human, bot };
 }
