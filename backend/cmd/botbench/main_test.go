@@ -80,3 +80,41 @@ func TestInvalidBot(t *testing.T) {
 		t.Fatal("want error for unknown bot")
 	}
 }
+
+func TestInvalidStyle(t *testing.T) {
+	_, err := run(config{A: "random", B: "basic", Games: 1, Seed: 1, J: 1, StyleA: "blitz"})
+	if err == nil {
+		t.Fatal("want error for unknown style")
+	}
+}
+
+func TestInvalidMatch(t *testing.T) {
+	_, err := run(config{A: "random", B: "basic", Games: 1, Seed: 1, J: 1, Match: 26})
+	if err == nil {
+		t.Fatal("want error for matchLength 26")
+	}
+}
+
+func TestStyleAndOnePointMatch(t *testing.T) {
+	got, err := run(config{
+		A:      "random",
+		B:      "basic",
+		Games:  2,
+		Seed:   1,
+		J:      1,
+		StyleA: "prime",
+		Match:  1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Games != 2 {
+		t.Fatalf("games %d, want 2", got.Games)
+	}
+	if got.A != "random" || got.B != "basic" {
+		t.Fatalf("bots %s vs %s", got.A, got.B)
+	}
+	if got.MsPerMove["a"] < 0 || got.MsPerMove["b"] < 0 {
+		t.Fatalf("msPerMove %+v", got.MsPerMove)
+	}
+}
