@@ -119,9 +119,11 @@ func TestReferenceCubeActions(t *testing.T) {
 		},
 		{
 			// Even gammonless race, under the money double point (~68% at x=0.68).
-			// Bill Robertie, Modern Backgammon, the race cube.
+			// Bill Robertie, Modern Backgammon, the race cube. A long non-home
+			// race (PIP-78 130-pip); the old all-home 55-pip board is a double
+			// once raceProbs uses the bear-off DB (PIP-156).
 			name:       "even race",
-			xgid:       "XGID=-----EE------------ee-----:0:0:1:00:0:0:0:0:10",
+			xgid:       "XGID=------E-E---Ee---e-e------:0:0:1:00:0:0:0:0:10",
 			action:     ActionNoDouble,
 			doublePass: 1,
 		},

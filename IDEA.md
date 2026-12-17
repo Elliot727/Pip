@@ -202,7 +202,7 @@ Rating     — Glicko-2 rating, RD, volatility for the human and for each ladder
 
 - Go HTTP API
 - Rules engine: legal moves, apply move, XGID parse/serialize including cube and match
-- In-house engine in `internal/bg`: static eval (basic, aggressive, full), cubeless W/G/BG and money equity, cubeful leaves (Janowski + MET) for matches and a turned money cube, 0–4 ply search, Monte Carlo rollouts. Bots use the search. Live checker grades use `ply1-plus` (`GradeReference`) for every opponent; omitted-depth `/analyze` stays static
+- In-house engine in `internal/bg`: static eval (basic, aggressive, full), cubeless W/G/BG and money equity, cubeful leaves (Janowski + MET) for matches and a turned money cube, 0–4 ply search, Monte Carlo rollouts. No-contact all-home races use a one-sided bear-off rolls-to-go table (`bearoffdb.go`, built once at first use; cheaper than embedding ~3–6 MB). Gammons stay on the first-off EPC estimate. Bots use the search. Live checker grades use `ply1-plus` (`GradeReference`) for every opponent; omitted-depth `/analyze` stays static
 - Bot player: the 14-level ladder (`bot_levels.go`)
 - Game session is server-side (`internal/game`). Human is White by default, or Black via `humanColor`. Optional dice seed
 - SQLite (`internal/db`): games, Glicko-2 ratings, pair stats, `rating_history`. `cmd/calibrate` fills bot ratings from bot-vs-bot games
@@ -273,7 +273,7 @@ PIP/
 
 1. Which analysis engine, and license constraints?
 
-   The build uses the in-house Go engine in `backend/internal/bg` (static eval, 0–4 ply search, Monte Carlo rollouts). That looks like the answer. Pending Elliot's confirmation in the PR.
+   The build uses the in-house Go engine in `backend/internal/bg` (static eval, 0–4 ply search, Monte Carlo rollouts, one-sided bear-off DB). No GNU/XG license. That looks like the answer. Pending Elliot's confirmation in the PR.
 
 2. How are bot strength levels defined (search depth, rollout length, noise on equity, fixed error rate)?
 
