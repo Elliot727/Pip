@@ -1,0 +1,12 @@
+# Small set from PIP-174. CI and `make lint` pass --new-from-rev so
+# existing findings stay out of the way until a cleanup ticket.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused

@@ -1,6 +1,6 @@
 .PHONY: install dev backend frontend frontend-host build build-calibrate clean \
 	calibrate calibrate-quick calibrate-full test fmt vet check test-long \
-	precheck backup fuzz slowtests caddy-check cover fixture
+	precheck backup fuzz slowtests caddy-check cover fixture lint race
 
 # caffeinate is macOS-only. Use it when present so sleep is prevented,
 # and run the command directly everywhere else.
@@ -58,8 +58,23 @@ fmt:
 vet:
 	cd backend && go vet ./...
 
-# gofmt -l, go vet, go test -short, svelte-check, vitest. Never a full go test.
-check:
+# golangci-lint + ESLint on new code vs origin/main (PIP-174). Never a full go test.
+GOLANGCI_NEW_FROM ?= origin/main
+lint:
+	@command -v golangci-lint >/dev/null 2>&1 || { \
+		echo "make lint: install golangci-lint (https://golangci-lint.run)"; \
+		exit 1; \
+	}
+	cd backend && golangci-lint run --new-from-rev=$(GOLANGCI_NEW_FROM)
+	cd frontend && ESLINT_PLUGIN_DIFF_COMMIT=$(GOLANGCI_NEW_FROM) npm run lint
+
+# Race detector on the short suite. PIP-174: subset if this exceeds ~6 minutes.
+RACE_PKGS ?= ./...
+race:
+	cd backend && go test -race -short $(RACE_PKGS)
+
+# gofmt -l, lint, go vet, go test -short, svelte-check, vitest. Never a full go test.
+check: lint
 	@files=$$(gofmt -l backend); \
 	if [ -n "$$files" ]; then \
 		echo "gofmt needed:"; \
