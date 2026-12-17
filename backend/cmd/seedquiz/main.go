@@ -11,6 +11,7 @@ import (
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/quizindex"
 )
 
 func main() {
@@ -19,6 +20,8 @@ func main() {
 	advancedWant := flag.Int("advanced", 500, "number of advanced positions to add")
 	seed := flag.Uint64("seed", 20261114, "deterministic generation seed")
 	purgeNonWhite := flag.Bool("purge-nonwhite", false, "remove existing ranked positions where Black is to move")
+	classify := flag.Bool("classify", false, "tag new seedquiz rows with a game-plan family")
+	classifyExisting := flag.Bool("classify-existing", false, "retag empty seedquiz rows; never overwrite a non-empty family")
 	flag.Parse()
 
 	database, err := db.Open(*dbPath)
@@ -58,6 +61,18 @@ func main() {
 
 	fmt.Printf("seeded ranked quiz bank: core=%d advanced=%d attempts=%d\n", core, advanced, attempts)
 	dumpQuizSample(seeds)
+	if *classify || *classifyExisting {
+		tagged, err := classifyEmptySeedquiz(database)
+		if err != nil {
+			panic(err)
+		}
+		hist, err := bankFamilyHistogram(database)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("classified %d empty seedquiz rows\n", tagged)
+		fmt.Println(formatFamilyHistogram(hist))
+	}
 	if core < *coreWant || advanced < *advancedWant {
 		panic("generation limit reached before requested bank size")
 	}
@@ -170,4 +185,55 @@ func randomPosition(rng *rand.Rand) bg.Board {
 	b.Turn = bg.White
 	b.SetDice(int8(rng.IntN(6)+1), int8(rng.IntN(6)+1))
 	return b
+}
+
+// classifyEmptySeedquiz tags source=seedquiz rows whose family is still empty.
+// Non-empty families and non-seedquiz sources are left untouched.
+func classifyEmptySeedquiz(database *db.DB) (int, error) {
+	rows, err := database.ListQuizPositions(db.QuizPositionFilter{
+		Source:          db.QuizSourceSeed,
+		IncludeInactive: true,
+	})
+	if err != nil {
+		return 0, err
+	}
+	tagged := 0
+	for _, row := range rows {
+		if row.Family != "" {
+			continue
+		}
+		board, err := bg.DecodeXGID(row.XGID)
+		if err != nil {
+			return tagged, err
+		}
+		family := quizindex.ClassifyFamily(board)
+		if family == "" {
+			continue
+		}
+		if err := database.SetQuizPositionFamily(row.XGID, row.Dice, family); err != nil {
+			return tagged, err
+		}
+		tagged++
+	}
+	return tagged, nil
+}
+
+func bankFamilyHistogram(database *db.DB) (map[string]int, error) {
+	rows, err := database.ListQuizPositions(db.QuizPositionFilter{IncludeInactive: true})
+	if err != nil {
+		return nil, err
+	}
+	hist := make(map[string]int, len(db.QuizFamilyNames)+1)
+	for _, row := range rows {
+		hist[row.Family]++
+	}
+	return hist, nil
+}
+
+func formatFamilyHistogram(hist map[string]int) string {
+	out := "family"
+	for _, name := range db.QuizFamilyNames {
+		out += fmt.Sprintf(" %s=%d", name, hist[name])
+	}
+	return out + fmt.Sprintf(" untagged=%d", hist[""])
 }
