@@ -23,7 +23,9 @@ const (
 // afterwards. Limit is part of the key as specified by PIP-208.
 //
 // Rollout and ply3-rollout are cached. RankedSearchMoves skips Monte Carlo for
-// those ids so /analyze ranking is deterministic (unlike bot Choose in bot.go).
+// those ids so /analyze ranking is deterministic (unlike unseeded bot Choose).
+// /analyze has no seed field; skip storing a depth if ranking ever becomes
+// non-deterministic without a seed (see analyzeCacheStoresDepth).
 type analyzeCacheKey struct {
 	xgid  string
 	depth string
@@ -58,6 +60,16 @@ func analyzeCacheSize() int {
 		return defaultAnalyzeCacheSize
 	}
 	return n
+}
+
+// analyzeCacheStoresDepth is whether a completed rank for this canonical
+// depth id may be stored. RankedSearchMoves skips Monte Carlo for every
+// ladder id, including rollout and ply3-rollout, so those ranks are
+// deterministic. Unseeded bot Choose is not this path. /analyze has no
+// seed field; skip storing if ranking ever uses unseeded Monte Carlo.
+func analyzeCacheStoresDepth(depthID string) bool {
+	_ = depthID
+	return true
 }
 
 func newAnalyzeLRU(n int) *analyzeLRU {
