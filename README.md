@@ -300,6 +300,16 @@ go run ./cmd/logdump -raw game.pip1
 
 `-db` defaults to `PIP_DB` or `~/.pip/pip.db`. Text output is the game row (status, bot, source, result, winner), then the header (version, first side, bot level, open dice, analysis, match length, scores, and human colour from byte 14), then one line per event (kind, side, dice, plays, equity, loss, luck, cube action). `-json` prints the same decoded detail as `GET /api/v1/history/{id}`. Exit 1 on an unknown id or a corrupt blob.
 
+## Security model
+
+Pip has no authentication. Anyone who can reach the API can read history and ratings, start games, and import matches. Safety is bind address plus CORS:
+
+- The Go process listens on `PIP_BIND:PORT` (defaults `127.0.0.1:8080`). Only this machine can connect. Set `PIP_BIND=0.0.0.0` to listen on every interface (for example a phone on the LAN).
+- CORS allows `http://localhost:5173` and `http://127.0.0.1:5173` (the Vite dev server). `PIP_CORS_ORIGIN` overrides; comma-separated lists are allowed. `*` only when you set it explicitly. A matching `Origin` is echoed and responses include `Vary: Origin`.
+- `docker compose` publishes `127.0.0.1:8080:8000`. The Go process inside the image still binds loopback; Caddy reverse-proxies to it. To reach the UI from another machine, change the compose ports to `"8080:8000"` and set a matching `PIP_CORS_ORIGIN` if the browser talks to the API cross-origin.
+
+There is no TLS. Production is same-origin behind Caddy on one host.
+
 ## API
 
 All routes are registered in `backend/internal/api/server.go`.

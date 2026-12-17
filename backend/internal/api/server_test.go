@@ -299,6 +299,7 @@ func TestCORSOriginEnv(t *testing.T) {
 	t.Setenv("PIP_CORS_ORIGIN", "http://localhost:5173")
 	h := New(nil).Handler()
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Origin", "http://localhost:5173")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -309,17 +310,94 @@ func TestCORSOriginEnv(t *testing.T) {
 	}
 }
 
-func TestCORSDefaultStar(t *testing.T) {
+func TestCORSDefaultAllowlist(t *testing.T) {
 	t.Setenv("PIP_CORS_ORIGIN", "")
 	h := New(nil).Handler()
 	req := httptest.NewRequest(http.MethodOptions, "/health", nil)
+	req.Header.Set("Origin", "http://localhost:5173")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status %d, want 204", rec.Code)
 	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:5173" {
+		t.Fatalf("Allow-Origin %q, want http://localhost:5173", got)
+	}
+	if got := rec.Header().Get("Vary"); got != "Origin" {
+		t.Fatalf("Vary %q, want Origin", got)
+	}
+}
+
+func TestCORSDefault127Origin(t *testing.T) {
+	t.Setenv("PIP_CORS_ORIGIN", "")
+	h := New(nil).Handler()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Origin", "http://127.0.0.1:5173")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200, body %s", rec.Code, rec.Body.Bytes())
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://127.0.0.1:5173" {
+		t.Fatalf("Allow-Origin %q, want http://127.0.0.1:5173", got)
+	}
+}
+
+func TestCORSRejectsOtherOrigin(t *testing.T) {
+	t.Setenv("PIP_CORS_ORIGIN", "")
+	h := New(nil).Handler()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Origin", "https://example.com")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200, body %s", rec.Code, rec.Body.Bytes())
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("Allow-Origin %q, want empty", got)
+	}
+}
+
+func TestCORSStarOnlyWhenExplicit(t *testing.T) {
+	t.Setenv("PIP_CORS_ORIGIN", "*")
+	h := New(nil).Handler()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Origin", "https://example.com")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200, body %s", rec.Code, rec.Body.Bytes())
+	}
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
 		t.Fatalf("Allow-Origin %q, want *", got)
+	}
+}
+
+func TestCORSCommaSeparated(t *testing.T) {
+	t.Setenv("PIP_CORS_ORIGIN", "https://pip.local, http://192.168.1.10:5173")
+	h := New(nil).Handler()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Origin", "http://192.168.1.10:5173")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://192.168.1.10:5173" {
+		t.Fatalf("Allow-Origin %q, want echoed LAN origin", got)
+	}
+
+	req2 := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req2.Header.Set("Origin", "https://example.com")
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if got := rec2.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("Allow-Origin %q, want empty", got)
+	}
+}
+
+func TestCORSModeDefault(t *testing.T) {
+	t.Setenv("PIP_CORS_ORIGIN", "")
+	want := "http://localhost:5173, http://127.0.0.1:5173"
+	if got := CORSMode(); got != want {
+		t.Fatalf("CORSMode %q, want %q", got, want)
 	}
 }
 
