@@ -253,6 +253,21 @@ go run ./cmd/seedcube -in cube-positions.jsonl
 
 `backend/cmd/calibrate` plays bot-vs-bot games and writes Glicko-2 ratings back to the same database. Default is cubeless money so current priors stay meaningful. `-cube` is cubeful money (Jacoby on, beavers off). `-match 7` is a 7-point Crawford match. Bots start on ladder priors until calibrated.
 
+### Benchmarking bots
+
+`backend/cmd/botbench` plays mirrored bot-vs-bot games and reports points per game for A, a standard error, and a 95% CI. It does not write the database or Glicko ratings (`calibrate` does that).
+
+Each `-games` seed is played twice with sides swapped and the same dice stream so luck cancels. `-j` (default all CPUs) must not change ppg / se / CI / win% / gammon% for a given `-seed`. Cubeless money counts gammons; `-cube` is Jacoby money; `-match 7` is a 7-point Crawford match (cube implied). `-style-a` / `-style-b` are `prime`, `race`, or `contact`.
+
+```bash
+cd backend
+go run ./cmd/botbench -a ply2-full -b ply1-plus -games 1000 -seed 1
+go run ./cmd/botbench -a random -b ply2-full -games 200 -seed 1 -json
+go run ./cmd/botbench -a ply2-full -b ply1-plus -games 200 -seed 1 -style-a prime -match 0
+```
+
+JSON: `{"a","b","games","ppg","se","ci95","winPct","gammonPct","msPerMove":{"a","b"}}`.
+
 ### Dumping a stored game log
 
 `cmd/logdump` prints a saved PIP1 blob as text. It opens SQLite read-only (`mode=ro`) so it can run against a live `PIP_DB` without blocking or writing.

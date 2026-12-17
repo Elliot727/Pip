@@ -19,13 +19,16 @@ import (
 )
 
 type config struct {
-	A     string
-	B     string
-	Games int
-	Seed  uint64
-	Cube  bool
-	JSON  bool
-	J     int
+	A      string
+	B      string
+	Games  int
+	Seed   uint64
+	Cube   bool
+	JSON   bool
+	J      int
+	StyleA string
+	StyleB string
+	Match  int
 }
 
 type report struct {
@@ -60,6 +63,9 @@ func main() {
 	flag.BoolVar(&cfg.Cube, "cube", false, "allow doubling")
 	flag.BoolVar(&cfg.JSON, "json", false, "print JSON")
 	flag.IntVar(&cfg.J, "j", 0, "parallel workers (0 = NumCPU)")
+	flag.StringVar(&cfg.StyleA, "style-a", "", "eval mix for A (standard, prime, race, contact)")
+	flag.StringVar(&cfg.StyleB, "style-b", "", "eval mix for B (standard, prime, race, contact)")
+	flag.IntVar(&cfg.Match, "match", 0, "match length (0 = money; 7 = Crawford)")
 	flag.Parse()
 	rep, err := run(cfg)
 	if err != nil {
@@ -75,12 +81,23 @@ func main() {
 		}
 		return
 	}
-	fmt.Printf("%s vs %s  games=%d  seed=%d  cube=%v  j=%d\n",
-		rep.A, rep.B, rep.Games, cfg.Seed, cfg.Cube, workers(cfg.J))
+	cube := cfg.Cube || cfg.Match > 0
+	fmt.Printf("%s vs %s  games=%d  seed=%d  cube=%v  match=%d  j=%d\n",
+		rep.A, rep.B, rep.Games, cfg.Seed, cube, cfg.Match, workers(cfg.J))
+	if cfg.StyleA != "" || cfg.StyleB != "" {
+		fmt.Printf("style a=%s  b=%s\n", orStandard(cfg.StyleA), orStandard(cfg.StyleB))
+	}
 	fmt.Printf("ppg %.4f  se %.4f  95%% CI [%.4f, %.4f]\n",
 		rep.PPG, rep.SE, rep.CI95[0], rep.CI95[1])
 	fmt.Printf("win %.1f%%  gammon %.1f%%\n", rep.WinPct, rep.GammonPct)
 	fmt.Printf("ms/move  a=%.3f  b=%.3f\n", rep.MsPerMove["a"], rep.MsPerMove["b"])
+}
+
+func orStandard(s string) string {
+	if s == "" {
+		return "standard"
+	}
+	return s
 }
 
 func workers(j int) int {
@@ -98,11 +115,22 @@ func run(cfg config) (report, error) {
 	if cfg.Games < 1 {
 		return report{}, fmt.Errorf("-games must be at least 1")
 	}
+	if err := bg.ValidMatchLength(cfg.Match); err != nil {
+		return report{}, err
+	}
 	diffA, err := bg.ParseDifficulty(cfg.A)
 	if err != nil {
 		return report{}, err
 	}
 	diffB, err := bg.ParseDifficulty(cfg.B)
+	if err != nil {
+		return report{}, err
+	}
+	styleA, err := bg.ParseStyle(cfg.StyleA)
+	if err != nil {
+		return report{}, err
+	}
+	styleB, err := bg.ParseStyle(cfg.StyleB)
 	if err != nil {
 		return report{}, err
 	}
@@ -113,10 +141,11 @@ func run(cfg config) (report, error) {
 	bg.SetParallelSearch(false)
 	defer bg.SetParallelSearch(prevPar)
 
-	botA := bg.Bot{Diff: diffA}
-	botB := bg.Bot{Diff: diffB}
+	botA := bg.Bot{Diff: diffA, Style: styleA}
+	botB := bg.Bot{Diff: diffB, Style: styleB}
 	pairNet := make([]float64, n)
 	outs := make([][2]gameOut, n)
+	useCube := cfg.Cube || cfg.Match > 0
 
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -127,8 +156,8 @@ func run(cfg config) (report, error) {
 			for i := range jobs {
 				diceSeed := cfg.Seed + uint64(i)
 				botSeed := diceSeed ^ 0xa0761d6478bd642f
-				wAB := playGame(botA, botB, diceSeed, botSeed, cfg.Cube)
-				bAB := playGame(botB, botA, diceSeed, botSeed, cfg.Cube)
+				wAB := playSeed(botA, botB, diceSeed, botSeed, useCube, cfg.Match)
+				bAB := playSeed(botB, botA, diceSeed, botSeed, useCube, cfg.Match)
 				aAsBlack := gameOut{
 					netA:    -bAB.netA,
 					aWon:    bAB.netA < 0,
@@ -200,12 +229,52 @@ func run(cfg config) (report, error) {
 	}, nil
 }
 
-func playGame(white, black bg.Bot, diceSeed, botSeed uint64, useCube bool) gameOut {
+func playSeed(white, black bg.Bot, diceSeed, botSeed uint64, useCube bool, matchLen int) gameOut {
 	diceRNG := rand.New(rand.NewPCG(diceSeed, diceSeed^0x9e3779b97f4a7c15))
 	botRNG := rand.New(rand.NewPCG(botSeed, botSeed^0xd1b54a32d192ed03))
+	if matchLen <= 0 {
+		return playGame(white, black, diceRNG, botRNG, useCube, 0, 0, 0, false)
+	}
+	var sw, sb int
+	crawford, post := bg.CrawfordNow(matchLen, 0, 0, false), false
+	acc := gameOut{}
+	for sw < matchLen && sb < matchLen {
+		g := playGame(white, black, diceRNG, botRNG, true, matchLen, sw, sb, crawford)
+		acc.aMoveNs += g.aMoveNs
+		acc.bMoveNs += g.bMoveNs
+		acc.aMoves += g.aMoves
+		acc.bMoves += g.bMoves
+		if g.gammonA {
+			acc.gammonA = true
+		}
+		if g.gammonB {
+			acc.gammonB = true
+		}
+		if g.netA > 0 {
+			sw += int(g.netA)
+		} else {
+			sb += int(-g.netA)
+		}
+		if crawford || post {
+			crawford, post = false, true
+		} else {
+			crawford = bg.CrawfordNow(matchLen, sw, sb, false)
+			post = false
+		}
+	}
+	acc.netA = float64(sw - sb)
+	acc.aWon = sw > sb
+	return acc
+}
+
+func playGame(white, black bg.Bot, diceRNG, botRNG *rand.Rand, useCube bool, matchLen, scoreW, scoreB int, crawford bool) gameOut {
 	roll := func() int8 { return int8(diceRNG.IntN(6) + 1) }
 
 	b := bg.NewStartingBoard()
+	b.MatchLength = matchLen
+	b.ScoreWhite = scoreW
+	b.ScoreBlack = scoreB
+	b.Crawford = crawford
 	var dW, dB int8
 	for {
 		dW, dB = roll(), roll()
@@ -226,11 +295,11 @@ func playGame(white, black bg.Bot, diceSeed, botSeed uint64, useCube bool) gameO
 	const maxPlies = 400
 	for ply := 0; ply < maxPlies; ply++ {
 		if w := b.Winner(); w != bg.None {
-			return finish(w, &b, whiteNs, blackNs, whiteMoves, blackMoves)
+			return finish(w, &b, useCube, whiteNs, blackNs, whiteMoves, blackMoves)
 		}
 		if len(b.Remaining) == 0 {
 			if useCube {
-				if out, ok := maybeCube(&b, &whiteNs, &blackNs, &whiteMoves, &blackMoves); ok {
+				if out, ok := maybeCube(&b, whiteNs, blackNs, whiteMoves, blackMoves); ok {
 					return out
 				}
 			}
@@ -263,7 +332,7 @@ func playGame(white, black bg.Bot, diceSeed, botSeed uint64, useCube bool) gameO
 		}
 		b.ApplyMoveForced(m)
 		if w := b.Winner(); w != bg.None {
-			return finish(w, &b, whiteNs, blackNs, whiteMoves, blackMoves)
+			return finish(w, &b, useCube, whiteNs, blackNs, whiteMoves, blackMoves)
 		}
 		b.Turn = b.Turn.Opp()
 	}
@@ -271,7 +340,7 @@ func playGame(white, black bg.Bot, diceSeed, botSeed uint64, useCube bool) gameO
 	if b.PipCount(bg.White) > b.PipCount(bg.Black) {
 		w = bg.Black
 	}
-	return finish(w, &b, whiteNs, blackNs, whiteMoves, blackMoves)
+	return finish(w, &b, useCube, whiteNs, blackNs, whiteMoves, blackMoves)
 }
 
 func chooseMove(bot bg.Bot, b bg.Board, rng *rand.Rand, moves []bg.Move) bg.Move {
@@ -284,7 +353,7 @@ func chooseMove(bot bg.Bot, b bg.Board, rng *rand.Rand, moves []bg.Move) bg.Move
 	return bot.Choose(b)
 }
 
-func maybeCube(b *bg.Board, whiteNs, blackNs *int64, whiteMoves, blackMoves *int) (gameOut, bool) {
+func maybeCube(b *bg.Board, whiteNs, blackNs int64, whiteMoves, blackMoves int) (gameOut, bool) {
 	d := bg.EvaluateCube(b)
 	if d.Action != bg.ActionDoubleTake && d.Action != bg.ActionDoublePass {
 		return gameOut{}, false
@@ -298,7 +367,7 @@ func maybeCube(b *bg.Board, whiteNs, blackNs *int64, whiteMoves, blackMoves *int
 		if err != nil {
 			return gameOut{}, false
 		}
-		return scoreDrop(w, pts, *whiteNs, *blackNs, *whiteMoves, *blackMoves), true
+		return scoreDrop(w, pts, whiteNs, blackNs, whiteMoves, blackMoves), true
 	}
 	if err := b.TakeDouble(offeredBy); err != nil {
 		return gameOut{}, false
@@ -306,8 +375,11 @@ func maybeCube(b *bg.Board, whiteNs, blackNs *int64, whiteMoves, blackMoves *int
 	return gameOut{}, false
 }
 
-func finish(winner bg.Color, b *bg.Board, whiteNs, blackNs int64, whiteMoves, blackMoves int) gameOut {
-	pts := b.MoneyPoints(winner)
+func finish(winner bg.Color, b *bg.Board, cubefulMoney bool, whiteNs, blackNs int64, whiteMoves, blackMoves int) gameOut {
+	pts := b.MatchPoints(winner)
+	if cubefulMoney && b.MatchLength <= 0 {
+		pts = b.MoneyPoints(winner)
+	}
 	if pts == 0 {
 		pts = 1
 	}
