@@ -47,3 +47,13 @@ SHA: <head sha>
 ```
 
 or `GROK REVIEW: CHANGES_REQUESTED` plus `SHA:`. `REVIEW: APPROVE` is also accepted. Coordinator merges only on APPROVE whose SHA equals the PR head.
+
+### Merge checklist
+
+Coordinator (PIP-127). Merge only when: APPROVE `SHA:` equals head, `backend` and `frontend` are green on that SHA, and the branch contains latest `main`. A push voids approval. If `main` is red, stop.
+
+- [ ] Linked ticket
+- [ ] `-short` tests run
+- [ ] Schema change? No / Elliot OK in PIP-N
+- [ ] Files touched match the ticket's Exact files
+- [ ] Conflicts checked
