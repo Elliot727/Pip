@@ -95,14 +95,12 @@ SHA: <head sha>
 
 `REVIEW: APPROVE` and `REVIEW: CHANGES_REQUESTED` are also accepted (`SHA:` still required). `GROK REVIEW: REQUEST CHANGES` matches existing swarm comments. SHA is the PR head (7+ hex chars). The coordinator merges only on **APPROVE** whose SHA equals the current PR head. Re-review after new commits.
 
-`.github/workflows/review-marker.yml` fails the PR check if the newest issue comment lacks that grammar.
-
 ## Merge policy
 
 A PR may merge only when all three hold. Check them from the GitHub PR page or `gh pr view` / `gh pr checks` — no extra tools. Do not set GitHub branch protection here (PIP-128). Do not edit `ci.yml` (PIP-52).
 
 1. **Reviewed.** Newest issue comment is `GROK REVIEW: APPROVE` or `REVIEW: APPROVE` whose `SHA:` equals the current PR head (PIP-126 grammar). Any push after that comment voids the approval; re-review.
-2. **CI green on that head.** Jobs named `backend` and `frontend` (`.github/workflows/ci.yml`) succeeded on that SHA. Optional `review-marker` is not a merge condition.
+2. **CI green on that head.** Jobs named `backend` and `frontend` (`.github/workflows/ci.yml`) succeeded on that SHA.
 3. **On latest main.** Head contains current `origin/main` (rebased or merged). `backend` and `frontend` re-ran green after that. If main moved, rebase and wait for those jobs again.
 
 **Push voids approval.** A new commit changes the head SHA; the previous APPROVE no longer matches.
