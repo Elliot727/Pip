@@ -41,8 +41,8 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 ### Board and positions
 
-- **Interactive board** — click-to-move, checkers, bar, home. No cube face yet (cube is planned; see below)
-- **Position setup + XGID paste** — load/export standard IDs so positions are shareable. Cube, score, and match fields in an XGID are accepted and ignored; money-game defaults are written back
+- **Interactive board** — click-to-move and drag, checkers, bar, home, and the cube face (value and owner)
+- **Position setup + XGID paste** — load/export standard IDs so positions are shareable. Cube, score, and match fields are kept; live Copy uses `POST /api/v1/xgid/encode`
 - **Legal move generation and highlighting** — the server returns the legal moves; the board only highlights destinations from that list
 
 ### Analysis and quiz
@@ -59,7 +59,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
 ### Bot practice
 
-- **Play full games against bots** — money at cube 1 is cubeless. In a match, or once the money cube is turned, 1-ply and deeper bots search with cubeful leaves (Janowski + MET). Cube *actions* (double/take/drop) are a separate path. The human is always White; the bot is Black. Opening is one die each; higher plays both, then every turn is a fresh roll
+- **Play full games against bots** — money at cube 1 is cubeless. In a match, or once the money cube is turned, 1-ply and deeper bots search with cubeful leaves (Janowski + MET). Cube *actions* (double/take/drop) are a separate path. The human sits as White by default, or Black via `humanColor`. Opening is one die each; higher plays both, then every turn is a fresh roll
 - **Strength levels** — the 14-rung ladder in `backend/internal/bg/bot_levels.go`, weakest to strongest. Omitted difficulty is `ply2-full`. Legacy aliases (`easy`, `medium`, `hard`, `expert`) still parse
 
   1. Random (`random`) — a legal move at random
@@ -79,7 +79,7 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 
   Narrow / standard / wide are wider beams at the same depth, not different evals. The only strength split on the ladder is 0-ply basic vs 0-ply aggressive. `style=prime|race|contact` is an eval mix on those same 14 ids, not 14 extra bots. Omitted style is the default full eval. Rollout rungs still use the default leaf. Calibrate later
 - **Bot styles** — prime, race, and contact mixes on the live bot, from a second picker next to the ladder. Board colour themes in the UI are cosmetic, not bot styles
-- **Spectator** — bot vs bot. `POST /api/v1/spectate` plays the game and returns playback frames. Optional `seed` and `matchLength`; bots use the cube market. Cube face on the spectator board is a later ticket
+- **Spectator** — bot vs bot. `POST /api/v1/spectate` plays the game and returns playback frames. Optional `seed` and `matchLength`; bots use the cube market. The spectator board shows the cube face and owner
 - **Post-game review** — history replay walks the binary log: equity graph, grades, coach tags, and a copyable XGID of any step. Play from here starts a live session from that frame; pasting the XGID does the same
 - **Seeded games** — `POST /api/v1/game/start` takes an optional `seed` that fixes the dice stream (same seed, same rolls, including the opening). Omitted or null picks a random seed. The seed stays on the live session; history does not store it. Result card: seed in the stats row, **Copy seed**, **Rematch (same dice)**; the export PNG includes the seed. XGID bar: **Seed** and **Play seed**
 - **Resign** — ends the game as a loss for the human at single, gammon, or backgammon (cube × 1/2/3) and rates it. A backgammon is rejected if the human has no checker in the opponent's home or on the bar
@@ -97,22 +97,21 @@ Not an online multiplayer client. Not a social platform. Focused only on improve
 - **Theme packs** — ranked quiz `family` filter and PackPicker (holding, backgame, prime, blitz, race, opening). Colour themes are not packs. Untagged seedquiz rows only appear when family is omitted
 - **User accounts and cloud sync** (planned). Game history and ratings are already on the backend SQLite; the blunder bank is local to the browser. There are no accounts
 
-### Cube and match (planned)
+### Cube and match
 
-Elliot’s call for a later session. Not in the code yet. Until then, play and analysis stay cubeless money, and Glicko-2 updates once per game.
+Shipped. Money play is the default; 7-point Crawford matches are opt-in.
 
-- Money play stays the default
-- 7-point Crawford matches are opt-in
-- Jacoby on, beavers off for live play. Imported money XGID rules bits are honored.
-- Janowski cube model
-- Our own match equity table
-- Glicko-2 updated once per match
+- Money at cube 1 stays cubeless. Matches and a turned money cube use cubeful leaves (Janowski + MET)
+- Live play is Jacoby on, beavers off. Imported money XGID rules bits are honored
+- Cube actions (double / take / drop / no-double) use the same grade bands as checker play
+- Glicko-2 updates once per money game or finished match
+- The board shows the cube face and owner in live play, analyze, and spectator
 
 ### Limits today
 
-- Cubeless money play only. No doubling cube, no match score
-- No match play
-- The human is always White
+- Live **Double** / **Roll** are shipped; there is no take/drop chrome when the bot offers the cube
+- Checker search is still cubeless; the cube on the board is the live stake, not a cubeful search
+- No user accounts. The blunder bank lives in the browser; game history and ratings live in the backend SQLite database
 
 ### Explicit non-goals
 
@@ -142,8 +141,8 @@ Elliot’s call for a later session. Not in the code yet. Until then, play and a
 
 ### C. Play a bot
 
-1. Choose bot strength. Money game only; match length is (planned)  
-2. Play a full cubeless game. Sit as White or Black. Dice follow the session seed  
+1. Choose bot strength and **Money** or **7-pt** (Crawford)  
+2. Play a full game. Sit as White or Black. Dice follow the session seed. Cube actions are live  
 3. Bot replies with a legal move from its ladder policy  
 4. Game ends → result, cubeless equity, rating delta. Grade counts live on the saved game  
 5. Review any move, drill it from the blunder bank, or load the position again  
@@ -159,13 +158,13 @@ Elliot’s call for a later session. Not in the code yet. Until then, play and a
 ## 5. Domain model
 
 ```
-Position   — checkers, bar, borne off, dice, whose turn, XGID. No cube, no match score
-Move       — checker plays (from→to). Empty plays are a pass. Cube action (planned)
-Analysis   — cubeless-money candidates: move, equity, loss vs best, W/G/BG, grade
-Decision   — one human checker choice in the game log: played vs best, loss, grade, candidates
-Session    — the live server game: human (White) vs one ladder bot, dice seed
+Position   — checkers, bar, borne off, dice, whose turn, cube, match score, XGID
+Move       — checker plays (from→to). Empty plays are a pass. Cube action (double / take / drop / no-double)
+Analysis   — cubeless or cubeful candidates: move, equity, loss vs best, W/G/BG, grade
+Decision   — one human checker or cube choice in the game log: played vs best, loss, grade, candidates
+Session    — the live server game: human (White or Black) vs one ladder bot, dice seed, cube, optional match
 Bot        — ladder id (1–14), label, Glicko-2 rating
-Game       — saved row: bot, result, binary move log, ending equity
+Game       — saved row: bot, result, binary move log, ending equity, cube, match
 Rating     — Glicko-2 rating, RD, volatility for the human and for each ladder bot
 ```
 
@@ -186,24 +185,24 @@ Rating     — Glicko-2 rating, RD, volatility for the human and for each ladder
 ```
 ┌─────────────────────┐         HTTP / JSON          ┌─────────────────────┐
 │  SvelteKit (frontend)│  ←─────────────────────────→ │  Go API (backend)    │
-│  board UI, drill,    │                               │  rules, cubeless eval│
-│  spectator, history  │                               │  0–4 ply, rollouts   │
-│  blunder bank (local)│                               │  sessions, SQLite    │
+│  board UI, drill,    │                               │  rules, cube, match  │
+│  spectator, history  │                               │  cubeless eval       │
+│  blunder bank (local)│                               │  0–4 ply, SQLite     │
 └─────────────────────┘                               └─────────────────────┘
 ```
 
 ### Frontend (`frontend/`)
 
 - SvelteKit + TypeScript
-- Board rendering and click-to-move. Legal moves come from the server
+- Board rendering, click-to-move, and drag. Legal moves come from the server
 - Live play, history replay, ratings, spectator, and the blunder-bank drill
 - Blunder bank and its FSRS schedule live in `localStorage`. Game history and ratings live on the server
 
 ### Backend (`backend/`)
 
 - Go HTTP API
-- Rules engine: legal moves, apply move, XGID parse/serialize (cube and match fields ignored)
-- In-house engine in `internal/bg`: static eval (basic, aggressive, full), cubeless W/G/BG and money equity, 0–4 ply search, Monte Carlo rollouts. Bots use the search. Grades use the static cubeless ranking
+- Rules engine: legal moves, apply move, XGID parse/serialize including cube and match
+- In-house engine in `internal/bg`: static eval (basic, aggressive, full), cubeless W/G/BG and money equity, cubeful leaves (Janowski + MET) for matches and a turned money cube, 0–4 ply search, Monte Carlo rollouts. Bots use the search. Live checker grades use the opponent bot's search; omitted-depth `/analyze` stays static
 - Bot player: the 14-level ladder (`bot_levels.go`)
 - Game session is server-side (`internal/game`). Human is White by default, or Black via `humanColor`. Optional dice seed
 - SQLite (`internal/db`): games, Glicko-2 ratings, pair stats, `rating_history`. `cmd/calibrate` fills bot ratings from bot-vs-bot games
@@ -215,9 +214,13 @@ Routes as registered in `backend/internal/api/server.go`.
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET    | `/health` | Liveness |
-| POST   | `/api/v1/game/start` | Start a money game vs a ladder bot; optional dice `seed`, `humanColor`, and `style` |
+| POST   | `/api/v1/game/start` | Start a game vs a ladder bot; optional dice `seed`, `matchLength`, `humanColor`, and `style` |
 | GET    | `/api/v1/game/{id}` | Current game state |
 | POST   | `/api/v1/game/{id}/move` | Human move; server answers with the bot |
+| POST   | `/api/v1/game/{id}/double` | Offer the cube before rolling; the bot takes or drops |
+| POST   | `/api/v1/game/{id}/roll` | Roll after a cube decision |
+| POST   | `/api/v1/game/{id}/take` | Take a bot double |
+| POST   | `/api/v1/game/{id}/drop` | Drop a bot double |
 | POST   | `/api/v1/game/{id}/resign` | Resign `{level: 1, 2, or 3}` (single, gammon, backgammon); omitted is a single |
 | POST   | `/api/v1/game/xgid` | Start a session from an XGID; optional `humanColor` and `style` |
 | POST   | `/api/v1/xgid/encode` | XGID for a live game id |
@@ -282,7 +285,7 @@ PIP/
 
 4. Mobile board UX: click-only vs drag?
 
-   The shipped board is click-to-move. Drag is not implemented.
+   The shipped board is click-to-move and drag. Destinations still come from the server's legal list.
 
 5. Should legal-move generation run client-side for snappiness, with server as source of truth?
 
