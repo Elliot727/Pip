@@ -2,6 +2,7 @@
 # Validate a GitHub PR body against the stable headings in
 # .github/pull_request_template.md. Usage:
 #   scripts/check-pr-body.sh <pr-body.md>
+# Self-test (good + bad samples): bash scripts/check-pr-body.test.sh
 set -euo pipefail
 
 HEADINGS='Ticket
