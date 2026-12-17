@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
+	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/game"
+	"github.com/Elliot727/pip-backend/internal/rating"
 )
 
 func TestQuizAnswer(t *testing.T) {
@@ -195,4 +200,74 @@ func postQuiz(t *testing.T, h http.Handler, raw []byte) *httptest.ResponseRecord
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestQuizAnswerRepeatUnrated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	xgid := quizOpeningXGID()
+	dice := [2]int{3, 1}
+	best := []bg.Play{{From: 8, To: 5}, {From: 6, To: 5}}
+	worse := []bg.Play{{From: 13, To: 10}, {From: 24, To: 23}}
+	if err := database.AddQuizPosition(xgid, dice); err != nil {
+		t.Fatal(err)
+	}
+	h := New(game.NewStore(database)).Handler()
+	before, err := database.QuizRating(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first := postQuiz(t, h, mustJSON(t, quizBody(xgid, dice, best)))
+	if first.Code != http.StatusOK {
+		t.Fatalf("first %d %s", first.Code, first.Body.Bytes())
+	}
+	var graded quizAnswerResponse
+	if err := json.Unmarshal(first.Body.Bytes(), &graded); err != nil {
+		t.Fatal(err)
+	}
+	if graded.Rated == nil || !*graded.Rated || graded.Rating == nil || graded.RatingChange == nil || *graded.RatingChange == 0 || *graded.Rating == before {
+		t.Fatalf("first %+v, before %v", graded, before)
+	}
+	if n := countAttempts(t, database); n != 1 {
+		t.Fatalf("attempts %d, want 1", n)
+	}
+
+	second := postQuiz(t, h, mustJSON(t, quizBody(xgid, dice, best)))
+	if second.Code != http.StatusOK {
+		t.Fatalf("second %d %s", second.Code, second.Body.Bytes())
+	}
+	var again quizAnswerResponse
+	if err := json.Unmarshal(second.Body.Bytes(), &again); err != nil {
+		t.Fatal(err)
+	}
+	if again.Rated == nil || *again.Rated || again.RatingChange == nil || *again.RatingChange != 0 || again.Rating == nil || math.Abs(*again.Rating-*graded.Rating) > 1e-9 {
+		t.Fatalf("repeat %+v, first rating %v", again, *graded.Rating)
+	}
+	if n := countAttempts(t, database); n != 1 {
+		t.Fatalf("repeat attempts %d, want 1", n)
+	}
+
+	third := postQuiz(t, h, mustJSON(t, quizBody(xgid, dice, worse)))
+	if third.Code != http.StatusOK {
+		t.Fatalf("worse %d %s", third.Code, third.Body.Bytes())
+	}
+	var otherMove quizAnswerResponse
+	if err := json.Unmarshal(third.Body.Bytes(), &otherMove); err != nil {
+		t.Fatal(err)
+	}
+	if otherMove.Rated == nil || *otherMove.Rated || otherMove.RatingChange == nil || *otherMove.RatingChange != 0 {
+		t.Fatalf("other move %+v", otherMove)
+	}
+	if n := countAttempts(t, database); n != 1 {
+		t.Fatalf("other-move attempts %d, want 1", n)
+	}
+	stored, err := database.QuizRating(rating.HumanID)
+	if err != nil || math.Abs(stored-*graded.Rating) > 1e-9 {
+		t.Fatalf("stored %v want %v err %v", stored, *graded.Rating, err)
+	}
 }

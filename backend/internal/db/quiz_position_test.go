@@ -8,6 +8,7 @@ import (
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
+	"github.com/Elliot727/pip-backend/internal/rating"
 	_ "modernc.org/sqlite"
 )
 
@@ -584,5 +585,59 @@ func TestImportQuizPositions(t *testing.T) {
 	exists, err = database.QuizPositionExists(extra, [2]int{4, 2})
 	if err != nil || exists {
 		t.Fatalf("rolled-back row still present exists=%v err %v", exists, err)
+	}
+}
+
+func TestRecordQuizAnswerSkipsRepeat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database := openQuizDB(t, path)
+	defer database.Close()
+
+	xgid := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
+	applyCalls := 0
+	apply := func(before float64) (float64, float64, error) {
+		applyCalls++
+		return before + 1, 1, nil
+	}
+	ans := db.QuizAnswer{
+		PlayerID: rating.HumanID,
+		XGID:     xgid,
+		Dice:     "3,1",
+		Move:     "8/5 6/5",
+		Loss:     0,
+		Choices:  2,
+	}
+
+	before, after, change, rated, err := database.RecordQuizAnswer(ans, apply)
+	if err != nil || !rated || change != 1 || after != before+1 || applyCalls != 1 {
+		t.Fatalf("first before=%v after=%v change=%v rated=%v apply=%d err %v", before, after, change, rated, applyCalls, err)
+	}
+	if n, err := database.CountQuizAttempts(rating.HumanID); err != nil || n != 1 {
+		t.Fatalf("attempts %d err %v, want 1", n, err)
+	}
+
+	ans.Move = "13/10 24/23"
+	before2, after2, change2, rated2, err := database.RecordQuizAnswer(ans, apply)
+	if err != nil || rated2 || change2 != 0 || after2 != after || before2 != after || applyCalls != 1 {
+		t.Fatalf("repeat before=%v after=%v change=%v rated=%v apply=%d err %v", before2, after2, change2, rated2, applyCalls, err)
+	}
+	if n, err := database.CountQuizAttempts(rating.HumanID); err != nil || n != 1 {
+		t.Fatalf("repeat attempts %d err %v, want 1", n, err)
+	}
+	stored, err := database.QuizRating(rating.HumanID)
+	if err != nil || stored != after {
+		t.Fatalf("stored %v err %v, want %v", stored, err, after)
+	}
+
+	other := quizXGID(bg.White, bg.CubeBlack, [2]int{4, 2})
+	ans.XGID = other
+	ans.Dice = "4,2"
+	ans.Move = "8/4 6/4"
+	_, after3, change3, rated3, err := database.RecordQuizAnswer(ans, apply)
+	if err != nil || !rated3 || change3 != 1 || after3 != after+1 || applyCalls != 2 {
+		t.Fatalf("other after=%v change=%v rated=%v apply=%d err %v", after3, change3, rated3, applyCalls, err)
+	}
+	if n, err := database.CountQuizAttempts(rating.HumanID); err != nil || n != 2 {
+		t.Fatalf("other attempts %d err %v, want 2", n, err)
 	}
 }

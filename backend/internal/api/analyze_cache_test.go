@@ -272,8 +272,12 @@ func TestAnalyzeCacheRankedQuizRecordsOneAttemptPerAnswer(t *testing.T) {
 	if cacheHeader(second) != pipCacheHit {
 		t.Fatalf("second header %q, want hit", cacheHeader(second))
 	}
-	if n := countAttempts(t, database); n != 2 {
-		t.Fatalf("attempts %d, want one row per graded answer", n)
+	secondResp := decodeAnalyze(t, second)
+	if secondResp.Rated == nil || *secondResp.Rated || secondResp.RatingChange == nil || *secondResp.RatingChange != 0 {
+		t.Fatalf("cached repeat %+v", secondResp)
+	}
+	if n := countAttempts(t, database); n != 1 {
+		t.Fatalf("attempts %d, want no second row for the same position", n)
 	}
 }
 

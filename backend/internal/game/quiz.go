@@ -36,9 +36,10 @@ func (s *Store) CountQuizAttempts(playerID string) (int, error) {
 }
 
 // RecordQuizAnswer writes the rating update and one attempt row.
-func (s *Store) RecordQuizAnswer(a db.QuizAnswer, apply func(before float64) (float64, float64, error)) (before, after, change float64, err error) {
+// rated is false when this player already answered the same xgid+dice.
+func (s *Store) RecordQuizAnswer(a db.QuizAnswer, apply func(before float64) (float64, float64, error)) (before, after, change float64, rated bool, err error) {
 	if s == nil || s.db == nil {
-		return 0, 0, 0, fmt.Errorf("no database")
+		return 0, 0, 0, false, fmt.Errorf("no database")
 	}
 	return s.db.RecordQuizAnswer(a, apply)
 }

@@ -536,8 +536,8 @@ func TestAnalyzeQuizRating(t *testing.T) {
 	if played.Notation != "8/5 6/5" || played.Loss != 0 || played.Grade != "top" {
 		t.Fatalf("played %+v", played)
 	}
-	if resp.Rating == nil || resp.RatingChange == nil {
-		t.Fatal("missing rating or ratingChange")
+	if resp.Rating == nil || resp.RatingChange == nil || resp.Rated == nil || !*resp.Rated {
+		t.Fatalf("missing rating fields %+v", resp)
 	}
 	if *resp.RatingChange < 0 || *resp.Rating < before {
 		t.Fatalf("top move lowered rating to %v (%v)", *resp.Rating, *resp.RatingChange)
@@ -575,30 +575,37 @@ func TestAnalyzeQuizRating(t *testing.T) {
 	if again.Code != http.StatusOK {
 		t.Fatalf("second status %d %s", again.Code, again.Body.Bytes())
 	}
-	if n := countAttempts(t, database); n != 2 {
-		t.Fatalf("attempts %d, want one new row", n)
+	againResp := decodeAnalyze(t, again)
+	if againResp.Rated == nil || *againResp.Rated || againResp.RatingChange == nil || *againResp.RatingChange != 0 {
+		t.Fatalf("repeat %+v", againResp)
+	}
+	if n := countAttempts(t, database); n != 1 {
+		t.Fatalf("attempts %d, want no second row", n)
 	}
 
 	stored, err := database.QuizRating(rating.HumanID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if againResp.Rating == nil || math.Abs(*againResp.Rating-stored) > 1e-9 {
+		t.Fatalf("repeat rating %v, stored %v", againResp.Rating, stored)
+	}
 	forced := postAnalyze(t, h, mustJSON(t, forcedRankedBody(t)), context.Background())
 	if forced.Code != http.StatusOK {
 		t.Fatalf("forced status %d %s", forced.Code, forced.Body.Bytes())
 	}
 	forcedResp := decodeAnalyze(t, forced)
-	if forcedResp.Rating == nil || forcedResp.RatingChange == nil || *forcedResp.RatingChange != 0 || math.Abs(*forcedResp.Rating-stored) > 1e-9 {
-		t.Fatalf("forced response rating %v change %v, stored %v", forcedResp.Rating, forcedResp.RatingChange, stored)
+	if forcedResp.Rating == nil || forcedResp.RatingChange == nil || forcedResp.Rated == nil || !*forcedResp.Rated || *forcedResp.RatingChange != 0 || math.Abs(*forcedResp.Rating-stored) > 1e-9 {
+		t.Fatalf("forced response rating %v change %v rated %v, stored %v", forcedResp.Rating, forcedResp.RatingChange, forcedResp.Rated, stored)
 	}
 	attempts, err = database.ListQuizAttempts(rating.HumanID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(attempts) != 3 {
-		t.Fatalf("attempts %d, want one row per graded answer", len(attempts))
+	if len(attempts) != 2 {
+		t.Fatalf("attempts %d, want opening plus forced", len(attempts))
 	}
-	last := attempts[2]
+	last := attempts[1]
 	if last.RatingBefore != last.RatingAfter || math.Abs(last.RatingAfter-stored) > 1e-9 {
 		t.Fatalf("forced attempt %+v, stored %v", last, stored)
 	}
@@ -617,7 +624,7 @@ func TestAnalyzeQuizRating(t *testing.T) {
 	if quizResp.Rank < 1 || quizResp.Grade == "" || quizResp.Rating != nil || quizResp.RatingChange != nil {
 		t.Fatalf("quiz response %+v", quizResp)
 	}
-	if n := countAttempts(t, database); n != 3 {
+	if n := countAttempts(t, database); n != 2 {
 		t.Fatalf("attempts %d, want no row for a position outside the bank", n)
 	}
 
@@ -643,9 +650,75 @@ func TestAnalyzeQuizRating(t *testing.T) {
 	if math.Abs(saved-final) > 1e-9 {
 		t.Fatalf("saved %v, want %v", saved, final)
 	}
-	if n := countAttempts(t, reopened); n != 3 {
+	if n := countAttempts(t, reopened); n != 2 {
 		t.Fatalf("reopened attempts %d", n)
 	}
+}
+
+func TestAnalyzeRankedRepeatUnrated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	database, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	h := New(game.NewStore(database)).Handler()
+	before, err := database.QuizRating(rating.HumanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	best := rankedOpeningBody([]bg.Play{{From: 8, To: 5}, {From: 6, To: 5}})
+	worse := rankedOpeningBody([]bg.Play{{From: 13, To: 10}, {From: 24, To: 23}})
+	prev := before
+	cases := []struct {
+		name         string
+		body         map[string]any
+		wantRated    bool
+		wantAttempts int
+	}{
+		{name: "first best", body: best, wantRated: true, wantAttempts: 1},
+		{name: "same best again", body: best, wantRated: false, wantAttempts: 1},
+		{name: "different move same position", body: worse, wantRated: false, wantAttempts: 1},
+		{name: "different position", body: forcedRankedBody(t), wantRated: true, wantAttempts: 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := postAnalyze(t, h, mustJSON(t, tc.body), context.Background())
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status %d %s", rec.Code, rec.Body.Bytes())
+			}
+			resp := decodeAnalyze(t, rec)
+			if resp.Rating == nil || resp.RatingChange == nil || resp.Rated == nil || *resp.Rated != tc.wantRated {
+				t.Fatalf("rating=%v change=%v rated=%v, want rated %v", resp.Rating, resp.RatingChange, resp.Rated, tc.wantRated)
+			}
+			if tc.wantRated && tc.wantAttempts == 1 {
+				if *resp.RatingChange == 0 || *resp.Rating == prev {
+					t.Fatalf("first should change rating: %v %v (was %v)", *resp.Rating, *resp.RatingChange, prev)
+				}
+			}
+			if !tc.wantRated {
+				if *resp.RatingChange != 0 || math.Abs(*resp.Rating-prev) > 1e-9 {
+					t.Fatalf("repeat rating %v change %v, want unchanged %v", *resp.Rating, *resp.RatingChange, prev)
+				}
+			}
+			if n := countAttempts(t, database); n != tc.wantAttempts {
+				t.Fatalf("attempts %d, want %d", n, tc.wantAttempts)
+			}
+			stored, err := database.QuizRating(rating.HumanID)
+			if err != nil || math.Abs(stored-*resp.Rating) > 1e-9 {
+				t.Fatalf("stored %v response %v err %v", stored, *resp.Rating, err)
+			}
+			prev = *resp.Rating
+		})
+	}
+}
+
+func rankedOpeningBody(plays []bg.Play) map[string]any {
+	body := nestedOpening()
+	body["played"] = map[string]any{"plays": plays}
+	body["ranked"] = true
+	return body
 }
 
 func countAttempts(t *testing.T, database *db.DB) int {

@@ -521,6 +521,7 @@
       "grade",
       "loss",
       "rank",
+      "rated",
       "rating",
       "ratingChange"
     ]

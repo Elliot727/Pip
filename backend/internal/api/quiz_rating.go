@@ -69,18 +69,20 @@ func (s *Server) quizRating(w http.ResponseWriter, r *http.Request) {
 
 // gradeQuiz validates one graded answer, then updates the rating and writes
 // one attempt row. A nil store is the in-memory test server: it returns the
-// rating a new player would get and does not persist.
-func (s *Server) gradeQuiz(board bg.Board, notation string, loss, gap float64, choices int) (float64, float64, error) {
+// rating a new player would get and does not persist. rated is false when
+// this player already answered the same xgid+dice.
+func (s *Server) gradeQuiz(board bg.Board, notation string, loss, gap float64, choices int) (after, change float64, rated bool, err error) {
 	xgid := bg.EncodeXGID(&board)
 	dice := fmt.Sprintf("%d,%d", board.Dice[0], board.Dice[1])
 	if err := validateQuizGrade(xgid, dice, notation, loss, gap); err != nil {
-		return 0, 0, err
+		return 0, 0, false, err
 	}
 	difficulty := rating.PositionDifficulty(gap)
 	if s.Store == nil {
-		return rating.UpdateQuizRating(rating.DefaultQuizRating, difficulty, loss, choices)
+		after, change, err = rating.UpdateQuizRating(rating.DefaultQuizRating, difficulty, loss, choices)
+		return after, change, true, err
 	}
-	_, after, change, err := s.Store.RecordQuizAnswer(db.QuizAnswer{
+	_, after, change, rated, err = s.Store.RecordQuizAnswer(db.QuizAnswer{
 		PlayerID:   rating.HumanID,
 		XGID:       xgid,
 		Dice:       dice,
@@ -91,7 +93,7 @@ func (s *Server) gradeQuiz(board bg.Board, notation string, loss, gap float64, c
 	}, func(before float64) (float64, float64, error) {
 		return rating.UpdateQuizRating(before, difficulty, loss, choices)
 	})
-	return after, change, err
+	return after, change, rated, err
 }
 
 func validateQuizGrade(xgid, dice, move string, loss, gap float64) error {
