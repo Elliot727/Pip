@@ -74,6 +74,28 @@ Never `go test ./...` without `-short` (full suite ~10 minutes). Never `make tes
 7. One open PR per hot file.
 8. Grok models only. Do not write to Linear.
 
+## Review format
+
+Cloud agents cannot POST GitHub pull-request reviews (`POST /repos/{owner}/{repo}/pulls/{number}/reviews` returns **403**). The reviewer is the same identity that opened the PR (`cursor[bot]`); GitHub also rejects self-approval. Do not change GitHub token or app scopes to work around this (account-level).
+
+Post **one issue comment** instead of a GitHub review event. First line is the verdict; include the head SHA on its own line:
+
+```
+GROK REVIEW: APPROVE
+SHA: <head sha>
+```
+
+or
+
+```
+GROK REVIEW: CHANGES_REQUESTED
+SHA: <head sha>
+```
+
+`REVIEW: APPROVE` and `REVIEW: CHANGES_REQUESTED` are also accepted (`SHA:` still required). `GROK REVIEW: REQUEST CHANGES` matches existing swarm comments. SHA is the PR head (7+ hex chars). The coordinator merges only on **APPROVE** whose SHA equals the current PR head. Re-review after new commits.
+
+`.github/workflows/review-marker.yml` fails the PR check if the newest issue comment lacks that grammar.
+
 ## Hot files (one agent at a time)
 
 Copied from Linear on 2026-12-09. No GitHub PRs were open on these files then. One agent, one PR per file.
@@ -94,7 +116,7 @@ Copied from Linear on 2026-12-09. No GitHub PRs were open on these files then. O
 | `frontend/src/lib/api.ts` | HTTP client | PIP-134, 186 |
 | `README.md` | Product docs | PIP-52 — this ticket does not edit it |
 
-PIP-125 is this file only. Do not start other tickets in the same PR.
+PIP-125 created this file. PIP-126 owns the review-format section until it merges. Do not start other AGENTS.md tickets in the same PR.
 
 ## Recipes
 

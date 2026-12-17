@@ -1,0 +1,50 @@
+# PIP-126: parseable swarm review fallback.
+# Cloud agents cannot POST GitHub PR reviews (403; self-approval rejected).
+# Do not change GitHub token/app scopes. Do not fold this into ci.yml (PIP-52).
+name: review-marker
+
+on:
+  pull_request:
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  marker:
+    name: review-marker
+    if: github.event_name == 'pull_request' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Newest comment has a valid REVIEW line
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          comments=$(gh api --paginate "repos/${REPO}/issues/${PR}/comments")
+          n=$(printf '%s' "$comments" | jq 'length')
+          if [[ "$n" -eq 0 ]]; then
+            echo "review-marker: no issue comments on PR #${PR}"
+            echo "Post GROK REVIEW: APPROVE or GROK REVIEW: CHANGES_REQUESTED plus SHA: <head sha>."
+            exit 1
+          fi
+          body=$(printf '%s' "$comments" | jq -r '.[-1].body // empty')
+          first=$(printf '%s' "$body" | tr -d '\r' | sed -n '1p')
+          case "$first" in
+            'GROK REVIEW: APPROVE'|'GROK REVIEW: CHANGES_REQUESTED'|'GROK REVIEW: REQUEST CHANGES'|'REVIEW: APPROVE'|'REVIEW: CHANGES_REQUESTED'|'REVIEW: REQUEST CHANGES')
+              ;;
+            *)
+              echo "review-marker: newest comment first line is not a verdict: ${first}"
+              exit 1
+              ;;
+          esac
+          if ! printf '%s' "$body" | tr -d '\r' | grep -Eq '^SHA: [0-9a-fA-F]{7,}$'; then
+            echo "review-marker: newest comment has no SHA: <7+ hex> line"
+            exit 1
+          fi
+          echo "review-marker: ok (${first})"
