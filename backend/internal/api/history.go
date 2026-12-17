@@ -66,6 +66,9 @@ func parseHistoryQuery(v url.Values) (db.HistoryQuery, error) {
 			return db.HistoryQuery{}, fmt.Errorf("invalid minGrade %q: want top, good, doubtful, error, or blunder", raw)
 		}
 	}
+	if raw := strings.TrimSpace(v.Get("match")); raw != "" {
+		q.MatchID = raw
+	}
 	limit, err := parseListLimit(v.Get("limit"))
 	if err != nil {
 		return db.HistoryQuery{}, err

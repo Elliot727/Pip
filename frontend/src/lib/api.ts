@@ -570,6 +570,15 @@ export type HistorySummary = {
 		error: number;
 		blunder: number;
 	};
+	/** Persisted match this game belongs to. Money games omit it. */
+	match?: HistoryMatch;
+};
+
+export type HistoryMatch = {
+	id: string;
+	length: number;
+	scoreWhite: number;
+	scoreBlack: number;
 };
 
 export type HistoryListOpts = {
@@ -580,6 +589,7 @@ export type HistoryListOpts = {
 	from?: string;
 	to?: string;
 	minGrade?: HistoryGradeFilter;
+	match?: string;
 };
 
 export type HistoryListResponse = {
@@ -627,7 +637,7 @@ export type HistoryEvent = {
 	points?: number;
 };
 
-export type HistoryDetail = HistorySummary & {
+export type HistoryDetail = Omit<HistorySummary, 'match'> & {
 	/** Cube/match on the saved row when present. Gamelog v6 records cube grades on v5 cube/match events. */
 	cubeValue?: number;
 	cubeOwner?: string;
@@ -662,6 +672,7 @@ function historyQuery(opts: HistoryListOpts = {}): string {
 	if (opts.from) q.set('from', opts.from);
 	if (opts.to) q.set('to', opts.to);
 	if (opts.minGrade) q.set('minGrade', opts.minGrade);
+	if (opts.match) q.set('match', opts.match);
 	return q.toString();
 }
 

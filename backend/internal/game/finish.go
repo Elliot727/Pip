@@ -47,9 +47,9 @@ func (s *Store) Resign(id string, level int) (*Session, error) {
 // endGameLocked scores a finished game. Money games are saved and rated.
 // A match adds the stake to the winner. The next game starts in this same
 // session until someone reaches the match length. Caller holds mu.
-// Match history is not stored: the database row is the last game only,
-// written when the match ends. Glicko-2 waits for the match and then
-// applies every game as one rating period.
+// A match row is written at start and updated at end; the game row is still
+// the last game only (PIP-45 saves every game). Glicko-2 waits for the match
+// and then applies every game as one rating period.
 func (s *Store) endGameLocked(sess *Session) {
 	if sess.MatchLength <= 0 {
 		s.finishLocked(sess)

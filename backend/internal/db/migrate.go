@@ -18,7 +18,7 @@ import (
 //     already, so it is not wrapped in an extra transaction.
 //  4. Add a fixture in migrate_test.go that opens a DB at the previous
 //     version and asserts row counts and one value per touched table.
-const CurrentVersion = 1
+const CurrentVersion = 2
 
 // ErrDatabaseTooNew is returned when PRAGMA user_version is above CurrentVersion.
 var ErrDatabaseTooNew = errors.New("database was written by a newer Pip; update the binary or restore a backup")
@@ -30,10 +30,11 @@ type migration struct {
 }
 
 // migrations is the ordered schema chain. Version 1 is the baseline of every
-// helper that already ran on existing installs. PIP-42 and later schema
-// tickets append numbered steps after this; do not start those in this file.
+// helper that already ran on existing installs. Later schema tickets append
+// numbered steps after that.
 var migrations = []migration{
 	{1, "baseline", (*DB).applyBaseline},
+	{2, "persist-matches", (*DB).migratePersistMatches},
 }
 
 func (d *DB) migrate() error {

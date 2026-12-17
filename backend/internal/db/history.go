@@ -35,6 +35,7 @@ type HistoryQuery struct {
 	ToExclusive bool
 	HasTo       bool
 	MinGrade    string
+	MatchID     string
 	Limit       int
 	HasCursor   bool
 	CursorAt    int64
@@ -127,42 +128,51 @@ func (d *DB) scanHistory(q HistoryQuery, hasCursor bool, curAt int64, curID stri
 
 func historySQL(q HistoryQuery, hasCursor bool, curAt int64, curID string, batch int) (string, []any) {
 	var b strings.Builder
-	b.WriteString(`SELECT id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, ply_count, equity, open_w, open_b, result, source, moves
+	b.WriteString(`SELECT game.id, game.created_at, game.ended_at, game.status, game.bot_name, game.bot_level, game.first_side, game.winner, game.ply_count, game.equity, game.open_w, game.open_b, game.result, game.source, game.moves, "match".id, "match".length, "match".score_white, "match".score_black
 FROM game
-WHERE status IN ('finished', 'playing')`)
-	args := make([]any, 0, 8)
+LEFT JOIN "match" ON "match".id = game.match_id
+WHERE game.status IN ('finished', 'playing')`)
+	args := make([]any, 0, 9)
 	if q.BotLevel != 0 {
-		b.WriteString(` AND bot_level = ?`)
+		b.WriteString(` AND game.bot_level = ?`)
 		args = append(args, q.BotLevel)
 	}
 	switch q.Result {
 	case "win":
 		// Human side is file byte 14 (SQLite substr is 1-based): 2 = Black, else White.
-		b.WriteString(` AND result = '' AND ((` + sqlHumanIsBlack + ` AND winner = ?) OR (NOT (` + sqlHumanIsBlack + `) AND winner = ?))`)
+		b.WriteString(` AND game.result = '' AND ((` + sqlGameHumanIsBlack + ` AND game.winner = ?) OR (NOT (` + sqlGameHumanIsBlack + `) AND game.winner = ?))`)
 		args = append(args, int(gamelog.SideBlack), int(gamelog.SideWhite))
 	case "loss":
-		b.WriteString(` AND result = '' AND ((` + sqlHumanIsBlack + ` AND winner = ?) OR (NOT (` + sqlHumanIsBlack + `) AND winner = ?))`)
+		b.WriteString(` AND game.result = '' AND ((` + sqlGameHumanIsBlack + ` AND game.winner = ?) OR (NOT (` + sqlGameHumanIsBlack + `) AND game.winner = ?))`)
 		args = append(args, int(gamelog.SideWhite), int(gamelog.SideBlack))
 	case "resigned":
-		b.WriteString(` AND result = 'resigned'`)
+		b.WriteString(` AND game.result = 'resigned'`)
+	}
+	if q.MatchID != "" {
+		b.WriteString(` AND game.match_id = ?`)
+		args = append(args, q.MatchID)
 	}
 	if q.HasFrom {
-		b.WriteString(` AND created_at >= ?`)
+		b.WriteString(` AND game.created_at >= ?`)
 		args = append(args, q.From)
 	}
 	if q.HasTo {
 		if q.ToExclusive {
-			b.WriteString(` AND created_at < ?`)
+			b.WriteString(` AND game.created_at < ?`)
 		} else {
-			b.WriteString(` AND created_at <= ?`)
+			b.WriteString(` AND game.created_at <= ?`)
 		}
 		args = append(args, q.To)
 	}
 	if hasCursor {
-		b.WriteString(` AND (created_at < ? OR (created_at = ? AND id < ?))`)
+		b.WriteString(` AND (game.created_at < ? OR (game.created_at = ? AND game.id < ?))`)
 		args = append(args, curAt, curAt, curID)
 	}
-	b.WriteString(` ORDER BY created_at DESC, id DESC LIMIT ?`)
+	if q.MatchID != "" {
+		b.WriteString(` ORDER BY game.game_number ASC, game.id ASC LIMIT ?`)
+	} else {
+		b.WriteString(` ORDER BY game.created_at DESC, game.id DESC LIMIT ?`)
+	}
 	args = append(args, batch)
 	return b.String(), args
 }
@@ -172,8 +182,11 @@ func scanHistoryRow(rows *sql.Rows) (GameDetail, error) {
 	var ended sql.NullInt64
 	var first, winner int
 	var blob []byte
+	var matchID sql.NullString
+	var matchLen, scoreW, scoreB sql.NullInt64
 	if err := rows.Scan(&g.ID, &g.CreatedAt, &ended, &g.Status, &g.BotName, &g.BotLevel,
-		&first, &winner, &g.PlyCount, &g.Equity, &g.OpenW, &g.OpenB, &g.Result, &g.Source, &blob); err != nil {
+		&first, &winner, &g.PlyCount, &g.Equity, &g.OpenW, &g.OpenB, &g.Result, &g.Source, &blob,
+		&matchID, &matchLen, &scoreW, &scoreB); err != nil {
 		return GameDetail{}, err
 	}
 	if ended.Valid {
@@ -183,6 +196,14 @@ func scanHistoryRow(rows *sql.Rows) (GameDetail, error) {
 	g.First = sideName(first)
 	if winner != 0 {
 		g.Winner = sideName(winner)
+	}
+	if matchID.Valid {
+		g.GameSummary.Match = &MatchSummary{
+			ID:         matchID.String,
+			Length:     int(matchLen.Int64),
+			ScoreWhite: int(scoreW.Int64),
+			ScoreBlack: int(scoreB.Int64),
+		}
 	}
 	log, err := gamelog.Decode(blob)
 	if err != nil {
@@ -203,6 +224,7 @@ func scanHistoryRow(rows *sql.Rows) (GameDetail, error) {
 // sqlHumanIsBlack is true when gamelog header byte 14 is Black (2).
 // substr on a BLOB is 1-based, so byte offset 14 is index 15.
 const sqlHumanIsBlack = `substr(moves, 15, 1) = x'02'`
+const sqlGameHumanIsBlack = `substr(game.moves, 15, 1) = x'02'`
 
 func humanSideJSON(h uint8) string {
 	switch h {

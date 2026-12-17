@@ -392,3 +392,67 @@ type matchScore struct {
 	Game       int  `json:"game"`
 	Over       bool `json:"over"`
 }
+
+func TestHistoryShowsPersistedMatch(t *testing.T) {
+	_, h := newHandler(t)
+	st := bearOffLast(t, h, 3, 2, bg.CubeWhite, "gammon")
+	if st.Match == nil || !st.Match.Over {
+		t.Fatalf("want finished match, got %+v", st.Match)
+	}
+
+	hist := doJSON(t, h, http.MethodGet, "/api/v1/history", nil)
+	if hist.Code != http.StatusOK {
+		t.Fatalf("history %d %s", hist.Code, hist.Body.String())
+	}
+	var list struct {
+		Games []struct {
+			ID    string `json:"id"`
+			Match *struct {
+				ID         string `json:"id"`
+				Length     int    `json:"length"`
+				ScoreWhite int    `json:"scoreWhite"`
+				ScoreBlack int    `json:"scoreBlack"`
+			} `json:"match"`
+		} `json:"games"`
+	}
+	decodeJSON(t, hist, &list)
+	if len(list.Games) != 1 || list.Games[0].ID != st.ID || list.Games[0].Match == nil ||
+		list.Games[0].Match.ID != st.ID || list.Games[0].Match.Length != 3 ||
+		list.Games[0].Match.ScoreWhite != 4 || list.Games[0].Match.ScoreBlack != 0 {
+		t.Fatalf("history %+v", list.Games)
+	}
+
+	filtered := doJSON(t, h, http.MethodGet, "/api/v1/history?match="+st.ID, nil)
+	if filtered.Code != http.StatusOK {
+		t.Fatalf("filter %d %s", filtered.Code, filtered.Body.String())
+	}
+	decodeJSON(t, filtered, &list)
+	if len(list.Games) != 1 || list.Games[0].Match == nil || list.Games[0].Match.ID != st.ID {
+		t.Fatalf("match filter %+v", list.Games)
+	}
+}
+
+func TestHistoryMoneyGameHasNoMatch(t *testing.T) {
+	_, h := newHandler(t)
+	id := startQuietGame(t, h)
+	res := doJSON(t, h, http.MethodPost, "/api/v1/game/"+id+"/resign", map[string]int{"level": 1})
+	if res.Code != http.StatusOK {
+		t.Fatalf("resign %d %s", res.Code, res.Body.String())
+	}
+	hist := doJSON(t, h, http.MethodGet, "/api/v1/history", nil)
+	if hist.Code != http.StatusOK {
+		t.Fatalf("history %d %s", hist.Code, hist.Body.String())
+	}
+	var list struct {
+		Games []struct {
+			ID    string `json:"id"`
+			Match *struct {
+				ID string `json:"id"`
+			} `json:"match"`
+		} `json:"games"`
+	}
+	decodeJSON(t, hist, &list)
+	if len(list.Games) != 1 || list.Games[0].ID != id || list.Games[0].Match != nil {
+		t.Fatalf("money history %+v", list.Games)
+	}
+}

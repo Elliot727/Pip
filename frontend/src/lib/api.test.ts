@@ -162,6 +162,10 @@ describe('historyListPath filters', () => {
 			'/api/v1/history?limit=200&cursor=abc%2Bdef&bot=ply2-full&result=win&from=2026-01-05&to=2026-01-06&minGrade=blunder'
 		);
 	});
+
+	it('encodes match id', () => {
+		expect(historyListPath({ match: 'abc' })).toBe('/api/v1/history?match=abc');
+	});
 });
 
 describe('historyDetailsPath', () => {

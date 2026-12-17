@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { gradeMixDots, gradeMixTitle, historyResultLabel, historyRowMeta } from './historyRows';
+import {
+	gradeMixDots,
+	gradeMixTitle,
+	groupHistoryRows,
+	historyMatchLabel,
+	historyMatchMeta,
+	historyResultLabel,
+	historyRowMeta
+} from './historyRows';
+import type { HistorySummary } from './api';
 
 describe('historyResultLabel', () => {
 	it('keeps You won / Bot won for a finished checker game', () => {
@@ -64,5 +73,36 @@ describe('gradeMixDots', () => {
 	it('is empty when counts are missing or all zero', () => {
 		expect(gradeMixDots(undefined)).toEqual([]);
 		expect(gradeMixDots({ top: 0, good: 0, doubtful: 0, error: 0, blunder: 0 })).toEqual([]);
+	});
+});
+
+describe('groupHistoryRows', () => {
+	const money: HistorySummary = {
+		id: 'g1',
+		createdAt: 1,
+		status: 'finished',
+		botName: 'Basic',
+		botLevel: 2,
+		first: 'white',
+		plyCount: 4,
+		equity: 0,
+		openW: 3,
+		openB: 1
+	};
+	const match = { id: 'm1', length: 7, scoreWhite: 7, scoreBlack: 3 };
+	const matched: HistorySummary = { ...money, id: 'g2', match };
+
+	it('leaves money games ungrouped', () => {
+		expect(groupHistoryRows([money])).toEqual([{ kind: 'game', game: money }]);
+	});
+
+	it('puts a match header above its games', () => {
+		expect(groupHistoryRows([matched, money])).toEqual([
+			{ kind: 'match', match },
+			{ kind: 'game', game: matched },
+			{ kind: 'game', game: money }
+		]);
+		expect(historyMatchLabel(match)).toBe('Match to 7');
+		expect(historyMatchMeta(match)).toBe('7–3');
 	});
 });

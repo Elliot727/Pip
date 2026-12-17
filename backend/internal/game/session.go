@@ -61,8 +61,9 @@ type Session struct {
 	// It stays on the session: the game table has no points column.
 	Points int `json:"-"`
 
-	// MatchLength 0 is a money game. The score, Crawford flag, and game number
-	// live on the session only. Nothing here is written to the database.
+	// MatchLength 0 is a money game. Score, Crawford, and game number also live
+	// on a persisted match row (PIP-42). The game table still stores the last
+	// game only until PIP-45.
 	MatchLength  int  `json:"-"`
 	ScoreWhite   int  `json:"-"`
 	ScoreBlack   int  `json:"-"`
