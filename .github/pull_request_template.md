@@ -34,3 +34,16 @@ None
 ## Blocked by / conflicts
 
 None
+
+### Swarm review
+
+Cloud agents cannot submit GitHub PR reviews (HTTP 403). The reviewer is the same identity that opened the PR, so GitHub also rejects self-approval. Do not change token or app scopes.
+
+Reviewer posts **one issue comment** (not a GitHub review event). First line and SHA:
+
+```
+GROK REVIEW: APPROVE
+SHA: <head sha>
+```
+
+or `GROK REVIEW: CHANGES_REQUESTED` plus `SHA:`. `REVIEW: APPROVE` is also accepted. Coordinator merges only on APPROVE whose SHA equals the PR head.
