@@ -33,6 +33,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - Saved-game quiz from your own or the bots' past decisions, with an optional skill tag
 - Drill mode using a browser-local blunder bank scheduled with FSRS-4.5, with a card list, tag filter, delete, and JSON backup
 - `go run ./cmd/seedquiz` keeps contact and two-sided races; one-sided bear-offs are dropped as trivia
+- `go run ./cmd/seedcube` fills the cube trainer bank (`double` and `take`); the same `-seed` is the same rows
 - **Openings** in the more menu (`/openings`) drills the 15 non-double money-play rolls. The book lives in Go (`GET /api/v1/trainer/opening`)
 - Cube trainer API: `GET /api/v1/quiz/next?kind=cube` then `POST /api/v1/quiz/answer` with `no-double` / `double` / `take` / `drop`. Next never returns the market. Beavers stay rejected
 
@@ -235,6 +236,18 @@ go run ./cmd/importquiz positions.jsonl
 ```
 
 Illegal XGIDs are rejected. A duplicate xgid+dice with an empty family is skipped. A duplicate with a theme family (`holding`, `backgame`, `prime`, `blitz`, `race`, `opening`) updates family and tier so import can tag a seedquiz row. `GET /api/v1/quiz/next?source=ranked&family=holding` returns 204 when that pack is empty. Imported `source` is stored so seedquiz rows can be deactivated later.
+
+`go run ./cmd/exportquiz` dumps that ranked bank as the same JSONL (`xgid`, `dice` as `[d1,d2]`, `family`, `source`, `tier`), ordered by id. Default is stdout; `-out file.jsonl` writes a file. Filters: `-family`, `-tier`, `-source`. Inactive rows are skipped unless `-include-inactive`. Summary counts go to stderr.
+
+The cube trainer bank (`quiz_cube_position`) is a separate command. Same `-db` default (`PIP_DB` or `~/.pip/pip.db`). `-seed` is deterministic (default `20261114`). `-double N` and `-take N` default to 200 each. Optional `-in file.jsonl` of `{"xgid","prompt"}` researched positions. Every stored XGID is pre-roll (dice `00`). Duplicate `(xgid, prompt)` is ignored, so reruns add nothing. After seeding, `GET /api/v1/quiz/next?kind=cube` returns a position instead of 204.
+
+```bash
+cd backend
+go run ./cmd/seedcube
+# same as:
+go run ./cmd/seedcube -seed 20261114 -double 200 -take 200
+go run ./cmd/seedcube -in cube-positions.jsonl
+```
 
 ### Calibrating bot ratings
 
