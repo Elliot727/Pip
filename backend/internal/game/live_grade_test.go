@@ -59,10 +59,10 @@ func TestApplyHumanLastGradeUsesPly1Engine(t *testing.T) {
 		t.Fatal(err)
 	}
 	var payload struct {
-		Engine     string  `json:"engine"`
-		Rank       int     `json:"rank"`
-		StaticRank int     `json:"staticRank"`
-		SearchRank int     `json:"searchRank"`
+		Engine     string `json:"engine"`
+		Rank       int    `json:"rank"`
+		StaticRank int    `json:"staticRank"`
+		SearchRank int    `json:"searchRank"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		t.Fatal(err)
