@@ -425,18 +425,14 @@
 	});
 
 	$effect(() => {
-		reducedMotion = prefersReducedMotion();
-		if (typeof window.matchMedia !== 'function') return;
+		if (!window.matchMedia) return;
 		const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+		reducedMotion = mq.matches;
 		const sync = () => {
 			reducedMotion = mq.matches;
 		};
-		if (typeof mq.addEventListener === 'function') {
-			mq.addEventListener('change', sync);
-			return () => mq.removeEventListener('change', sync);
-		}
-		mq.addListener(sync);
-		return () => mq.removeListener(sync);
+		mq.addEventListener('change', sync);
+		return () => mq.removeEventListener('change', sync);
 	});
 
 	// Smooth arc flight aimed at real stack slots (no center snap on land)

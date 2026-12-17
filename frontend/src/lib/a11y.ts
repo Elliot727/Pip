@@ -2,7 +2,6 @@
 
 import type { Play } from './api';
 import type { Side } from './boardLogic';
-import { gradeWord } from './grades';
 
 const FOCUSABLE =
 	'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -47,40 +46,27 @@ export function diceLiveText(
 	return `${who} ${faces[0]} and ${faces[1]}${usedBit}`;
 }
 
-function slashPlay(play: Play): string {
-	const from = play.from === 0 ? 'bar' : String(play.from);
-	const to = play.to === 0 ? 'off' : String(play.to);
-	return `${from}/${to}`;
-}
-
-function andList(items: string[]): string {
-	if (items.length <= 1) return items[0] ?? '';
-	if (items.length === 2) return `${items[0]} and ${items[1]}`;
-	return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
-
 /** Screen-reader line after a bot turn. `side` is the mover; notation is absolute points. */
 export function botMoveLiveText(plays: Play[], side: Side, hits: number[]): string {
 	void side;
 	if (!plays.length) return 'Bot passed';
-	const moves = plays.map(slashPlay).join(' ');
-	const hitPts = hits.filter((p) => p > 0);
-	if (!hitPts.length) return `Bot played ${moves}`;
-	return `Bot played ${moves}, hits on ${andList(hitPts.map(String))}`;
+	const moves = plays.map((p) => `${p.from || 'bar'}/${p.to || 'off'}`).join(' ');
+	const hit = hits.filter((n) => n > 0);
+	if (!hit.length) return `Bot played ${moves}`;
+	const pts = hit.length === 2 ? `${hit[0]} and ${hit[1]}` : hit.join(', ');
+	return `Bot played ${moves}, hits on ${pts}`;
 }
 
 /** Screen-reader line for the live grade. `lossMilli` is equity loss ×1000. */
 export function gradeLiveText(label: string, lossMilli: number): string {
-	const word = gradeWord(label.toLowerCase());
+	const word = label ? label[0].toUpperCase() + label.slice(1).toLowerCase() : 'Blunder';
 	if (label.toLowerCase() === 'top' || !(lossMilli > 0)) return word;
 	return `${word}, lost ${(lossMilli / 1000).toFixed(3)}`;
 }
 
 export function prefersReducedMotion(win?: Window): boolean {
-	const w = win ?? (typeof window === 'undefined' ? undefined : window);
-	if (!w || typeof w.matchMedia !== 'function') return false;
 	try {
-		return w.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		return (win ?? window).matchMedia('(prefers-reduced-motion: reduce)').matches;
 	} catch {
 		return false;
 	}

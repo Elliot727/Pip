@@ -211,21 +211,12 @@
 	const GRADE_FADE_MS = 400;
 	let liveAnnounce = $state('');
 
-	function announceLive(text: string) {
-		if (!text) return;
-		liveAnnounce = text;
-	}
-
 	function hitPoints(board: LocalBoard, plays: Play[], side: 'white' | 'black'): number[] {
 		const hits: number[] = [];
+		const blot = side === 'white' ? -1 : 1;
 		let b = board;
 		for (const p of plays) {
-			if (
-				p.to !== 0 &&
-				((side === 'white' && b.points[p.to] === -1) || (side === 'black' && b.points[p.to] === 1))
-			) {
-				hits.push(p.to);
-			}
+			if (p.to && b.points[p.to] === blot) hits.push(p.to);
 			b = applyPlay(b, p, side);
 		}
 		return hits;
@@ -253,7 +244,7 @@
 		clearGradeTimer();
 		gradeFading = false;
 		applyGradePin(pinLiveGrade({ grade: shownGrade ?? null, matchGame: gradeMatchGame }, g, matchGame));
-		if (g) announceLive(gradeLiveText(g.label, Math.round(g.loss * 1000)));
+		if (g) liveAnnounce = gradeLiveText(g.label, Math.round(g.loss * 1000));
 	}
 
 	function dismissGrade() {
@@ -897,10 +888,10 @@
 			if (turn.plays?.length) {
 				const hits = hitPoints(board, turn.plays, liveBot);
 				board = await playSequence(turn.plays, liveBot, board);
-				announceLive(botMoveLiveText(turn.plays, liveBot, hits));
+				liveAnnounce = botMoveLiveText(turn.plays, liveBot, hits);
 			} else {
 				await holdLivePass('bot');
-				announceLive(botMoveLiveText([], liveBot, []));
+				liveAnnounce = botMoveLiveText([], liveBot, []);
 			}
 			if (trainerOpen) return board;
 		}
@@ -2077,18 +2068,10 @@
 	}
 	.sr-live {
 		position: fixed;
-		grid-row: 1;
-		grid-column: 1;
-		left: 0;
-		top: 0;
+		clip: rect(0, 0, 0, 0);
 		width: 1px;
 		height: 1px;
-		padding: 0;
-		margin: -1px;
 		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
-		white-space: nowrap;
-		border: 0;
 		pointer-events: none;
 	}
 
