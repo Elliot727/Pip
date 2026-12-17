@@ -237,6 +237,8 @@ go run ./cmd/seedquiz
 
 This adds a reproducible starting bank (500 core and 500 advanced positions by default) from legal self-play positions scored by the same static evaluator used for grading. Only contact and two-sided races are kept. It is safe to re-run. Those rows are stored with `source=seedquiz`.
 
+`-classify` tags new `source=seedquiz` rows with a game-plan family (`holding`, `backgame`, `prime`, `blitz`, `race`, `opening`) when the classifier is sure. `-classify-existing` retags rows where `family` is empty and `source` is `seedquiz`. Neither overwrites a non-empty family. Either flag prints a family histogram at the end.
+
 Researched positions are JSONL (`xgid`, `dice`, `family`, `source`, optional `best` / `tier`):
 
 ```bash
