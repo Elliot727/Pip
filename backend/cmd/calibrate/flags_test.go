@@ -72,6 +72,26 @@ func TestCalibFlagsMatchRejected(t *testing.T) {
 	}
 }
 
+func TestCalibFlagsWritePriorsDumpOnly(t *testing.T) {
+	c, err := parseCalib(t, "-write-priors", "ladder_calibrated.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.WritePriors != "ladder_calibrated.json" {
+		t.Fatalf("path %q", c.WritePriors)
+	}
+	if !dumpPriorsOnly(c) {
+		t.Fatal("write-priors alone should dump without playing")
+	}
+	run, err := parseCalib(t, "-reset", "-write-priors", "out.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dumpPriorsOnly(run) {
+		t.Fatal("-reset -write-priors should still calibrate")
+	}
+}
+
 func TestCalibFlagsQuickOverrides(t *testing.T) {
 	c, err := parseCalib(t, "-quick", "-n", "200", "-rollout")
 	if err != nil {
