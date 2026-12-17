@@ -317,3 +317,5 @@ All routes are registered in `backend/internal/api/server.go`.
 ## Further reading
 
 See [`IDEA.md`](./IDEA.md) for the full product vision, domain model, and design decisions.
+
+See [`docs/GLOSSARY.md`](./docs/GLOSSARY.md) for domain terms and the code that owns each number.
