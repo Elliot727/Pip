@@ -171,6 +171,8 @@ Do not set `VITE_API_URL` for that recipe. Details are in `frontend/README.md`.
 
 Run `make precheck` (`scripts/precheck.sh`). It checks only what changed: `gofmt -l`, `go vet`, and `go test -short` for touched Go packages and the packages that import them; vitest `related` plus `npm run check` for frontend edits. Docs-only changes skip those suites. It never runs Go tests without `-short`. Use `--base REF` to pick the merge base. An opt-in pre-push hook is documented in the script header. `PRECHECK_FULL=1` runs `make check`.
 
+Dependabot opens weekly grouped minor/patch PRs for Go (`backend/`), npm (`frontend/`), and GitHub Actions; the swarm reviews them like any other PR.
+
 ### Other make targets
 
 | Target | What it does |
