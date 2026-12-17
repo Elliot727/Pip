@@ -1,6 +1,6 @@
 # Domain glossary
 
-Short definitions with pointers to the code that owns the number. Copied from `origin/main` at commit `1fc0ac508dd95d31ce009c8cc632c2f44e4709e5`. Grade thresholds must match `bg.GradeBands` at that commit.
+Short definitions with pointers to the code that owns the number. Copied from `origin/main` at commit `65700fb60dfb44e9c634b7e5adda91777fead118`. Grade thresholds must match `bg.GradeBands` at that commit.
 
 ## Position and rules
 
@@ -38,7 +38,7 @@ Pointer: `backend/internal/bg/cube.go` (`CrawfordNow`)
 
 After the Crawford game, while someone is still one-away. The cube is live again. Live play latches this so `CrawfordNow` is not asked again.
 
-Pointer: `backend/internal/bg/cube.go` (`CrawfordNow`); live latch in `backend/internal/game/session.go`
+Pointers: `backend/internal/bg/cube.go` (`CrawfordNow`); live fields in `backend/internal/game/session.go`; latch in `backend/internal/game/finish.go`
 
 ### Jacoby
 
@@ -50,7 +50,7 @@ Pointers: `backend/internal/bg/cube.go` (`Jacoby`, `MoneyPoints`), `backend/inte
 
 Money-only: the taker may redouble immediately to 4×. XGID rules bit 1 (`RuleBeavers = 2`). Live play rejects beavers unless that bit is set on an imported position.
 
-Pointer: `backend/internal/bg/cube.go` (`Beavers`, `offerBeaver`); live reject in `backend/internal/game/cube.go`
+Pointer: `backend/internal/bg/cube.go` (`Beavers`, `OfferDouble`); live reject in `backend/internal/game/cube.go`
 
 ### Gammon
 
@@ -122,7 +122,7 @@ Pointer: `backend/internal/bg/analyze.go` (`MoveAnalysis.Rank`)
 
 ### Grade bands
 
-Canonical move-grade table, best first. A loss **strictly below** `MaxLoss` takes that label. Blunder has no ceiling (`MaxLoss` nil). Copied from `bg.GradeBands` at `1fc0ac508dd95d31ce009c8cc632c2f44e4709e5`:
+Canonical move-grade table, best first. A loss **strictly below** `MaxLoss` takes that label. Blunder has no ceiling (`MaxLoss` nil). Copied from `bg.GradeBands` at `65700fb60dfb44e9c634b7e5adda91777fead118`:
 
 | Label | MaxLoss |
 | --- | --- |
@@ -136,17 +136,23 @@ Also served by `GET /api/v1/config/grades`. Frontend mirror: `GRADE_BANDS`.
 
 Pointers: `backend/internal/bg/analyze.go`, `backend/internal/api/server.go`, `frontend/src/lib/grades.ts`
 
+### Cube grade
+
+Same five `GradeBands` on cube actions (double, take, drop, no-double). v6 cube events store decision/best, equities, and milli-loss.
+
+Pointer: `backend/internal/gamelog/format.go` (kinds 4–7)
+
 ### Checker PR
 
 Average equity loss on **checker decisions**, ×1000 (lower is better). `career.pr = avgLoss * 1000`. Not match performance rating and not per-game equity.
 
-Pointers: `frontend/src/lib/analytics.ts` (`careerFromDetails`), `frontend/src/lib/components/HistoryPanel.svelte`
+Pointers: `frontend/src/lib/analytics.ts` (`careerFromDetails`), `frontend/src/lib/components/history/HistoryInsights.svelte`
 
 ### Roll luck
 
 Best play for the actual roll minus the 36-outcome expectation of the best play. Stored as `luckMilli` on turn events.
 
-Pointer: `backend/internal/bg/analyze.go` (`AnalyzeMove`, `RollLuck`)
+Pointer: `backend/internal/bg/analyze.go` (`AnalyzeMove`, `MoveAnalysis.RollLuck`)
 
 ### Coach tags
 
@@ -200,9 +206,9 @@ Pointers: `frontend/src/lib/fsrs.ts` (`lapses`), `frontend/src/lib/blunderBank.t
 
 ### Drill
 
-Playing due blunder-bank cards on the live board (`drillBank` / `dueCards`). Not the ranked quiz.
+Playing due blunder-bank cards on the live board (`drillBank` in `+page.svelte` / `dueCards`). Not the ranked quiz.
 
-Pointers: `frontend/src/lib/blunderBank.ts`, `frontend/src/routes/+page.svelte`
+Pointers: `frontend/src/lib/blunderBank.ts` (`dueCards`), `frontend/src/routes/+page.svelte`
 
 ## Ratings
 
@@ -246,9 +252,15 @@ Pointers: `backend/internal/rating/quiz.go`, `backend/internal/rating/glicko2.go
 
 ### Gamelog (`PIP1`)
 
-Binary recording, magic `PIP1`, versions 1–6. 16-byte header: bytes 10–13 are analysis, match length, score White, score Black; bytes 14–15 unused. Old versions still decode. Current write version is 6.
+Binary recording, magic `PIP1`, versions 1–6. 16-byte header: bytes 10–13 are analysis, match length, score White, score Black; **byte 14 is human colour** (PIP-131); byte 15 unused. The AGENTS.md Gamelog bump recipe still says bytes 14–15 unused — that is stale (PIP-126 owns AGENTS.md). Old versions still decode. Current write version is 6.
 
-Pointer: `backend/internal/gamelog/format.go`
+Pointers: `backend/internal/gamelog/format.go`, `backend/internal/game/record.go`; stale recipe in `AGENTS.md`
+
+### Human side
+
+Who the human played, stored in gamelog header **byte 14**: `0` unknown (legacy, treat as White), `1` White, `2` Black. No version bump. Analytics, blunder bank, coach, and History use `EffectiveHumanSide` / `humanSideOf` — not `ev.side === 1`. Imports persist `0`. JSON on history rows is `"white"` / `"black"`.
+
+Pointers: `backend/internal/gamelog/format.go` (`HumanSide`, `EffectiveHumanSide`), `frontend/src/lib/humanSide.ts` (`humanSideOf`, `isHumanEventSide`)
 
 ### Event kinds
 
