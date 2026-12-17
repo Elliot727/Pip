@@ -60,7 +60,11 @@ func TestOpenFreshDatabaseSetsBaselineVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer database.Close()
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if database.MigrationSteps() != db.CurrentVersion {
 		t.Fatalf("steps %d, want %d", database.MigrationSteps(), db.CurrentVersion)
 	}
@@ -78,7 +82,9 @@ func TestOpenPersistMatchesFromV1(t *testing.T) {
 	seedLegacySchema(t, path)
 	sqlDB := openRawMigrate(t, path)
 	_, err := sqlDB.Exec(`PRAGMA user_version = 1`)
-	sqlDB.Close()
+	if cerr := sqlDB.Close(); cerr != nil {
+		t.Fatal(cerr)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +93,11 @@ func TestOpenPersistMatchesFromV1(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer database.Close()
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if database.MigrationSteps() != 1 {
 		t.Fatalf("steps %d, want 1", database.MigrationSteps())
 	}
@@ -101,7 +111,11 @@ func TestOpenPersistMatchesFromV1(t *testing.T) {
 	mustHaveColumn(t, path, "game", "match_id")
 	mustHaveColumn(t, path, "game", "game_number")
 	raw := openRawMigrate(t, path)
-	defer raw.Close()
+	t.Cleanup(func() {
+		if err := raw.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	var n int
 	if err := raw.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='match'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("match table n=%d err %v", n, err)

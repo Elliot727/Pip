@@ -129,7 +129,7 @@
 	<p class="muted">{hasFilters ? 'No games match these filters.' : 'No finished games yet. Complete a game, or import an XGID dump, to see it here.'}</p>
 {:else if showRows}
 	<ul class="list">
-		{#each groupHistoryRows(games) as item}
+		{#each groupHistoryRows(games) as item (item.kind === 'match' ? 'm:' + item.match.id : item.game.id)}
 			{#if item.kind === 'match'}
 				<li>
 					<div class="row">
@@ -147,7 +147,7 @@
 						<span class="meta">{historyRowMeta(g)}</span>
 						{#if mix.length}
 							<span class="row-mix" title={gradeMixTitle(mix)}>
-								{#each mix as band}
+								{#each mix as band (band.key)}
 									<i class={band.key} title="{band.label}: {band.count}"></i>
 								{/each}
 							</span>
