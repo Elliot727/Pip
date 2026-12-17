@@ -41,6 +41,7 @@ type analyzeResponse struct {
 	PlayedIndex  *int               `json:"playedIndex,omitempty"`
 	Rating       *float64           `json:"rating,omitempty"`
 	RatingChange *float64           `json:"ratingChange,omitempty"`
+	Rated        *bool              `json:"rated,omitempty"`
 	// equityGap is the best-to-second-best equity gap before any limit cut.
 	equityGap float64 `json:"-"`
 	// choices is the number of legal moves before any limit cut.
@@ -147,13 +148,14 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 		}
 		if ranked && played != nil && res.resp.PlayedIndex != nil {
 			playedLine := res.resp.Candidates[*res.resp.PlayedIndex]
-			next, change, err := s.gradeQuiz(board, playedLine.Notation, playedLine.Loss, res.resp.equityGap, res.resp.choices)
+			next, change, rated, err := s.gradeQuiz(board, playedLine.Notation, playedLine.Loss, res.resp.equityGap, res.resp.choices)
 			if err != nil {
 				writeErr(w, quizStatus(err), err.Error())
 				return
 			}
 			res.resp.Rating = &next
 			res.resp.RatingChange = &change
+			res.resp.Rated = &rated
 		}
 		w.Header().Set(pipCacheHeader, res.cache)
 		writeJSON(w, http.StatusOK, res.resp)

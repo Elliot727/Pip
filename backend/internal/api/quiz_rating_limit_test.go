@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/game"
 	"github.com/Elliot727/pip-backend/internal/rating"
@@ -92,11 +93,13 @@ func TestQuizRatingLimit(t *testing.T) {
 
 func recordQuizMoves(t *testing.T, database *db.DB, moves ...string) {
 	t.Helper()
-	xgid := quizOpeningXGID()
-	for _, move := range moves {
-		_, _, _, err := database.RecordQuizAnswer(db.QuizAnswer{
+	for i, move := range moves {
+		b := bg.NewStartingBoard()
+		b.Turn = bg.White
+		b.ScoreWhite = i
+		_, _, _, rated, err := database.RecordQuizAnswer(db.QuizAnswer{
 			PlayerID:   rating.HumanID,
-			XGID:       xgid,
+			XGID:       bg.EncodeXGID(&b),
 			Dice:       "3,1",
 			Move:       move,
 			Loss:       0,
@@ -105,8 +108,8 @@ func recordQuizMoves(t *testing.T, database *db.DB, moves ...string) {
 		}, func(before float64) (float64, float64, error) {
 			return rating.UpdateQuizRating(before, rating.DefaultQuizRating, 0, 2)
 		})
-		if err != nil {
-			t.Fatal(err)
+		if err != nil || !rated {
+			t.Fatalf("record %s rated=%v err %v", move, rated, err)
 		}
 	}
 }

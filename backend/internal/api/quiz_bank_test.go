@@ -80,7 +80,7 @@ func TestQuizAnswerPersistsOnlyBankPositions(t *testing.T) {
 	if err := json.Unmarshal(banked.Body.Bytes(), &rated); err != nil {
 		t.Fatal(err)
 	}
-	if rated.Rank != 1 || rated.Rating == nil || rated.RatingChange == nil || *rated.RatingChange == 0 || *rated.Rating == before {
+	if rated.Rank != 1 || rated.Rating == nil || rated.RatingChange == nil || *rated.RatingChange == 0 || *rated.Rating == before || rated.Rated == nil || !*rated.Rated {
 		t.Fatalf("bank grade %+v, before %v", rated, before)
 	}
 	if n := countAttempts(t, database); n != 1 {
@@ -102,18 +102,21 @@ func TestQuizAnswerPersistsOnlyBankPositions(t *testing.T) {
 	if err := json.Unmarshal(matched.Body.Bytes(), &again); err != nil {
 		t.Fatal(err)
 	}
-	if again.Rating == nil || again.RatingChange == nil {
-		t.Fatalf("xgid match did not rate: %+v", again)
+	if again.Rating == nil || again.RatingChange == nil || *again.RatingChange != 0 || again.Rated == nil || *again.Rated {
+		t.Fatalf("repeat xgid match %+v", again)
 	}
-	if n := countAttempts(t, database); n != 2 {
-		t.Fatalf("attempts %d, want 2", n)
+	if math.Abs(*again.Rating-afterID) > 1e-9 {
+		t.Fatalf("repeat rating %v, want unchanged %v", *again.Rating, afterID)
+	}
+	if n := countAttempts(t, database); n != 1 {
+		t.Fatalf("attempts %d, want 1", n)
 	}
 	afterMatch, err := database.QuizRating(rating.HumanID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if math.Abs(afterMatch-*again.Rating) > 1e-9 || afterMatch == afterID {
-		t.Fatalf("stored %v, response %v, previous %v", afterMatch, *again.Rating, afterID)
+	if math.Abs(afterMatch-afterID) > 1e-9 {
+		t.Fatalf("stored %v, want unchanged %v", afterMatch, afterID)
 	}
 }
 
@@ -142,12 +145,14 @@ func TestQuizRatingEndpoint(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = database.Close() })
-		xgid := quizOpeningXGID()
-		record := func(move string, loss float64) {
+		record := func(score int, move string, loss float64) {
 			t.Helper()
-			_, _, _, err := database.RecordQuizAnswer(db.QuizAnswer{
+			b := bg.NewStartingBoard()
+			b.Turn = bg.White
+			b.ScoreWhite = score
+			_, _, _, rated, err := database.RecordQuizAnswer(db.QuizAnswer{
 				PlayerID:   rating.HumanID,
-				XGID:       xgid,
+				XGID:       bg.EncodeXGID(&b),
 				Dice:       "3,1",
 				Move:       move,
 				Loss:       loss,
@@ -156,12 +161,12 @@ func TestQuizRatingEndpoint(t *testing.T) {
 			}, func(before float64) (float64, float64, error) {
 				return rating.UpdateQuizRating(before, rating.DefaultQuizRating, loss, 2)
 			})
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || !rated {
+				t.Fatalf("record %s rated=%v err %v", move, rated, err)
 			}
 		}
-		record("8/5 6/5", 0)
-		record("13/10 24/23", 0.05)
+		record(0, "8/5 6/5", 0)
+		record(1, "13/10 24/23", 0.05)
 
 		rec := doJSON(t, New(game.NewStore(database)).Handler(), http.MethodGet, "/api/v1/quiz/rating", nil)
 		if rec.Code != http.StatusOK {

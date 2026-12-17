@@ -229,7 +229,7 @@ describe('analyze helpers', () => {
 		expect(quizRatingText(undefined, 16.4)).toBe('');
 		expect(quizRatingText(1516.4, 16.4)).toBe(' · rating 1516.4 (+16.4)');
 		expect(quizRatingText(1482, -18)).toBe(' · rating 1482.0 (-18.0)');
-		expect(quizRatingText(1500, 0)).toBe(' · rating 1500.0 (+0.0)');
+		expect(quizRatingText(1500, 0)).toBe('');
 		// quizHudCopy uses "1516.4 · +16.4". A quiz-page regex on that HUD
 		// shape would still pass if this suffix vanished.
 		expect(quizRatingText(1516.4, 16.4)).not.toBe('1516.4 · +16.4');

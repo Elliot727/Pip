@@ -545,59 +545,83 @@ func (d *DB) QuizRating(playerID string) (float64, error) {
 	return rating, nil
 }
 
+// quizAttemptExists is true when this player already has a row for xgid+dice
+// (any move). Used to stop rating the same position twice.
+func quizAttemptExists(tx *sql.Tx, playerID, xgid, dice string) (bool, error) {
+	var n int
+	err := tx.QueryRow(`
+SELECT COUNT(*) FROM quiz_attempt WHERE player_id=? AND xgid=? AND dice=?
+`, playerID, xgid, dice).Scan(&n)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // RecordQuizAnswer updates the quiz rating and inserts one attempt row in the
 // same transaction. apply computes the new rating from the rating read inside
 // the transaction. A failure leaves both unchanged.
-func (d *DB) RecordQuizAnswer(a QuizAnswer, apply func(before float64) (float64, float64, error)) (before, after, change float64, err error) {
+//
+// A second answer with the same player_id, xgid, and dice (any move) does not
+// change the rating, does not insert another attempt, and returns rated=false
+// with change 0.
+func (d *DB) RecordQuizAnswer(a QuizAnswer, apply func(before float64) (float64, float64, error)) (before, after, change float64, rated bool, err error) {
 	if a.PlayerID == "" || a.XGID == "" || a.Dice == "" || a.Move == "" || apply == nil {
-		return 0, 0, 0, fmt.Errorf("invalid quiz attempt")
+		return 0, 0, 0, false, fmt.Errorf("invalid quiz attempt")
 	}
 	tx, err := d.sql.Begin()
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	err = tx.QueryRow(`SELECT quiz_rating FROM rating WHERE id=?`, a.PlayerID).Scan(&before)
 	if err == sql.ErrNoRows {
-		return 0, 0, 0, fmt.Errorf("player not found: %s", a.PlayerID)
+		return 0, 0, 0, false, fmt.Errorf("player not found: %s", a.PlayerID)
 	}
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, false, err
+	}
+	dup, err := quizAttemptExists(tx, a.PlayerID, a.XGID, a.Dice)
+	if err != nil {
+		return 0, 0, 0, false, err
+	}
+	if dup {
+		return before, before, 0, false, nil
 	}
 	after, change, err = apply(before)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, false, err
 	}
 	res, err := tx.Exec(`UPDATE rating SET quiz_rating=? WHERE id=?`, after, a.PlayerID)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, false, err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, false, err
 	}
 	if n != 1 {
-		return 0, 0, 0, fmt.Errorf("quiz rating was not updated")
+		return 0, 0, 0, false, fmt.Errorf("quiz rating was not updated")
 	}
 	res, err = tx.Exec(`
 INSERT INTO quiz_attempt (player_id, played_at, xgid, dice, move, equity_loss, rating_before, rating_after)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `, a.PlayerID, time.Now().Unix(), a.XGID, a.Dice, a.Move, a.Loss, before, after)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, false, err
 	}
 	n, err = res.RowsAffected()
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, false, err
 	}
 	if n != 1 {
-		return 0, 0, 0, fmt.Errorf("quiz attempt was not logged")
+		return 0, 0, 0, false, fmt.Errorf("quiz attempt was not logged")
 	}
 	if err = tx.Commit(); err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, false, err
 	}
-	return before, after, change, nil
+	return before, after, change, true, nil
 }
 
 // ListQuizAttempts returns a player's attempts, oldest first.

@@ -24,9 +24,9 @@ export type AnalysisView = {
 	ratingChange?: number;
 };
 
-/** Plain text for a graded answer. Empty when this response did not rate it. */
+/** Plain text for a graded answer. Empty when this response did not rate it, or the rating did not change. */
 export function quizRatingText(rating?: number, change?: number): string {
-	if (typeof rating !== 'number' || typeof change !== 'number') return '';
+	if (typeof rating !== 'number' || typeof change !== 'number' || change === 0) return '';
 	const sign = change >= 0 ? '+' : '';
 	return ` · rating ${rating.toFixed(1)} (${sign}${change.toFixed(1)})`;
 }

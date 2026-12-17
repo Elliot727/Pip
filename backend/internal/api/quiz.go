@@ -27,6 +27,7 @@ type quizAnswerRequest struct {
 
 // quizAnswerResponse is where the played turn sits in the /analyze ranking.
 // Rating is omitted when the answer is not an active bank position.
+// Rated is false when this player already answered the same xgid+dice.
 type quizAnswerResponse struct {
 	Rank         int      `json:"rank"`
 	Loss         float64  `json:"loss"`
@@ -34,6 +35,7 @@ type quizAnswerResponse struct {
 	Best         string   `json:"best"`
 	Rating       *float64 `json:"rating,omitempty"`
 	RatingChange *float64 `json:"ratingChange,omitempty"`
+	Rated        *bool    `json:"rated,omitempty"`
 }
 
 // quizAnswer grades one full turn with the cubeless static ranking.
@@ -51,7 +53,7 @@ func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 		s.quizCubeAnswer(w, req)
 		return
 	}
-	board, rated, status, err := s.quizAnswerBoard(req)
+	board, inBank, status, err := s.quizAnswerBoard(req)
 	if err != nil {
 		writeErr(w, status, err.Error())
 		return
@@ -80,17 +82,18 @@ func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 		Grade: played.Grade,
 		Best:  ranked.Candidates[ranked.BestIndex].Notation,
 	}
-	if !rated {
+	if !inBank {
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
-	next, change, err := s.gradeQuiz(board, played.Notation, played.Loss, ranked.equityGap, ranked.choices)
+	next, change, rated, err := s.gradeQuiz(board, played.Notation, played.Loss, ranked.equityGap, ranked.choices)
 	if err != nil {
 		writeErr(w, quizStatus(err), err.Error())
 		return
 	}
 	resp.Rating = &next
 	resp.RatingChange = &change
+	resp.Rated = &rated
 	writeJSON(w, http.StatusOK, resp)
 }
 
