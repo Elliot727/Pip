@@ -356,7 +356,9 @@ func assembleAnalysisCached(ctx context.Context, b bg.Board, played *bg.Move, li
 	if err := ctx.Err(); err != nil {
 		return analyzeResponse{}, pipCacheMiss, err
 	}
-	cache.put(key, ranked)
+	if analyzeCacheStoresDepth(depthID) {
+		cache.put(key, ranked)
+	}
 	resp, err := analysisFromRanked(b, played, limit, ranked)
 	return resp, pipCacheMiss, err
 }

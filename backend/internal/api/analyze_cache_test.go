@@ -310,6 +310,77 @@ func TestAnalyzeCacheCubeOmitsHeader(t *testing.T) {
 	}
 }
 
+func TestAnalyzeCacheRankErrorNotStored(t *testing.T) {
+	resetAnalyzeCacheForTest(t, 256)
+	var calls atomic.Int32
+	setRankAnalyzeForTest(t, func(ctx context.Context, b bg.Board, depth string) ([]bg.CandidateAnalysis, error) {
+		if calls.Add(1) == 1 {
+			return nil, errPlayedIllegal
+		}
+		return rankAnalyzeCandidates(ctx, b, depth)
+	})
+	h := New(nil).Handler()
+	raw := mustJSON(t, nestedOpening())
+
+	first := postAnalyze(t, h, raw, context.Background())
+	if first.Code != http.StatusBadRequest {
+		t.Fatalf("first status %d %s", first.Code, first.Body.Bytes())
+	}
+	if cacheHeader(first) != pipCacheMiss {
+		t.Fatalf("error header %q, want miss", cacheHeader(first))
+	}
+
+	second := postAnalyze(t, h, raw, context.Background())
+	if second.Code != http.StatusOK {
+		t.Fatalf("second status %d %s", second.Code, second.Body.Bytes())
+	}
+	if cacheHeader(second) != pipCacheMiss {
+		t.Fatalf("retry header %q, want miss (errors must not be stored)", cacheHeader(second))
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("ranker calls %d, want 2", calls.Load())
+	}
+}
+
+func TestAnalyzeCacheRolloutIsStored(t *testing.T) {
+	resetAnalyzeCacheForTest(t, 256)
+	var calls atomic.Int32
+	setRankAnalyzeForTest(t, func(ctx context.Context, b bg.Board, depth string) ([]bg.CandidateAnalysis, error) {
+		calls.Add(1)
+		return rankAnalyzeCandidates(ctx, b, "")
+	})
+	h := New(nil).Handler()
+	for _, depth := range []string{"rollout", "ply3-rollout"} {
+		t.Run(depth, func(t *testing.T) {
+			resetAnalyzeCache()
+			calls.Store(0)
+			body := nestedOpening()
+			body["depth"] = depth
+			raw := mustJSON(t, body)
+			first := postAnalyze(t, h, raw, context.Background())
+			second := postAnalyze(t, h, raw, context.Background())
+			if first.Code != http.StatusOK || second.Code != http.StatusOK {
+				t.Fatalf("status %d %d %s %s", first.Code, second.Code, first.Body.Bytes(), second.Body.Bytes())
+			}
+			if cacheHeader(first) != pipCacheMiss || cacheHeader(second) != pipCacheHit {
+				t.Fatalf("headers %q %q (RankedSearchMoves skips Monte Carlo, so unseeded rollout ranks are stored)", cacheHeader(first), cacheHeader(second))
+			}
+			if first.Body.String() != second.Body.String() {
+				t.Fatalf("bodies differ\n%s\n%s", first.Body.String(), second.Body.String())
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("ranker calls %d, want 1", calls.Load())
+			}
+		})
+	}
+}
+
+func TestAnalyzeCacheStoresDepth(t *testing.T) {
+	if !analyzeCacheStoresDepth("") || !analyzeCacheStoresDepth("rollout") || !analyzeCacheStoresDepth("ply3-rollout") {
+		t.Fatal("deterministic analyze depths must be stored; RankedSearchMoves skips unseeded Monte Carlo")
+	}
+}
+
 func TestAnalyzeCacheDepthAliasSharesEntry(t *testing.T) {
 	resetAnalyzeCacheForTest(t, 256)
 	var calls atomic.Int32
