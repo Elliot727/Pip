@@ -163,9 +163,16 @@ Same-origin Docker (UI and API on http://localhost:8080, SQLite in a volume):
 
 ```bash
 docker compose up --build
+curl -fsS localhost:8080/health
 ```
 
-Do not set `VITE_API_URL` for that recipe. Details are in `frontend/README.md`.
+Compose publishes **loopback only** (`127.0.0.1:8080` → container `:8000`). To expose on a LAN, change the ports mapping to `"8080:8000"`. Do not set `VITE_API_URL` for that recipe. Details are in `frontend/README.md`.
+
+The image runs as user `pip` (non-root) with a read-only root filesystem. SQLite stays on the `pip-db` volume at `/data/pip.db`. Caddy listens on unprivileged `:8000`. If an older root-run volume owns `/data/pip.db`, chown once (compose drops caps, so add them back for this):
+
+```bash
+docker compose run --rm --user root --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE --entrypoint /bin/chown pip -R pip:pip /data
+```
 
 ### Before you open a PR
 
