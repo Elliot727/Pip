@@ -137,8 +137,8 @@ func writeGameText(w io.Writer, g *db.GameDetail) {
 
 func writeLogText(w io.Writer, log *gamelog.Log) {
 	h := log.Header
-	fmt.Fprintf(w, "header version=%d first=%s botLevel=%d open=%d-%d analysis=%d matchLen=%d scores=%d-%d\n",
-		h.Version, sideName(h.First), h.BotLevel, h.OpenW, h.OpenB, h.Analysis, h.MatchLength, h.ScoreWhite, h.ScoreBlack)
+	fmt.Fprintf(w, "header version=%d first=%s botLevel=%d open=%d-%d analysis=%d matchLen=%d scores=%d-%d human=%s\n",
+		h.Version, sideName(h.First), h.BotLevel, h.OpenW, h.OpenB, h.Analysis, h.MatchLength, h.ScoreWhite, h.ScoreBlack, humanName(h.HumanSide))
 	for i, e := range log.Events {
 		fmt.Fprintln(w, formatEvent(i, e))
 	}
@@ -219,5 +219,17 @@ func sideName(s uint8) string {
 		return "black"
 	default:
 		return ""
+	}
+}
+
+// humanName is header byte 14: 0 unknown (legacy), 1 White, 2 Black.
+func humanName(s uint8) string {
+	switch s {
+	case gamelog.SideWhite:
+		return "white"
+	case gamelog.SideBlack:
+		return "black"
+	default:
+		return "unknown"
 	}
 }

@@ -240,6 +240,20 @@ Illegal XGIDs are rejected. A duplicate xgid+dice with an empty family is skippe
 
 `backend/cmd/calibrate` plays bot-vs-bot games and writes Glicko-2 ratings back to the same database. Default is cubeless money so current priors stay meaningful. `-cube` is cubeful money (Jacoby on, beavers off). `-match 7` is a 7-point Crawford match. Bots start on ladder priors until calibrated.
 
+### Dumping a stored game log
+
+`cmd/logdump` prints a saved PIP1 blob as text. It opens SQLite read-only (`mode=ro`) so it can run against a live `PIP_DB` without blocking or writing.
+
+```bash
+cd backend
+go run ./cmd/logdump -db ~/.pip/pip.db -list
+go run ./cmd/logdump -db ~/.pip/pip.db -id <gameID>
+go run ./cmd/logdump -db ~/.pip/pip.db -id <gameID> -json
+go run ./cmd/logdump -raw game.pip1
+```
+
+`-db` defaults to `PIP_DB` or `~/.pip/pip.db`. Text output is the game row (status, bot, source, result, winner), then the header (version, first side, bot level, open dice, analysis, match length, scores, and human colour from byte 14), then one line per event (kind, side, dice, plays, equity, loss, luck, cube action). `-json` prints the same decoded detail as `GET /api/v1/history/{id}`. Exit 1 on an unknown id or a corrupt blob.
+
 ## API
 
 All routes are registered in `backend/internal/api/server.go`.
