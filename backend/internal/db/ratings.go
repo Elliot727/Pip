@@ -82,6 +82,11 @@ var seedPlayers = []struct {
 
 const defaultVol = 0.06
 
+// BotPrior, when set, supplies Glicko priors for a new rating row.
+// rating registers this on import so ensurePlayers can read
+// ladder_calibrated.json without importing rating (cycle).
+var BotPrior func(id string) (r, rd, vol float64, ok bool)
+
 func (d *DB) migrateRatings() error {
 	_, err := d.sql.Exec(`
 CREATE TABLE IF NOT EXISTS rating (
@@ -187,18 +192,24 @@ CREATE INDEX IF NOT EXISTS idx_rating_history_played ON rating_history(played_at
 func (d *DB) ensurePlayers() error {
 	now := time.Now().Unix()
 	for _, p := range seedPlayers {
-		if err := d.insertPlayerIfMissing(p.ID, p.Kind, p.Name, p.BotLevel, p.R, p.RD, now); err != nil {
+		r, rd, vol := p.R, p.RD, defaultVol
+		if BotPrior != nil {
+			if pr, prd, pv, ok := BotPrior(p.ID); ok {
+				r, rd, vol = pr, prd, pv
+			}
+		}
+		if err := d.insertPlayerIfMissing(p.ID, p.Kind, p.Name, p.BotLevel, r, rd, vol, now); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (d *DB) insertPlayerIfMissing(id, kind, name string, level int, r, rd float64, now int64) error {
+func (d *DB) insertPlayerIfMissing(id, kind, name string, level int, r, rd, vol float64, now int64) error {
 	_, err := d.sql.Exec(`
 INSERT OR IGNORE INTO rating (id, kind, name, bot_level, rating, rd, volatility, games, wins, losses, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?)
-`, id, kind, name, level, r, rd, defaultVol, now)
+`, id, kind, name, level, r, rd, vol, now)
 	if err != nil {
 		return err
 	}

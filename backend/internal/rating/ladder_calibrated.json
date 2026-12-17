@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "rules": "cubeless money, n=150",
+  "calibratedAt": "2026-12-17",
+  "bots": {
+    "random": { "rating": 700, "rd": 80, "vol": 0.06, "games": 0 },
+    "basic": { "rating": 950, "rd": 80, "vol": 0.06, "games": 0 },
+    "aggressive": { "rating": 1000, "rd": 80, "vol": 0.06, "games": 0 },
+    "ply1-narrow": { "rating": 1200, "rd": 80, "vol": 0.06, "games": 0 },
+    "ply1-full": { "rating": 1350, "rd": 80, "vol": 0.06, "games": 0 },
+    "ply1-plus": { "rating": 1500, "rd": 80, "vol": 0.06, "games": 0 },
+    "ply2-narrow": { "rating": 1650, "rd": 80, "vol": 0.06, "games": 0 },
+    "ply2-full": { "rating": 1800, "rd": 80, "vol": 0.06, "games": 0 },
+    "ply2-wide": { "rating": 1920, "rd": 80, "vol": 0.06, "games": 0 },
+    "rollout": { "rating": 2050, "rd": 80, "vol": 0.06, "games": 0 },
+    "ply3-narrow": { "rating": 2150, "rd": 80, "vol": 0.06, "games": 0 },
+    "ply3-full": { "rating": 2250, "rd": 80, "vol": 0.06, "games": 0 },
+    "ply4-narrow": { "rating": 2350, "rd": 80, "vol": 0.06, "games": 0 },
+    "ply3-rollout": { "rating": 2500, "rd": 80, "vol": 0.06, "games": 0 }
+  }
+}

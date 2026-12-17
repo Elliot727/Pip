@@ -8,6 +8,7 @@
 //	go run ./cmd/calibrate -light -n 50 -rollout    # weak beams (debug only)
 //	go run ./cmd/calibrate -cube -reset -n 100      # cubeful money
 //	go run ./cmd/calibrate -match 7 -reset -n 100   # 7-pt Crawford
+//	go run ./cmd/calibrate -write-priors file.json  # export current bot ratings
 package main
 
 import (
@@ -35,6 +36,14 @@ func main() {
 		log.Fatalf("open db: %v", err)
 	}
 	defer database.Close()
+
+	if dumpPriorsOnly(cfg) {
+		if err := rating.ExportLadderPriors(database, cfg.WritePriors, rulesLine(cfg)); err != nil {
+			log.Fatalf("write-priors: %v", err)
+		}
+		fmt.Printf("wrote %s\n", cfg.WritePriors)
+		return
+	}
 
 	if !cfg.Reset && !cfg.ResetAll {
 		n, err := rating.ApplyInactivity(database, time.Now())
@@ -138,6 +147,13 @@ func main() {
 		}
 	}
 	fmt.Printf("\nTotal wall time %s\n", time.Since(start).Round(time.Millisecond))
+
+	if cfg.WritePriors != "" {
+		if err := rating.ExportLadderPriors(database, cfg.WritePriors, rulesLine(cfg)); err != nil {
+			log.Fatalf("write-priors: %v", err)
+		}
+		fmt.Printf("wrote %s\n", cfg.WritePriors)
+	}
 }
 
 func mathMax(a, b float64) float64 {

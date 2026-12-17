@@ -23,11 +23,15 @@ func BotIDs() []string {
 }
 
 // SeedRating is a prior before calibration (ladder order).
+// Bots use ladder_calibrated.json when that id is present.
 func SeedRating(id string) Rating {
 	if id == HumanID {
 		return Rating{R: 1500, RD: 350, Vol: DefaultVolatility}
 	}
-	// bot:xxx
+	if p, ok := priorForID(id); ok {
+		return p
+	}
+	// bot:xxx fallback if the shipped file has no row for this id.
 	priors := map[string]float64{
 		BotID(bg.DiffRandom):      700,
 		BotID(bg.DiffBasic0):      950,

@@ -20,6 +20,7 @@ type calibFlags struct {
 	Light       bool
 	Cube        bool
 	DB          string
+	WritePriors string
 }
 
 func registerCalibFlags(fs *flag.FlagSet) *calibFlags {
@@ -35,7 +36,12 @@ func registerCalibFlags(fs *flag.FlagSet) *calibFlags {
 	fs.StringVar(&c.DB, "db", os.Getenv("PIP_DB"), "sqlite path (default ~/.pip/pip.db)")
 	fs.BoolVar(&c.Cube, "cube", false, "cubeful money (Jacoby on, beavers off); implied by -match")
 	fs.IntVar(&c.MatchLength, "match", 0, "Crawford match length (0=cubeless money, 7=live 7-pt)")
+	fs.StringVar(&c.WritePriors, "write-priors", "", "write bot ratings JSON (current DB unless -reset/-quick also run)")
 	return c
+}
+
+func dumpPriorsOnly(c *calibFlags) bool {
+	return c.WritePriors != "" && !c.Reset && !c.ResetAll && !c.Quick
 }
 
 func finalizeCalib(c *calibFlags) error {

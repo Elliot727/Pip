@@ -253,7 +253,16 @@ go run ./cmd/seedcube -in cube-positions.jsonl
 
 ### Calibrating bot ratings
 
-`backend/cmd/calibrate` plays bot-vs-bot games and writes Glicko-2 ratings back to the same database. Default is cubeless money so current priors stay meaningful. `-cube` is cubeful money (Jacoby on, beavers off). `-match 7` is a 7-point Crawford match. Bots start on ladder priors until calibrated.
+`backend/cmd/calibrate` plays bot-vs-bot games and writes Glicko-2 ratings back to the same database. Default is cubeless money so published priors stay meaningful. `-cube` is cubeful money (Jacoby on, beavers off). `-match 7` is a 7-point Crawford match. A fresh database seeds bots from `backend/internal/rating/ladder_calibrated.json` (existing rows are left alone). `-reset` reseeds to those priors.
+
+To regenerate the shipped file after a cubeless-money calibrate (do not run this in CI; it is slow):
+
+```bash
+cd backend
+go run ./cmd/calibrate -reset -n 150 -write-priors ./internal/rating/ladder_calibrated.json
+# export an already-calibrated DB without playing:
+go run ./cmd/calibrate -write-priors ./internal/rating/ladder_calibrated.json
+```
 
 ### Benchmarking bots
 
