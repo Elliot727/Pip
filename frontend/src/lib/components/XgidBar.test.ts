@@ -30,6 +30,31 @@ describe('XgidBar', () => {
 		expect(screen.getByRole('button', { name: 'Play seed' })).toBeTruthy();
 	});
 
+	it('toasts live-paste dice before Load', async () => {
+		const pos = '-'.repeat(26);
+		render(XgidBar, {
+			props: {
+				variant: 'live',
+				xgid: '',
+				seed: '',
+				message: null,
+				loading: false,
+				animating: false,
+				hasGame: false,
+				onLoad: vi.fn(),
+				onCopy: vi.fn(),
+				onPlaySeed: vi.fn(),
+				onClose: vi.fn()
+			}
+		});
+
+		const input = screen.getByPlaceholderText('Paste XGID=… here');
+		await fireEvent.paste(input, {
+			clipboardData: { getData: () => `XGID=${pos}:0:0:1:31:0:0:0:0:10` }
+		});
+		expect(screen.getByText('Dice 3–1 · money applied')).toBeTruthy();
+	});
+
 	it('shows analyze dice and load', async () => {
 		const onLoad = vi.fn();
 		render(XgidBar, {

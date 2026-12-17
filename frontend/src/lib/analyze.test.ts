@@ -6,6 +6,7 @@ import {
 	cubeActionLabel,
 	cubeHighlight,
 	cubeKindLabel,
+	describeXgidFields,
 	diceFromXgid,
 	dicePair,
 	formatCubeValue,
@@ -34,6 +35,47 @@ describe('analyze helpers', () => {
 		expect(diceFromXgid(`${pos}:0:0:-1:65:0:0:0:0:10`)).toEqual([6, 5]);
 		expect(diceFromXgid(`XGID=${pos}:0:0:1:00:0:0:0:0:10`)).toBeNull();
 		expect(diceFromXgid('not an xgid')).toBeNull();
+	});
+
+	it('describes money, owned cube, match, Crawford, and garbage for live paste', () => {
+		const pos = '-'.repeat(26);
+		const money = describeXgidFields(`XGID=${pos}:0:0:1:31:0:0:0:0:10`);
+		expect(money.dice).toEqual([3, 1]);
+		expect(money.cubeValue).toBe(1);
+		expect(money.cubeOwner).toBe('centre');
+		expect(money.matchLength).toBe(0);
+		expect(money.crawford).toBe(false);
+		expect(money.message).toBe('Dice 3–1 · money applied');
+		expect(money.message).not.toMatch(/ignored/);
+
+		const owned = describeXgidFields(`XGID=${pos}:1:1:1:00:0:0:0:0:10`);
+		expect(owned.dice).toBeNull();
+		expect(owned.cubeValue).toBe(2);
+		expect(owned.cubeOwner).toBe('white');
+		expect(owned.message).toBe('cube 2 on White applied · money applied');
+		expect(owned.message).not.toMatch(/ignored/);
+
+		const match = describeXgidFields(`XGID=${pos}:0:0:1:52:6:3:0:7:10`);
+		expect(match.dice).toEqual([5, 2]);
+		expect(match.matchLength).toBe(7);
+		expect(match.scoreWhite).toBe(6);
+		expect(match.scoreBlack).toBe(3);
+		expect(match.crawford).toBe(false);
+		expect(match.message).toBe('Dice 5–2 · 7-pt 6–3 applied');
+		expect(match.message).not.toMatch(/ignored/);
+
+		const crawford = describeXgidFields(`XGID=${pos}:1:-1:1:00:6:2:1:7:10`);
+		expect(crawford.cubeValue).toBe(2);
+		expect(crawford.cubeOwner).toBe('black');
+		expect(crawford.matchLength).toBe(7);
+		expect(crawford.crawford).toBe(true);
+		expect(crawford.message).toBe('cube 2 on Black applied · 7-pt 6–2 Crawford applied');
+		expect(crawford.message).not.toMatch(/ignored/);
+
+		expect(describeXgidFields('not an xgid').message).toBe('');
+		expect(describeXgidFields('not an xgid').dice).toBeNull();
+		expect(describeXgidFields(`XGID=${pos}`).message).toBe('');
+		expect(describeXgidFields('garbage:0:0:1:31').message).toBe('');
 	});
 
 	it('accepts only dice faces 1–6', () => {

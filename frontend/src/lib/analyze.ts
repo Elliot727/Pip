@@ -1,5 +1,6 @@
 import type { Play } from './api';
 import type { LocalBoard } from './boardLogic';
+import { cubeFromXgid, type CubeOwner } from './cube';
 import { gradeFromLoss, type GradeLabel } from './grades';
 
 /** One ranked line from POST /api/v1/analyze, with plays always an array. */
@@ -51,6 +52,107 @@ export function diceFromXgid(xgid: string): [number, number] | null {
 	const dice = fields[4];
 	if (dice.length < 2) return null;
 	return dicePair(Number(dice[0]), Number(dice[1]));
+}
+
+/** Cube, match, and score as `POST /api/v1/game/xgid` (`LoadXGID` + `adoptMatch`) applies them. */
+export type XgidFields = {
+	dice: [number, number] | null;
+	cubeValue: number | null;
+	cubeOwner: CubeOwner | null;
+	matchLength: number | null;
+	scoreWhite: number | null;
+	scoreBlack: number | null;
+	crawford: boolean;
+	/** One toast: dice plus what loadXGID applies. Empty when the id does not parse. */
+	message: string;
+};
+
+const emptyXgidFields = (): XgidFields => ({
+	dice: null,
+	cubeValue: null,
+	cubeOwner: null,
+	matchLength: null,
+	scoreWhite: null,
+	scoreBlack: null,
+	crawford: false,
+	message: ''
+});
+
+/** MET max; `ValidMatchLength` rejects anything above this, so we do not claim it applied. */
+const XGID_MATCH_MAX = 25;
+
+function xgidNonNeg(raw: string | undefined): number | null {
+	if (raw == null || raw === '') return 0;
+	if (!/^\d+$/.test(raw)) return null;
+	return Number(raw);
+}
+
+function cubePlace(owner: CubeOwner): string {
+	if (owner === 'white') return 'on White';
+	if (owner === 'black') return 'on Black';
+	return 'centred';
+}
+
+/**
+ * Dice plus cube/match as the live load actually applies them.
+ * Cube value/owner and match score land on the session (`ParseXGID`, `adoptMatch`).
+ * Money (match length 0) drops the match HUD, so a money score is ignored.
+ * Max cube is ignored on read and is not mentioned.
+ */
+export function describeXgidFields(xgid: string): XgidFields {
+	const raw = xgid.trim().replace(/^XGID=/i, '');
+	const fields = raw.split(':');
+	if (fields.length < 5 || fields[0].length !== 26) return emptyXgidFields();
+
+	const dice = diceFromXgid(xgid);
+	const cube = cubeFromXgid(xgid);
+	if (!cube) return emptyXgidFields();
+	const scoreWhite = xgidNonNeg(fields[5]);
+	const scoreBlack = xgidNonNeg(fields[6]);
+	const rules = xgidNonNeg(fields[7]);
+	const matchLength = xgidNonNeg(fields[8]);
+	if (scoreWhite == null || scoreBlack == null || rules == null || matchLength == null) {
+		return emptyXgidFields();
+	}
+	if (matchLength > XGID_MATCH_MAX) return emptyXgidFields();
+
+	let crawford = false;
+	if (matchLength > 0) {
+		if (rules !== 0 && rules !== 1) return emptyXgidFields();
+		if (rules === 1 && scoreWhite !== matchLength - 1 && scoreBlack !== matchLength - 1) {
+			return emptyXgidFields();
+		}
+		crawford = rules === 1;
+	} else if (rules > 3) {
+		return emptyXgidFields();
+	}
+
+	const parts: string[] = [];
+	if (dice) parts.push(`Dice ${dice[0]}–${dice[1]}`);
+	if (cube.value !== 1 || cube.owner !== 'centre') {
+		parts.push(`cube ${cube.value} ${cubePlace(cube.owner)} applied`);
+	}
+	if (matchLength > 0) {
+		let match = `${matchLength}-pt ${scoreWhite}–${scoreBlack}`;
+		if (crawford) match += ' Crawford';
+		parts.push(`${match} applied`);
+	} else {
+		parts.push('money applied');
+		if (scoreWhite > 0 || scoreBlack > 0) {
+			parts.push(`score ${scoreWhite}–${scoreBlack} ignored`);
+		}
+	}
+
+	return {
+		dice,
+		cubeValue: cube.value,
+		cubeOwner: cube.owner,
+		matchLength,
+		scoreWhite,
+		scoreBlack,
+		crawford,
+		message: parts.join(' · ')
+	};
 }
 
 export type AnalyzeKind = 'checkers' | 'cube';

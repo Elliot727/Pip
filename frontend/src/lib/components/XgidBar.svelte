@@ -1,7 +1,7 @@
 <script lang="ts">
 	import AnalyzeMode from '$lib/components/AnalyzeMode.svelte';
 	import { parseDiceSeed } from '$lib/api';
-	import type { AnalyzeKind } from '$lib/analyze';
+	import { describeXgidFields, diceFromXgid, type AnalyzeKind } from '$lib/analyze';
 
 	type Props = {
 		variant: 'analyze' | 'live';
@@ -45,9 +45,25 @@
 		onClose
 	}: Props = $props();
 
+	let pasteNote = $state(null as string | null);
+
 	function dieFace(e: Event): number {
 		return Number((e.currentTarget as HTMLSelectElement).value);
 	}
+
+	function handlePaste(text: string) {
+		onPaste?.(text);
+		if (variant !== 'live') return;
+		const fields = describeXgidFields(text);
+		if (fields.message) {
+			pasteNote = fields.message;
+			return;
+		}
+		const dice = diceFromXgid(text);
+		pasteNote = dice ? `Dice ${dice[0]}–${dice[1]}` : null;
+	}
+
+	const liveNote = $derived(pasteNote ?? message);
 </script>
 
 {#if variant === 'analyze'}
@@ -58,7 +74,7 @@
 			placeholder="Paste XGID=… here"
 			bind:value={xgid}
 			spellcheck="false"
-			onpaste={(e) => onPaste?.(e.clipboardData?.getData('text') ?? '')}
+			onpaste={(e) => handlePaste(e.clipboardData?.getData('text') ?? '')}
 		/>
 		<AnalyzeMode value={kind} onChange={(id) => onKindChange?.(id)} disabled={busy} />
 		{#if kind !== 'cube'}
@@ -99,11 +115,20 @@
 			placeholder="Paste XGID=… here"
 			bind:value={xgid}
 			spellcheck="false"
+			onpaste={(e) => handlePaste(e.clipboardData?.getData('text') ?? '')}
 		/>
 		<button type="button" class="ghost" onclick={() => onLoad()} disabled={loading || !xgid.trim()}
 			>Load</button
 		>
-		<button type="button" class="ghost" onclick={() => onCopy?.()} disabled={!hasGame}>Copy</button>
+		<button
+			type="button"
+			class="ghost"
+			onclick={() => {
+				pasteNote = null;
+				onCopy?.();
+			}}
+			disabled={!hasGame}>Copy</button
+		>
 		<input
 			class="xgid-in"
 			type="text"
@@ -122,8 +147,8 @@
 			>Play seed</button
 		>
 		<button type="button" class="ghost" onclick={() => onClose?.()}>Close</button>
-		{#if message}
-			<span class="xgid-msg">{message}</span>
+		{#if liveNote}
+			<span class="xgid-msg">{liveNote}</span>
 		{/if}
 	</div>
 {/if}
