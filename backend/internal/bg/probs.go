@@ -279,6 +279,13 @@ func longestMadeRun(b *Board, c Color) int {
 }
 
 func raceProbs(b *Board) Probs {
+	if bothAllHome(b) {
+		return bearoffRaceProbs(b)
+	}
+	return epcRaceProbs(b)
+}
+
+func epcRaceProbs(b *Board) Probs {
 	wE := effectivePips(b, White)
 	bE := effectivePips(b, Black)
 	w := raceWinProb(wE, bE)

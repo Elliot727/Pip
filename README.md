@@ -114,7 +114,7 @@ Doubtful or worse goes into the blunder bank.
 └──────────────────────┘                            └──────────────────────┘
 ```
 
-The frontend is deliberately thin. Rules, search, analysis, bot play, the opening book, and ratings all live in Go. The board only highlights destinations from the legal move list the server returns. The in-house engine in `backend/internal/bg` provides static evaluation, cubeless W/G/BG and money equity, 0 to 4 ply search, and Monte Carlo rollouts. Production is a static SvelteKit build plus the Go binary behind Caddy on one origin.
+The frontend is deliberately thin. Rules, search, analysis, bot play, the opening book, and ratings all live in Go. The board only highlights destinations from the legal move list the server returns. The in-house engine in `backend/internal/bg` provides static evaluation, cubeless W/G/BG and money equity, 0 to 4 ply search, and Monte Carlo rollouts. When both sides are in the home board with no contact, cubeless W uses a one-sided bear-off database (54,264 positions, built once at first use); other races stay on the EPC CDF, and gammons stay on the first-off EPC estimate. Production is a static SvelteKit build plus the Go binary behind Caddy on one origin.
 
 ```
 Pip/
