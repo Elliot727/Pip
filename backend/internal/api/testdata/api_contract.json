@@ -41,10 +41,28 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/position/parse",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/position/encode",
     "status": 200,
     "keys": [
       "xgid"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/position/encode",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
     ]
   },
   {
@@ -77,6 +95,15 @@
         "turn"
       ]
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/apply",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
   },
   {
     "method": "POST",
@@ -129,6 +156,15 @@
         "to"
       ]
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/analyze",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
   },
   {
     "method": "GET",
@@ -353,6 +389,15 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/import/xg",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/import/mat",
     "status": 200,
     "keys": [
@@ -383,6 +428,15 @@
         "top"
       ]
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/import/mat",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
   },
   {
     "method": "GET",
@@ -450,6 +504,15 @@
     ]
   },
   {
+    "method": "GET",
+    "path": "/api/v1/quiz/next",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
     "method": "POST",
     "path": "/api/v1/quiz/answer",
     "status": 200,
@@ -460,6 +523,15 @@
       "rank",
       "rating",
       "ratingChange"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/quiz/answer",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
     ]
   },
   {
@@ -484,6 +556,15 @@
         "xgid"
       ]
     }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/quiz/rating",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
   },
   {
     "method": "POST",
@@ -521,6 +602,15 @@
         "to"
       ]
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/spectate",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
   },
   {
     "method": "GET",
@@ -657,6 +747,24 @@
     "status": 200,
     "keys": [
       "xgid"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/xgid/encode",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/{id}/move",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
     ]
   },
   {
@@ -894,6 +1002,15 @@
   {
     "method": "POST",
     "path": "/api/v1/game/{id}/resign",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/game/{id}/resign",
     "status": 200,
     "keys": [
       "barBlack",
@@ -1005,6 +1122,15 @@
     ]
   },
   {
+    "method": "POST",
+    "path": "/api/v1/game/xgid",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
     "method": "GET",
     "path": "/api/v1/ratings",
     "status": 200,
@@ -1052,6 +1178,15 @@
       "rating",
       "rd",
       "result"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/ratings/human/history",
+    "status": 400,
+    "keys": [
+      "error",
+      "requestId"
     ]
   }
 ]

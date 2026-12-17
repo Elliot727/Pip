@@ -304,6 +304,20 @@ All routes are registered in `backend/internal/api/server.go`.
 | GET | `/api/v1/quiz/rating` | Quiz rating and attempt history |
 | POST | `/api/v1/spectate` | Bot-vs-bot playback frames. Optional dice `seed` and `matchLength` (0 or 1–25, the MET table; 7 for Crawford). Frames include `cubeValue` / `cubeOwner` |
 
+### HTTP contract snapshot
+
+Every `Handler()` route in `backend/internal/api/server.go` is snapshotted (method, path, status, sorted JSON keys) into `backend/internal/api/testdata/api_contract.json`, and must also appear in the table above. Compare with:
+
+```bash
+cd backend && go test -short ./internal/api/ -run Contract
+```
+
+Intended shape changes rewrite the golden in the same PR:
+
+```bash
+cd backend && go test -short ./internal/api/ -run Contract -update
+```
+
 ## Current limits
 
 - Live **Double** / **Roll** are shipped; there is no take/drop chrome when the bot offers the cube. The cube trainer API is `GET /quiz/next?kind=cube` plus `POST /quiz/answer` with `action`; beavers stay rejected
