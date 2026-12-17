@@ -13,6 +13,7 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"coverage": "vitest run --coverage",
 		"size": "node scripts/bundle-size.mjs",
+		"theme-report": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/theme-report.mjs",
 		"unused": "knip"
 	},
 	"devDependencies": {
