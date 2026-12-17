@@ -3,7 +3,9 @@
 set -eu
 
 db="${PIP_DB:-/data/pip.db}"
-mkdir -p "$(dirname "$db")"
+mkdir -p "$(dirname "$db")" \
+	"${XDG_CONFIG_HOME:-/tmp/caddy-config}" \
+	"${XDG_DATA_HOME:-/tmp/caddy-data}"
 
 /usr/local/bin/pip &
 pip_pid=$!
