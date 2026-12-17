@@ -1,7 +1,7 @@
 /** Labels and a small focus trap for board points, dice, and modal chrome. */
 
 import type { Play } from './api';
-import type { Side } from './boardLogic';
+import { applyPlay, type LocalBoard, type Side } from './boardLogic';
 
 const FOCUSABLE =
 	'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -46,22 +46,48 @@ export function diceLiveText(
 	return `${who} ${faces[0]} and ${faces[1]}${usedBit}`;
 }
 
-/** Screen-reader line after a bot turn. `side` is the mover; notation is absolute points. */
 export function botMoveLiveText(plays: Play[], side: Side, hits: number[]): string {
 	void side;
 	if (!plays.length) return 'Bot passed';
-	const moves = plays.map((p) => `${p.from || 'bar'}/${p.to || 'off'}`).join(' ');
-	const hit = hits.filter((n) => n > 0);
-	if (!hit.length) return `Bot played ${moves}`;
-	const pts = hit.length === 2 ? `${hit[0]} and ${hit[1]}` : hit.join(', ');
-	return `Bot played ${moves}, hits on ${pts}`;
+	const s = `Bot played ${plays.map((p) => `${p.from || 'bar'}/${p.to || 'off'}`).join(' ')}`;
+	return hits.length ? `${s}, hits on ${hits.length === 2 ? hits[0] + ' and ' + hits[1] : hits.join(', ')}` : s;
 }
 
-/** Screen-reader line for the live grade. `lossMilli` is equity loss ×1000. */
 export function gradeLiveText(label: string, lossMilli: number): string {
-	const word = label ? label[0].toUpperCase() + label.slice(1).toLowerCase() : 'Blunder';
-	if (label.toLowerCase() === 'top' || !(lossMilli > 0)) return word;
-	return `${word}, lost ${(lossMilli / 1000).toFixed(3)}`;
+	const word = (label[0] || 'B').toUpperCase() + label.slice(1).toLowerCase();
+	return label.toLowerCase() === 'top' || lossMilli <= 0 ? word : `${word}, lost ${(lossMilli / 1000).toFixed(3)}`;
+}
+
+export function announceLive(t: string) {
+	let el = document.getElementById('pip-sr-live');
+	if (!el) {
+		el = document.createElement('div');
+		el.id = 'pip-sr-live';
+		el.setAttribute('role', 'status');
+		el.setAttribute('aria-live', 'polite');
+		el.setAttribute('aria-atomic', 'true');
+		el.style.cssText =
+			'position:fixed;clip:rect(0,0,0,0);width:1px;height:1px;overflow:hidden;pointer-events:none';
+		document.body.appendChild(el);
+	}
+	el.textContent = t;
+}
+
+export function announceBotMove(plays: Play[], side: Side, board?: LocalBoard) {
+	const hits: number[] = [];
+	if (board) {
+		const blot = side === 'white' ? -1 : 1;
+		let b = board;
+		for (const p of plays) {
+			if (p.to && b.points[p.to] === blot) hits.push(p.to);
+			b = applyPlay(b, p, side);
+		}
+	}
+	announceLive(botMoveLiveText(plays, side, hits));
+}
+
+export function announceGrade(g: { label: string; loss: number }) {
+	announceLive(gradeLiveText(g.label, Math.round(g.loss * 1000)));
 }
 
 export function prefersReducedMotion(win?: Window): boolean {

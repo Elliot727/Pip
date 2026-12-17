@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
+	announceBotMove,
+	announceLive,
 	barAriaLabel,
 	botMoveLiveText,
 	diceLiveText,
@@ -8,6 +10,7 @@ import {
 	prefersReducedMotion,
 	trayAriaLabel
 } from './a11y';
+import { startingBoard } from './boardLogic';
 
 describe('pointAriaLabel', () => {
 	it('names the point and stack', () => {
@@ -115,6 +118,30 @@ function mediaWindow(matches: boolean): Window {
 		})
 	} as unknown as Window;
 }
+
+describe('announceLive', () => {
+	afterEach(() => {
+		document.getElementById('pip-sr-live')?.remove();
+	});
+
+	it('writes into a polite live region', () => {
+		announceLive('Bot passed');
+		const el = document.getElementById('pip-sr-live');
+		expect(el?.getAttribute('aria-live')).toBe('polite');
+		expect(el?.textContent).toBe('Bot passed');
+		announceLive('Top');
+		expect(el?.textContent).toBe('Top');
+	});
+
+	it('names hits from the position', () => {
+		const board = startingBoard();
+		board.points[7] = -1;
+		announceBotMove([{ from: 13, to: 7 }, { from: 8, to: 7 }], 'white', board);
+		expect(document.getElementById('pip-sr-live')?.textContent).toBe(
+			'Bot played 13/7 8/7, hits on 7'
+		);
+	});
+});
 
 describe('prefersReducedMotion', () => {
 	it('is false when matchMedia is missing or does not match', () => {

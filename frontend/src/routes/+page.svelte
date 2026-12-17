@@ -104,7 +104,7 @@
 		type BlunderBank,
 		type BlunderCard
 	} from '$lib/blunderBank';
-	import { botMoveLiveText, gradeLiveText } from '$lib/a11y';
+	import { announceBotMove, announceGrade } from '$lib/a11y';
 	import { prettyTag } from '$lib/coach';
 	import { clearLiveGrade, pinLiveGrade } from '$lib/liveGrade';
 	import {
@@ -209,18 +209,6 @@
 	let gradeFading = $state(false);
 	let gradeTimer: ReturnType<typeof setTimeout> | null = null;
 	const GRADE_FADE_MS = 400;
-	let liveAnnounce = $state('');
-
-	function hitPoints(board: LocalBoard, plays: Play[], side: 'white' | 'black'): number[] {
-		const hits: number[] = [];
-		const blot = side === 'white' ? -1 : 1;
-		let b = board;
-		for (const p of plays) {
-			if (p.to && b.points[p.to] === blot) hits.push(p.to);
-			b = applyPlay(b, p, side);
-		}
-		return hits;
-	}
 
 	function clearGradeTimer() {
 		if (gradeTimer) {
@@ -244,7 +232,7 @@
 		clearGradeTimer();
 		gradeFading = false;
 		applyGradePin(pinLiveGrade({ grade: shownGrade ?? null, matchGame: gradeMatchGame }, g, matchGame));
-		if (g) liveAnnounce = gradeLiveText(g.label, Math.round(g.loss * 1000));
+		if (g) announceGrade(g);
 	}
 
 	function dismissGrade() {
@@ -699,7 +687,10 @@
 			await sleep(isBot ? 300 : 120);
 			if (trainerOpen) return b;
 		}
-		if (isBot) await sleep(200);
+		if (isBot) {
+			announceBotMove(plays, side, board);
+			await sleep(200);
+		}
 		if (trainerOpen) return b;
 		return b;
 	}
@@ -885,13 +876,10 @@
 			statusLine = `Bot rolls ${displayDice[0]}–${displayDice[1]}`;
 			await sleep(400);
 			if (trainerOpen) return board;
-			if (turn.plays?.length) {
-				const hits = hitPoints(board, turn.plays, liveBot);
-				board = await playSequence(turn.plays, liveBot, board);
-				liveAnnounce = botMoveLiveText(turn.plays, liveBot, hits);
-			} else {
+			if (turn.plays?.length) board = await playSequence(turn.plays, liveBot, board);
+			else {
 				await holdLivePass('bot');
-				liveAnnounce = botMoveLiveText([], liveBot, []);
+				announceBotMove([], liveBot);
 			}
 			if (trainerOpen) return board;
 		}
@@ -1755,7 +1743,6 @@
 <svelte:window onkeydown={onPlayKey} />
 
 <div class="app" class:analyze={analyzeOpen || (trainerOpen && bankListOpen)} data-theme={themeId} style={themeCss}>
-	<div class="sr-live" role="status" aria-live="polite" aria-atomic="true">{liveAnnounce}</div>
 	<PlayHeader
 		{spectatorOpen}
 		{trainerOpen}
@@ -2065,14 +2052,6 @@
 		color: var(--ink, #f3ebe0);
 		overflow: hidden;
 		transition: background 0.35s ease, color 0.25s ease;
-	}
-	.sr-live {
-		position: fixed;
-		clip: rect(0, 0, 0, 0);
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		pointer-events: none;
 	}
 
 	.xgid-bar {
