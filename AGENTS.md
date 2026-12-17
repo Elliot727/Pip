@@ -22,6 +22,7 @@ Pip is a desktop-only backgammon trainer (not multiplayer). A thin SvelteKit UI 
 - `rating` — Glicko-2 for humans, bots, and quiz
 - `mat` — Jellyfish/GNU `.mat` parser
 - `quizindex` — history decisions → quiz / blunder-bank positions
+- `testutil` — shared test helpers (`OpenDB`, `NewServer`, `Do`, `MustBoard`, `StartBoard`, `WithDice`, `FixedClock`); import only from `package foo_test` (cycle rule)
 
 ## backend/cmd
 
