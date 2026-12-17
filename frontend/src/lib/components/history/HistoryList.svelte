@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { BOTS } from '$lib/bots';
-	import { gradeMixDots, gradeMixTitle, historyResultLabel, historyRowMeta } from '$lib/historyRows';
+	import {
+		gradeMixDots,
+		gradeMixTitle,
+		groupHistoryRows,
+		historyMatchLabel,
+		historyMatchMeta,
+		historyResultLabel,
+		historyRowMeta
+	} from '$lib/historyRows';
 	import { GRADE_FILTERS, fmtTime } from '$lib/historyPanelFormat';
 	import type { HistoryGradeFilter, HistoryResultFilter, HistorySummary } from '$lib/api';
 
@@ -121,22 +129,32 @@
 	<p class="muted">{hasFilters ? 'No games match these filters.' : 'No finished games yet. Complete a game, or import an XGID dump, to see it here.'}</p>
 {:else if showRows}
 	<ul class="list">
-		{#each games as g}
-			{@const mix = gradeMixDots(g.gradeCounts)}
-			<li>
-				<button type="button" class="row" onclick={() => onOpenGame(g.id)}>
-					<span class="when">{fmtTime(g.createdAt)}</span>
-					<span class="res">{historyResultLabel(g)}</span>
-					<span class="meta">{historyRowMeta(g)}</span>
-					{#if mix.length}
-						<span class="row-mix" title={gradeMixTitle(mix)}>
-							{#each mix as band}
-								<i class={band.key} title="{band.label}: {band.count}"></i>
-							{/each}
-						</span>
-					{/if}
-				</button>
-			</li>
+		{#each groupHistoryRows(games) as item (item.kind === 'match' ? 'm:' + item.match.id : item.game.id)}
+			{#if item.kind === 'match'}
+				<li>
+					<div class="row">
+						<span class="when">{historyMatchLabel(item.match)}</span>
+						<span class="res">{historyMatchMeta(item.match)}</span>
+					</div>
+				</li>
+			{:else}
+				{@const g = item.game}
+				{@const mix = gradeMixDots(g.gradeCounts)}
+				<li>
+					<button type="button" class="row" onclick={() => onOpenGame(g.id)}>
+						<span class="when">{fmtTime(g.createdAt)}</span>
+						<span class="res">{historyResultLabel(g)}</span>
+						<span class="meta">{historyRowMeta(g)}</span>
+						{#if mix.length}
+							<span class="row-mix" title={gradeMixTitle(mix)}>
+								{#each mix as band (band.key)}
+									<i class={band.key} title="{band.label}: {band.count}"></i>
+								{/each}
+							</span>
+						{/if}
+					</button>
+				</li>
+			{/if}
 		{/each}
 	</ul>
 	{#if nextCursor}

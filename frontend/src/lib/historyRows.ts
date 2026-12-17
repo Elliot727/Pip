@@ -1,4 +1,4 @@
-import type { HistorySummary } from './api';
+import type { HistoryMatch, HistorySummary } from './api';
 import { GRADE_BANDS, type GradeLabel } from './grades';
 import { botWon, humanSideOf, humanWon } from './humanSide';
 
@@ -48,4 +48,31 @@ export function gradeMixDots(counts?: HistorySummary['gradeCounts']): GradeMixDo
 
 export function gradeMixTitle(dots: GradeMixDot[]): string {
 	return dots.map((d) => `${d.label} ${d.count}`).join(' · ');
+}
+
+export type HistoryListItem =
+	| { kind: 'match'; match: HistoryMatch }
+	| { kind: 'game'; game: HistorySummary };
+
+/** A match header above its games, in list order. Money games stay ungrouped. */
+export function groupHistoryRows(games: HistorySummary[]): HistoryListItem[] {
+	const out: HistoryListItem[] = [];
+	let last = '';
+	for (const game of games) {
+		const id = game.match?.id ?? '';
+		if (id && id !== last) {
+			out.push({ kind: 'match', match: game.match! });
+		}
+		last = id;
+		out.push({ kind: 'game', game });
+	}
+	return out;
+}
+
+export function historyMatchLabel(match: HistoryMatch): string {
+	return `Match to ${match.length}`;
+}
+
+export function historyMatchMeta(match: HistoryMatch): string {
+	return `${match.scoreWhite}–${match.scoreBlack}`;
 }

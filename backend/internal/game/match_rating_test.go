@@ -104,4 +104,19 @@ func TestSevenPointMatchOneGlickoPeriod(t *testing.T) {
 	if after.Rating == oneGame.R {
 		t.Fatal("Crawford 1-pointer was rated as the whole period")
 	}
+
+	got, err := database.GetMatch(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Length != 7 || got.ScoreWhite != 7 || got.ScoreBlack != 0 || got.Status != "finished" || got.Winner != 1 {
+		t.Fatalf("match row %+v", got)
+	}
+	games, _, err := database.ListGames(db.HistoryQuery{MatchID: sess.ID, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(games) != 1 || games[0].Match == nil || games[0].Match.ID != sess.ID || games[0].Match.Length != 7 {
+		t.Fatalf("history match %+v", games)
+	}
 }

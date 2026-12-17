@@ -22,7 +22,6 @@
 	import { fmtTime, mdCell } from '$lib/historyPanelFormat';
 	import HistoryImport from './history/HistoryImport.svelte';
 	import HistoryInsights from './history/HistoryInsights.svelte';
-	import HistoryList from './history/HistoryList.svelte';
 	import HistoryReplay from './history/HistoryReplay.svelte';
 
 	type Props = {
@@ -317,31 +316,33 @@
 						onSubmit={submitImport}
 					/>
 				{/if}
-				<HistoryList
-					{games}
-					{filterBot}
-					{filterResult}
-					{filterFrom}
-					{filterTo}
-					{filterMinGrade}
-					{hasFilters}
-					{nextCursor}
-					{loadingMore}
-					onFilterBot={(v) => (filterBot = v)}
-					onFilterResult={(v) => (filterResult = v)}
-					onFilterFrom={(v) => (filterFrom = v)}
-					onFilterTo={(v) => (filterTo = v)}
-					onFilterMinGrade={(v) => (filterMinGrade = v)}
-					onClearFilters={clearFilters}
-					onOpenGame={(id) => void openGame(id)}
-					onLoadMore={() => void loadMore()}
-					showRows={!insightsOpen && !(loading && !games.length)}
-					showTabs={!!(games.length || hasFilters || insightsOpen)}
-					{insightsOpen}
-					onGamesTab={() => (insightsOpen = false)}
-					onInsightsTab={() => void loadInsights()}
-					err={err}
-				/>
+				{#await import('./history/HistoryList.svelte') then { default: HistoryList }}
+					<HistoryList
+						{games}
+						{filterBot}
+						{filterResult}
+						{filterFrom}
+						{filterTo}
+						{filterMinGrade}
+						{hasFilters}
+						{nextCursor}
+						{loadingMore}
+						onFilterBot={(v) => (filterBot = v)}
+						onFilterResult={(v) => (filterResult = v)}
+						onFilterFrom={(v) => (filterFrom = v)}
+						onFilterTo={(v) => (filterTo = v)}
+						onFilterMinGrade={(v) => (filterMinGrade = v)}
+						onClearFilters={clearFilters}
+						onOpenGame={(id) => void openGame(id)}
+						onLoadMore={() => void loadMore()}
+						showRows={!insightsOpen && !(loading && !games.length)}
+						showTabs={!!(games.length || hasFilters || insightsOpen)}
+						{insightsOpen}
+						onGamesTab={() => (insightsOpen = false)}
+						onInsightsTab={() => void loadInsights()}
+						err={err}
+					/>
+				{/await}
 			{/if}
 
 			{#if loading && !detail && !games.length}

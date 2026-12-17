@@ -21,8 +21,8 @@ func TestOpenUpgradesLegacySchemaAndSetsUserVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.MigrationSteps() != 1 {
-		t.Fatalf("steps %d, want 1", first.MigrationSteps())
+	if first.MigrationSteps() != db.CurrentVersion {
+		t.Fatalf("steps %d, want %d", first.MigrationSteps(), db.CurrentVersion)
 	}
 	version, err := first.UserVersion()
 	if err != nil {
@@ -60,7 +60,44 @@ func TestOpenFreshDatabaseSetsBaselineVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer database.Close()
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if database.MigrationSteps() != db.CurrentVersion {
+		t.Fatalf("steps %d, want %d", database.MigrationSteps(), db.CurrentVersion)
+	}
+	version, err := database.UserVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != db.CurrentVersion {
+		t.Fatalf("user_version %d, want %d", version, db.CurrentVersion)
+	}
+}
+
+func TestOpenPersistMatchesFromV1(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pip.db")
+	seedLegacySchema(t, path)
+	sqlDB := openRawMigrate(t, path)
+	_, err := sqlDB.Exec(`PRAGMA user_version = 1`)
+	if cerr := sqlDB.Close(); cerr != nil {
+		t.Fatal(cerr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	database, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if database.MigrationSteps() != 1 {
 		t.Fatalf("steps %d, want 1", database.MigrationSteps())
 	}
@@ -69,7 +106,23 @@ func TestOpenFreshDatabaseSetsBaselineVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if version != db.CurrentVersion {
-		t.Fatalf("user_version %d, want %d", version, db.CurrentVersion)
+		t.Fatalf("user_version %d", version)
+	}
+	mustHaveColumn(t, path, "game", "match_id")
+	mustHaveColumn(t, path, "game", "game_number")
+	raw := openRawMigrate(t, path)
+	t.Cleanup(func() {
+		if err := raw.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	var n int
+	if err := raw.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='match'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("match table n=%d err %v", n, err)
+	}
+	var id string
+	if err := raw.QueryRow(`SELECT id FROM game WHERE id='legacy-game'`).Scan(&id); err != nil || id != "legacy-game" {
+		t.Fatalf("legacy game %q err %v", id, err)
 	}
 }
 

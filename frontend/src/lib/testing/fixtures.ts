@@ -101,8 +101,10 @@ export function historyDetail(
 	over: HistoryDetailOver = {}
 ): HistoryDetail {
 	const { log, match, ...rest } = over;
+	const { match: _listMatch, ...summary } = historySummary({ plyCount: events.length });
+	void _listMatch;
 	const detail: HistoryDetail = {
-		...historySummary({ plyCount: events.length }),
+		...summary,
 		log: {
 			header: {
 				version: 6,

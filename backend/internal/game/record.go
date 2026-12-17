@@ -3,6 +3,7 @@ package game
 import (
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
@@ -238,11 +239,48 @@ func (s *Store) persist(sess *Session, status string) error {
 		log.Printf("persist game: game %s: %v", sess.ID, err)
 		return fmt.Errorf("%w: game %s: %v", ErrPersist, sess.ID, err)
 	}
+	if sess.MatchLength > 0 {
+		if err := s.persistMatch(sess, status); err != nil {
+			return err
+		}
+	}
 	// Starting a new game: drop other half-finished sessions from the history list
 	if status == "playing" {
 		if err := s.db.AbandonPlaying(sess.ID); err != nil {
 			log.Printf("abandon playing: game %s: %v", sess.ID, err)
 		}
+	}
+	return nil
+}
+
+func (s *Store) persistMatch(sess *Session, status string) error {
+	row := db.MatchRecord{
+		ID:         sess.ID,
+		CreatedAt:  sess.Created.Unix(),
+		BotName:    sess.BotName,
+		BotLevel:   int(sess.Diff),
+		Length:     sess.MatchLength,
+		ScoreWhite: sess.ScoreWhite,
+		ScoreBlack: sess.ScoreBlack,
+		Status:     "playing",
+	}
+	if sess.MatchOver || status == "finished" {
+		row.Status = "finished"
+		now := time.Now().Unix()
+		row.EndedAt = &now
+		if sess.ScoreWhite >= sess.MatchLength {
+			row.Winner = int(gamelog.SideWhite)
+		} else if sess.ScoreBlack >= sess.MatchLength {
+			row.Winner = int(gamelog.SideBlack)
+		}
+	}
+	if err := s.db.UpsertMatch(row); err != nil {
+		log.Printf("persist match: game %s: %v", sess.ID, err)
+		return fmt.Errorf("%w: match %s: %v", ErrPersist, sess.ID, err)
+	}
+	if err := s.db.LinkGameMatch(sess.ID, sess.ID, sess.GameNumber); err != nil {
+		log.Printf("link match: game %s: %v", sess.ID, err)
+		return fmt.Errorf("%w: match %s: %v", ErrPersist, sess.ID, err)
 	}
 	return nil
 }
