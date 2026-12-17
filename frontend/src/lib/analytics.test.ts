@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { careerFromDetails, mixPct, type GradeMix } from './analytics';
+import { careerFromDetails, checkerPR, checkerPerformance, mixPct, type GradeMix } from './analytics';
 import { checkerEvent, cubeEvent, historyDetail, historyEvent, humanAsBlack } from './testing/fixtures';
+import { HUMAN_BLACK, HUMAN_WHITE } from './humanSide';
 
 const EMPTY_MIX: GradeMix = { top: 0, good: 0, doubtful: 0, error: 0, blunder: 0 };
 
@@ -130,5 +131,63 @@ describe('careerFromDetails', () => {
 			losses: 1,
 			decisions: 2
 		});
+	});
+});
+
+describe('checkerPR', () => {
+	it('returns null when there are no checker decisions', () => {
+		expect(checkerPR([])).toBeNull();
+		expect(checkerPR(undefined)).toBeNull();
+		expect(checkerPR([cubeEvent({ lossMilli: 40, decision: true, candidates: [{ plays: [], equityMilli: 0, lossMilli: 0 }] })])).toBeNull();
+		expect(checkerPR([checkerEvent({ side: 2, lossMilli: 80 })])).toBeNull();
+		expect(checkerPR([historyEvent({ kind: 1, side: 1, decision: true, lossMilli: 9 })])).toBeNull();
+		expect(checkerPR([historyEvent({ kind: 1, side: 1, decision: false, lossMilli: 9, candidates: [] })])).toBeNull();
+	});
+
+	it('is the average lossMilli of analysed human checker decisions (History score)', () => {
+		const events = [
+			checkerEvent({ lossMilli: 5 }),
+			checkerEvent({ lossMilli: 15 }),
+			checkerEvent({ lossMilli: 30 }),
+			checkerEvent({ lossMilli: 50 }),
+			checkerEvent({ lossMilli: 100 }),
+			checkerEvent({ side: 2, lossMilli: 80 }),
+			cubeEvent({ lossMilli: 40, decision: true, candidates: [{ plays: [], equityMilli: 0, lossMilli: 0 }] })
+		];
+		expect(checkerPR(events)).toBe(40);
+		expect(checkerPR(events)?.toFixed(1)).toBe('40.0');
+		expect(checkerPerformance(events)).toMatchObject({
+			decisions: 5,
+			score: 40,
+			proper: true
+		});
+	});
+
+	it('treats perfect play as 0, not null', () => {
+		expect(checkerPR([checkerEvent({ lossMilli: 0 })])).toBe(0);
+	});
+
+	it('falls back to legacy deltaMilli when no candidate analysis exists', () => {
+		const legacy = [
+			historyEvent({ kind: 1, side: 1, decision: true, deltaMilli: -20 }),
+			historyEvent({ kind: 1, side: 1, decision: true, deltaMilli: 5 })
+		];
+		expect(checkerPR(legacy)).toBe(10);
+		expect(checkerPerformance(legacy).proper).toBe(false);
+	});
+
+	it('prefers analysed candidates over legacy swings', () => {
+		const mixed = [
+			checkerEvent({ lossMilli: 8 }),
+			historyEvent({ kind: 1, side: 1, decision: true, deltaMilli: -90 })
+		];
+		expect(checkerPR(mixed)).toBe(8);
+		expect(checkerPerformance(mixed).proper).toBe(true);
+	});
+
+	it('counts Black-human checker decisions when human is Black', () => {
+		const black = humanAsBlack(historyDetail([checkerEvent({ lossMilli: 12 })]));
+		expect(checkerPR(black.log.events, HUMAN_WHITE)).toBeNull();
+		expect(checkerPR(black.log.events, HUMAN_BLACK)).toBe(12);
 	});
 });

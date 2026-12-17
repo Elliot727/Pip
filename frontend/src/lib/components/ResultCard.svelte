@@ -1,5 +1,7 @@
 <script lang="ts">
-	import type { GameState } from '$lib/api';
+	import { checkerPR } from '$lib/analytics';
+	import { getHistory, type GameState } from '$lib/api';
+	import { humanSideOf } from '$lib/humanSide';
 	import { resultHeadline } from '$lib/liveResult';
 
 	type Props = {
@@ -31,6 +33,25 @@
 		onNewGame,
 		onRematch
 	}: Props = $props();
+
+	let pr = $state(null as number | null);
+
+	$effect(() => {
+		const id = game.id;
+		let cancelled = false;
+		pr = null;
+		void getHistory(id)
+			.then((detail) => {
+				if (cancelled) return;
+				pr = checkerPR(detail.log?.events ?? [], humanSideOf(detail));
+			})
+			.catch(() => {
+				if (!cancelled) pr = null;
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
 </script>
 
 <dialog
@@ -53,6 +74,7 @@
 		<span><b>{game.pipWhite}–{game.pipBlack}</b> pips</span>
 		{#if game.deltaElo !== undefined}<span><b>{game.deltaElo >= 0 ? '+' : ''}{game.deltaElo}</b> rating</span>{/if}
 		{#if game.seed != null && game.seed !== ''}<span><b>{game.seed}</b> seed</span>{/if}
+		<span><b>{pr == null ? '—' : pr.toFixed(1)}</b> PR</span>
 	</div>
 	<div class="result-actions">
 		<button type="button" class="ghost" aria-label="Close result" onclick={() => dialog?.close()}>Close</button>

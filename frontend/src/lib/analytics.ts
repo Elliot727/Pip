@@ -1,6 +1,6 @@
-import type { HistoryDetail } from '$lib/api';
+import type { HistoryDetail, HistoryEvent } from '$lib/api';
 import { gradeFromMilli, type GradeLabel } from '$lib/grades';
-import { botWon, humanSideOf, humanWon, isHumanEventSide } from '$lib/humanSide';
+import { HUMAN_WHITE, botWon, humanSideOf, humanWon, isHumanEventSide, type HumanSide } from '$lib/humanSide';
 
 export type GradeBand = GradeLabel;
 
@@ -103,4 +103,44 @@ export function mixPct(mix: GradeMix, key: GradeBand): number {
 	const n = mix.top + mix.good + mix.doubtful + mix.error + mix.blunder;
 	if (!n) return 0;
 	return (mix[key] / n) * 100;
+}
+
+/** History replay stats: average equity loss ×1000 on the human's checker decisions. */
+export type CheckerPerformance = {
+	decisions: number;
+	loss: number;
+	score: number;
+	proper: boolean;
+};
+
+export function checkerPerformance(
+	events: readonly HistoryEvent[] | null | undefined,
+	human: HumanSide = HUMAN_WHITE
+): CheckerPerformance {
+	const list = events ?? [];
+	const analyzed = list.filter(
+		(ev) => ev.kind === 1 && isHumanEventSide(ev.side, human) && ev.decision && !!ev.candidates?.length
+	);
+	const legacy = list.filter(
+		(ev) => ev.kind === 1 && isHumanEventSide(ev.side, human) && ev.decision && ev.deltaMilli != null
+	);
+	const decisions = analyzed.length ? analyzed : legacy;
+	const lossMilli = analyzed.length
+		? analyzed.reduce((sum, ev) => sum + (ev.lossMilli ?? 0), 0)
+		: legacy.reduce((sum, ev) => sum + Math.max(0, -(ev.deltaMilli ?? 0)), 0);
+	return {
+		decisions: decisions.length,
+		loss: lossMilli / 1000,
+		score: decisions.length ? lossMilli / decisions.length : 0,
+		proper: analyzed.length > 0
+	};
+}
+
+/** Average equity loss ×1000 on checker decisions, or null when there are none. */
+export function checkerPR(
+	events: readonly HistoryEvent[] | null | undefined,
+	human: HumanSide = HUMAN_WHITE
+): number | null {
+	const { decisions, score } = checkerPerformance(events, human);
+	return decisions ? score : null;
 }
