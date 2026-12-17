@@ -2,7 +2,7 @@
 
 Agents do not apply this. Elliot applies it in GitHub. Do not use the API or a ruleset YAML in this repo.
 
-Required check names (CI job `name:` in `.github/workflows/ci.yml`): **`backend`**, **`frontend`**. Do not require `review-marker`.
+Required check names (CI job `name:` in `.github/workflows/ci.yml`): **`backend`**, **`frontend`.
 
 `ci.yml` already runs on `pull_request`, `push` to `main`, and `merge_group` (merge queue).
 
