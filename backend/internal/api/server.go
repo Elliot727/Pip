@@ -38,6 +38,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/signin", s.signin)
 	mux.HandleFunc("POST /api/auth/signout", s.signout)
 	mux.HandleFunc("GET /api/auth/me", s.me)
+	mux.HandleFunc("GET /api/profiles/me", s.profileMe)
+	mux.HandleFunc("PATCH /api/profiles/me", s.patchProfileMe)
+	mux.HandleFunc("GET /api/profiles/{handle}", s.profileByHandle)
 	mux.HandleFunc("POST /api/v1/game/start", s.start)
 	mux.HandleFunc("GET /api/v1/game/{id}", s.get)
 	mux.HandleFunc("POST /api/v1/game/{id}/move", s.move)
@@ -723,7 +726,7 @@ func cors(next http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 			}
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Request-Id")
 		w.Header().Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After")
 		if r.Method == http.MethodOptions {

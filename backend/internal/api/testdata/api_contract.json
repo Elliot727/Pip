@@ -51,6 +51,51 @@
     ]
   },
   {
+    "method": "GET",
+    "path": "/api/profiles/me",
+    "status": 401,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/profiles/me",
+    "status": 401,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/profiles/{handle}",
+    "status": 200,
+    "keys": [
+      "avatarId",
+      "handle",
+      "joinedAt",
+      "online"
+    ],
+    "nested": {
+      "online": [
+        "gamesPlayed",
+        "leagueTier",
+        "rating"
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/profiles/{handle}",
+    "status": 404,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
     "method": "POST",
     "path": "/api/v1/position/parse",
     "status": 200,
