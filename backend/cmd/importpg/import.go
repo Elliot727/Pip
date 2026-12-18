@@ -56,26 +56,26 @@ func importSQLite(cfg importConfig, stdout io.Writer) (*Report, error) {
 		return nil, err
 	}
 	rep.BackupPath = backup
-	fmt.Fprintf(stdout, "backup: %s\n", backup)
+	_, _ = fmt.Fprintf(stdout, "backup: %s\n", backup)
 
 	src, err := openSQLiteRO(cfg.SQLitePath)
 	if err != nil {
 		return nil, err
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 
 	srcCounts, err := countSQLite(src)
 	if err != nil {
 		return nil, fmt.Errorf("count sqlite: %w", err)
 	}
 	for _, t := range db.DataTables {
-		fmt.Fprintf(stdout, "sqlite %s: %d\n", t, srcCounts[t])
+		_, _ = fmt.Fprintf(stdout, "sqlite %s: %d\n", t, srcCounts[t])
 	}
 
 	if cfg.DryRun {
 		rep.Copied = countsToSlice(srcCounts, nil)
 		rep.Pass = true
-		fmt.Fprintln(stdout, "dry-run: no PostgreSQL writes")
+		_, _ = fmt.Fprintln(stdout, "dry-run: no PostgreSQL writes")
 		if err := assertUnchanged(cfg.SQLitePath, beforeHash); err != nil {
 			return nil, err
 		}
@@ -86,7 +86,7 @@ func importSQLite(cfg importConfig, stdout io.Writer) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer dst.Close()
+	defer func() { _ = dst.Close() }()
 
 	if conflicts := detectConflicts(src, dst); len(conflicts) > 0 && !cfg.Force {
 		return nil, fmt.Errorf("target already holds conflicting data in %s; pass -force to overwrite", strings.Join(conflicts, ", "))
@@ -111,11 +111,11 @@ func importSQLite(cfg importConfig, stdout io.Writer) (*Report, error) {
 	}
 	if len(rep.Failed) == 0 {
 		rep.Pass = true
-		fmt.Fprintln(stdout, "PASS")
+		_, _ = fmt.Fprintln(stdout, "PASS")
 	} else {
-		fmt.Fprintln(stdout, "FAIL")
+		_, _ = fmt.Fprintln(stdout, "FAIL")
 		for _, f := range rep.Failed {
-			fmt.Fprintf(stdout, "  - %s\n", f)
+			_, _ = fmt.Fprintf(stdout, "  - %s\n", f)
 		}
 	}
 	return rep, nil
@@ -126,7 +126,7 @@ func fileSHA256(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
 		return "", err
@@ -171,7 +171,7 @@ func safetyBackup(src, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer ro.Close()
+	defer func() { _ = ro.Close() }()
 	if _, err := ro.Exec(`VACUUM INTO ?`, dst); err != nil {
 		return "", fmt.Errorf("safety backup: %w", err)
 	}
@@ -184,7 +184,7 @@ func openSQLiteRO(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	if _, err := src.Exec(`PRAGMA query_only=ON`); err != nil {
-		src.Close()
+		_ = src.Close()
 		return nil, err
 	}
 	return src, nil
@@ -267,7 +267,7 @@ func countDiffering(src *sql.DB, dst *db.DB, table string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	pkIdx := map[string]int{}
 	for i, c := range cols {
 		pkIdx[c] = i
@@ -316,18 +316,18 @@ func copyAll(src *sql.DB, dst *db.DB, force bool, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	for _, t := range db.DataTables {
 		if !sqliteTableExists(src, t) {
-			fmt.Fprintf(stdout, "skip %s (absent in sqlite)\n", t)
+			_, _ = fmt.Fprintf(stdout, "skip %s (absent in sqlite)\n", t)
 			continue
 		}
 		n, err := copyTable(src, tx, t, force)
 		if err != nil {
 			return fmt.Errorf("copy %s: %w", t, err)
 		}
-		fmt.Fprintf(stdout, "copied %s: %d rows\n", t, n)
+		_, _ = fmt.Fprintf(stdout, "copied %s: %d rows\n", t, n)
 	}
 	return tx.Commit()
 }
@@ -351,7 +351,7 @@ func copyTable(src *sql.DB, tx *db.Tx, table string, force bool) (int64, error) 
 	if err != nil {
 		return 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	placeholders := make([]string, len(common))
 	for i := range common {
@@ -383,7 +383,7 @@ func sqliteColumns(src *sql.DB, table string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []string
 	for rows.Next() {
 		var cid int
@@ -403,7 +403,7 @@ func postgresColumns(tx *db.Tx, table string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []string
 	for rows.Next() {
 		var name string
@@ -495,7 +495,7 @@ func resetSequences(dst *db.DB, stdout io.Writer, rep *Report) error {
 			return fmt.Errorf("setval %s: %w", t, err)
 		}
 		rep.Sequences[t] = next
-		fmt.Fprintf(stdout, "sequence %s -> %d\n", t, next)
+		_, _ = fmt.Fprintf(stdout, "sequence %s -> %d\n", t, next)
 	}
 	return nil
 }
@@ -503,11 +503,11 @@ func resetSequences(dst *db.DB, stdout io.Writer, rep *Report) error {
 func verify(src *sql.DB, dst *db.DB, srcCounts, dstCounts map[string]int64, stdout io.Writer, rep *Report) {
 	ok := func(name string) {
 		rep.Verified = append(rep.Verified, name)
-		fmt.Fprintf(stdout, "ok %s\n", name)
+		_, _ = fmt.Fprintf(stdout, "ok %s\n", name)
 	}
 	fail := func(name, msg string) {
 		rep.Failed = append(rep.Failed, name+": "+msg)
-		fmt.Fprintf(stdout, "fail %s: %s\n", name, msg)
+		_, _ = fmt.Fprintf(stdout, "fail %s: %s\n", name, msg)
 	}
 
 	for _, t := range db.DataTables {
@@ -566,7 +566,7 @@ func decodeGamelogs(dst *db.DB) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var id string
 		var blob []byte
@@ -591,7 +591,7 @@ func integritySpotCheck(src *sql.DB, dst *db.DB) error {
 	if err != nil {
 		return err
 	}
-	defer srcRows.Close()
+	defer func() { _ = srcRows.Close() }()
 	want := map[string][]byte{}
 	for srcRows.Next() {
 		var id string
@@ -608,7 +608,7 @@ func integritySpotCheck(src *sql.DB, dst *db.DB) error {
 	if err != nil {
 		return err
 	}
-	defer dstRows.Close()
+	defer func() { _ = dstRows.Close() }()
 	got := map[string][]byte{}
 	for dstRows.Next() {
 		var id string
@@ -668,7 +668,7 @@ func intFrom(v any) int64 {
 		return int64(x)
 	case []byte:
 		var n int64
-		fmt.Sscan(string(x), &n)
+		_, _ = fmt.Sscan(string(x), &n)
 		return n
 	default:
 		return 0

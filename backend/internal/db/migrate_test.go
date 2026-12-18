@@ -56,7 +56,7 @@ func TestOpenUpgradesLegacySchemaAndSetsUserVersion(t *testing.T) {
 func TestOpenFreshDatabaseSetsBaselineVersion(t *testing.T) {
 	database := db.OpenTest(t)
 	if database.MigrationSteps() != 0 {
-		// OpenTest clones a migrated template, so Open itself is a no-op.
+		t.Fatalf("OpenTest ran %d steps; cloned template should already be migrated", database.MigrationSteps())
 	}
 	version, err := database.UserVersion()
 	if err != nil {

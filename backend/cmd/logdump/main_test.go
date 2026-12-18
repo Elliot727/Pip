@@ -94,7 +94,7 @@ func TestRawBlob(t *testing.T) {
 
 func TestDumpHumanSideBlack(t *testing.T) {
 	database := db.OpenTest(t)
-	defer database.Close()
+	defer func() { _ = database.Close() }()
 	h := v6Header()
 	h.HumanSide = gamelog.SideBlack
 	id := "black-1"
@@ -171,7 +171,7 @@ func TestUnknownIDAndCorruptRaw(t *testing.T) {
 
 func TestReadOnlyWhileWriterOpen(t *testing.T) {
 	writer := db.OpenTest(t)
-	defer writer.Close()
+	defer func() { _ = writer.Close() }()
 	id := "live-1"
 	if err := writer.UpsertGame(id, time.Unix(1_700_000_000, 0).UTC(), bg.DiffBasic0.Label(), v6Header(), v6Events(), "finished", gamelog.SideWhite, 0.04, "", ""); err != nil {
 		t.Fatal(err)

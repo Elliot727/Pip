@@ -43,7 +43,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, usageText)
+		_, _ = fmt.Fprintln(stderr, usageText)
 		return 2
 	}
 	pgURL := *url
@@ -51,17 +51,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		pgURL = os.Getenv("DATABASE_URL")
 	}
 	if pgURL == "" {
-		fmt.Fprintln(stderr, usageText)
-		fmt.Fprintln(stderr, errURLRequired)
+		_, _ = fmt.Fprintln(stderr, usageText)
+		_, _ = fmt.Fprintln(stderr, errURLRequired)
 		return 2
 	}
 
 	stats, err := buildFixture(pgURL, *seed, *force)
 	if err != nil {
-		fmt.Fprintf(stderr, "fixturedb: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "fixturedb: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "fixturedb: wrote PostgreSQL games=%d quiz=%d cube=%d (live games rated; imports unrated)\n",
+	_, _ = fmt.Fprintf(stdout, "fixturedb: wrote PostgreSQL games=%d quiz=%d cube=%d (live games rated; imports unrated)\n",
 		stats.Games, stats.Quiz, stats.Cube)
 	return 0
 }

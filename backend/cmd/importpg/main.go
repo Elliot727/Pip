@@ -34,7 +34,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: importpg [-db path] [-url DATABASE_URL] [-dry-run] [-force] [-backup-dir dir]")
+		_, _ = fmt.Fprintln(stderr, "usage: importpg [-db path] [-url DATABASE_URL] [-dry-run] [-force] [-backup-dir dir]")
 		return 2
 	}
 
@@ -44,7 +44,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		url = os.Getenv("DATABASE_URL")
 	}
 	if !*dryRun && url == "" {
-		fmt.Fprintln(stderr, "DATABASE_URL is required (or pass -url)")
+		_, _ = fmt.Fprintln(stderr, "DATABASE_URL is required (or pass -url)")
 		return 2
 	}
 
@@ -57,7 +57,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	rep, err := importSQLite(cfg, stdout)
 	if err != nil {
-		fmt.Fprintf(stderr, "importpg: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "importpg: %v\n", err)
 		return 1
 	}
 	if !rep.Pass {

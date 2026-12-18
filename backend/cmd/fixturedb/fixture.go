@@ -27,7 +27,7 @@ func buildFixture(url string, seed uint64, force bool) (stats, error) {
 	if err != nil {
 		return zero, err
 	}
-	defer database.Close()
+	defer func() { _ = database.Close() }()
 
 	var n int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM game`).Scan(&n); err != nil {

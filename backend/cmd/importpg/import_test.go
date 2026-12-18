@@ -185,7 +185,7 @@ func hashFile(t *testing.T, path string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
 		t.Fatal(err)
@@ -208,7 +208,7 @@ func seedSQLite(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 	blob, err := gamelog.Encode(gamelog.Header{
 		Version:   gamelog.VersionV6,
 		First:     gamelog.SideWhite,

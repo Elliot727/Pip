@@ -107,7 +107,7 @@ func ensureTestTemplate() error {
 			templateErr = err
 			return
 		}
-		defer admin.Close()
+		defer func() { _ = admin.Close() }()
 		if _, err := admin.Exec(fmt.Sprintf(`SELECT pg_advisory_lock(%d)`, testLockKey)); err != nil {
 			templateErr = err
 			return
@@ -171,7 +171,7 @@ func OpenTest(t testTB) *DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer func() { _ = admin.Close() }()
 
 	name, err := uniqueDBName()
 	if err != nil {
@@ -198,7 +198,7 @@ func OpenTest(t testTB) *DB {
 			t.Errorf("cleanup admin: %v", err)
 			return
 		}
-		defer admin.Close()
+		defer func() { _ = admin.Close() }()
 		if err := dropDB(admin, name); err != nil {
 			t.Errorf("drop test database %s: %v", name, err)
 		}
@@ -214,7 +214,7 @@ func CreateEmptyURL(t testTB) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer func() { _ = admin.Close() }()
 	name, err := uniqueDBName()
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +233,7 @@ func CreateEmptyURL(t testTB) string {
 			t.Errorf("cleanup admin: %v", err)
 			return
 		}
-		defer admin.Close()
+		defer func() { _ = admin.Close() }()
 		if err := dropDB(admin, name); err != nil {
 			t.Errorf("drop test database %s: %v", name, err)
 		}

@@ -41,20 +41,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case *rawPath != "":
 		if *list || *id != "" {
-			fmt.Fprintln(stderr, "usage: logdump -raw file [-json]")
+			_, _ = fmt.Fprintln(stderr, "usage: logdump -raw file [-json]")
 			return 2
 		}
 		return dumpRaw(*rawPath, *asJSON, stdout, stderr)
 	case *list:
 		if *id != "" {
-			fmt.Fprintln(stderr, "usage: logdump [-url DATABASE_URL] -list [-limit N]")
+			_, _ = fmt.Fprintln(stderr, "usage: logdump [-url DATABASE_URL] -list [-limit N]")
 			return 2
 		}
 		return listGames(*dbURL, *limit, stdout, stderr)
 	case *id != "":
 		return dumpGame(*dbURL, *id, *asJSON, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: logdump [-url DATABASE_URL] -id <gameID> | -list [-limit N] | -raw file")
+		_, _ = fmt.Fprintln(stderr, "usage: logdump [-url DATABASE_URL] -id <gameID> | -list [-limit N] | -raw file")
 		return 2
 	}
 }
@@ -62,13 +62,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 func dumpGame(path, id string, asJSON bool, stdout, stderr io.Writer) int {
 	database, err := db.Open(path)
 	if err != nil {
-		fmt.Fprintf(stderr, "open db: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "open db: %v\n", err)
 		return 1
 	}
-	defer database.Close()
+	defer func() { _ = database.Close() }()
 	g, err := database.GetGame(id)
 	if err != nil {
-		fmt.Fprintf(stderr, "%v\n", err)
+		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
 	if asJSON {
@@ -81,21 +81,21 @@ func dumpGame(path, id string, asJSON bool, stdout, stderr io.Writer) int {
 func listGames(path string, limit int, stdout, stderr io.Writer) int {
 	database, err := db.Open(path)
 	if err != nil {
-		fmt.Fprintf(stderr, "open db: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "open db: %v\n", err)
 		return 1
 	}
-	defer database.Close()
+	defer func() { _ = database.Close() }()
 	if limit <= 0 {
 		limit = 20
 	}
 	games, _, err := database.ListGames(db.HistoryQuery{Limit: limit})
 	if err != nil {
-		fmt.Fprintf(stderr, "%v\n", err)
+		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
 	for _, g := range games {
 		when := time.Unix(g.CreatedAt, 0).UTC().Format(time.RFC3339)
-		fmt.Fprintf(stdout, "%s %s %s %s\n", g.ID, when, g.BotName, g.Result)
+		_, _ = fmt.Fprintf(stdout, "%s %s %s %s\n", g.ID, when, g.BotName, g.Result)
 	}
 	return 0
 }
@@ -103,12 +103,12 @@ func listGames(path string, limit int, stdout, stderr io.Writer) int {
 func dumpRaw(path string, asJSON bool, stdout, stderr io.Writer) int {
 	blob, err := os.ReadFile(path)
 	if err != nil {
-		fmt.Fprintf(stderr, "%v\n", err)
+		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
 	log, err := gamelog.Decode(blob)
 	if err != nil {
-		fmt.Fprintf(stderr, "%v\n", err)
+		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
 	if asJSON {
@@ -121,14 +121,14 @@ func dumpRaw(path string, asJSON bool, stdout, stderr io.Writer) int {
 func writeJSON(stdout, stderr io.Writer, v any) int {
 	enc := json.NewEncoder(stdout)
 	if err := enc.Encode(v); err != nil {
-		fmt.Fprintf(stderr, "%v\n", err)
+		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
 	return 0
 }
 
 func writeGameText(w io.Writer, g *db.GameDetail) {
-	fmt.Fprintf(w, "id=%s status=%s bot=%s source=%s result=%s winner=%s\n",
+	_, _ = fmt.Fprintf(w, "id=%s status=%s bot=%s source=%s result=%s winner=%s\n",
 		g.ID, g.Status, g.BotName, g.Source, g.Result, g.Winner)
 	if g.Log != nil {
 		writeLogText(w, g.Log)
@@ -137,10 +137,10 @@ func writeGameText(w io.Writer, g *db.GameDetail) {
 
 func writeLogText(w io.Writer, log *gamelog.Log) {
 	h := log.Header
-	fmt.Fprintf(w, "header version=%d first=%s botLevel=%d open=%d-%d analysis=%d matchLen=%d scores=%d-%d human=%s\n",
+	_, _ = fmt.Fprintf(w, "header version=%d first=%s botLevel=%d open=%d-%d analysis=%d matchLen=%d scores=%d-%d human=%s\n",
 		h.Version, sideName(h.First), h.BotLevel, h.OpenW, h.OpenB, h.Analysis, h.MatchLength, h.ScoreWhite, h.ScoreBlack, humanName(h.HumanSide))
 	for i, e := range log.Events {
-		fmt.Fprintln(w, formatEvent(i, e))
+		_, _ = fmt.Fprintln(w, formatEvent(i, e))
 	}
 }
 

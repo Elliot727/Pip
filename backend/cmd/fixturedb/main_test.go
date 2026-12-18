@@ -174,7 +174,7 @@ func fingerprints(t *testing.T, url string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer database.Close()
+	defer func() { _ = database.Close() }()
 	games, _, err := database.ListGames(db.HistoryQuery{Limit: db.HistoryMaxLimit})
 	if err != nil {
 		t.Fatal(err)
