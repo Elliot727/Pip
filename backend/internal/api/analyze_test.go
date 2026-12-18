@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -483,11 +482,7 @@ func TestAnalyzeCubeMode(t *testing.T) {
 }
 
 func TestAnalyzeQuizRating(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	before, err := database.QuizRating(rating.HumanID)
 	if err != nil {
 		t.Fatal(err)
@@ -635,10 +630,11 @@ func TestAnalyzeQuizRating(t *testing.T) {
 	if math.Abs(final-stored) > 1e-9 {
 		t.Fatalf("quiz rating %v, want unchanged %v", final, stored)
 	}
+	url := database.URL()
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := db.Open(path)
+	reopened, err := db.Open(url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,11 +652,7 @@ func TestAnalyzeQuizRating(t *testing.T) {
 }
 
 func TestAnalyzeRankedRepeatUnrated(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() { _ = database.Close() })
 	h := New(game.NewStore(database)).Handler()
 	before, err := database.QuizRating(rating.HumanID)

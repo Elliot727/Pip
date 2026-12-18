@@ -1,4 +1,4 @@
-// calibrate runs bot-vs-bot Glicko-2 rating matches into ~/.pip/pip.db
+// calibrate runs bot-vs-bot Glicko-2 rating matches into PostgreSQL
 //
 // Usage:
 //

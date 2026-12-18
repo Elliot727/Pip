@@ -1,8 +1,7 @@
-// fixturedb creates a fresh SQLite database with Pip's normal migrations
-// and fills it deterministically for local runs and agent swarms.
+// fixturedb fills a PostgreSQL database with Pip's normal migrations
+// and deterministic sample data for local runs and agent swarms.
 //
-//	go run ./cmd/fixturedb -out /tmp/fixture.db
-//	PIP_DB=/tmp/fixture.db go run .
+//	DATABASE_URL=postgres://pip:pip@127.0.0.1:5432/pip?sslmode=disable go run ./cmd/fixturedb
 //
 // Contents (fixed -seed, default 20261114):
 //   - finished money games vs different ladder bots (basic, aggressive),
@@ -12,10 +11,8 @@
 //   - a few cube-trainer rows.
 //
 // Live ladder games are rated through the normal Glicko-2 path. Imported
-// .mat games are unrated. The command refuses to overwrite -out unless
-// -force is set.
-//
-// Makefile / README documentation is a follow-up after the make-fuzz PR.
+// .mat games are unrated. The command refuses to overwrite a database that
+// already has games unless -force is set.
 package main
 
 import (
@@ -26,11 +23,11 @@ import (
 	"os"
 )
 
-const usageText = "usage: fixturedb -out path [-seed N] [-force]"
+const usageText = "usage: fixturedb [-url DATABASE_URL] [-seed N] [-force]"
 
 const defaultSeed = uint64(20261114)
 
-var errOutRequired = errors.New(" -out is required")
+var errURLRequired = errors.New("DATABASE_URL is required (or pass -url)")
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -39,26 +36,32 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("fixturedb", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	out := fs.String("out", "", "SQLite database path to create (required)")
+	url := fs.String("url", "", "PostgreSQL URL (default DATABASE_URL)")
 	seed := fs.Uint64("seed", defaultSeed, "deterministic generation seed")
-	force := fs.Bool("force", false, "overwrite an existing -out file")
+	force := fs.Bool("force", false, "wipe existing user data before seeding")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 0 || *out == "" {
+	if fs.NArg() != 0 {
 		fmt.Fprintln(stderr, usageText)
-		if *out == "" {
-			fmt.Fprintln(stderr, errOutRequired)
-		}
+		return 2
+	}
+	pgURL := *url
+	if pgURL == "" {
+		pgURL = os.Getenv("DATABASE_URL")
+	}
+	if pgURL == "" {
+		fmt.Fprintln(stderr, usageText)
+		fmt.Fprintln(stderr, errURLRequired)
 		return 2
 	}
 
-	stats, err := buildFixture(*out, *seed, *force)
+	stats, err := buildFixture(pgURL, *seed, *force)
 	if err != nil {
 		fmt.Fprintf(stderr, "fixturedb: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "fixturedb: wrote %s games=%d quiz=%d cube=%d (live games rated; imports unrated)\n",
-		*out, stats.Games, stats.Quiz, stats.Cube)
+	fmt.Fprintf(stdout, "fixturedb: wrote PostgreSQL games=%d quiz=%d cube=%d (live games rated; imports unrated)\n",
+		stats.Games, stats.Quiz, stats.Cube)
 	return 0
 }

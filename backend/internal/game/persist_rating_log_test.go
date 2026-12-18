@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/rating"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func TestPersistGameErrorLogged(t *testing.T) {
@@ -26,11 +26,8 @@ func TestPersistGameErrorLogged(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "pip.db")
-			database, err := db.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			database := db.OpenTest(t)
+			var err error
 			t.Cleanup(func() {
 				if err := database.Close(); err != nil && !tc.fail {
 					t.Errorf("close db: %v", err)
@@ -77,11 +74,7 @@ func TestPersistGameErrorLogged(t *testing.T) {
 }
 
 func TestAbandonPlayingErrorLogged(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close db: %v", err)
@@ -94,15 +87,21 @@ func TestAbandonPlayingErrorLogged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sqlDB, err := sql.Open("sqlite", path)
+	sqlDB, err := sql.Open("pgx", database.URL())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	_, err = sqlDB.Exec(`CREATE TRIGGER fail_abandon BEFORE UPDATE ON game
+	if _, err = sqlDB.Exec(`
+CREATE FUNCTION fail_abandon() RETURNS trigger AS $$
 BEGIN
-  SELECT RAISE(ABORT, 'abandon blocked');
-END`)
+  RAISE EXCEPTION 'abandon blocked';
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER fail_abandon BEFORE UPDATE ON game
+FOR EACH ROW EXECUTE FUNCTION fail_abandon()`); err != nil {
+		t.Fatal(err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,11 +130,8 @@ func TestApplyMatchErrorLogged(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "pip.db")
-			database, err := db.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			database := db.OpenTest(t)
+			var err error
 			t.Cleanup(func() {
 				if err := database.Close(); err != nil && !tc.fail {
 					t.Errorf("close db: %v", err)
@@ -183,11 +179,7 @@ func TestApplyMatchErrorLogged(t *testing.T) {
 }
 
 func TestStartPersistErrorDropsSession(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +189,7 @@ func TestStartPersistErrorDropsSession(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
 	store := NewStore(database)
-	_, err = store.Start(bg.DiffBasic0, nil, 0, bg.White, bg.StyleStandard)
+	_, err := store.Start(bg.DiffBasic0, nil, 0, bg.White, bg.StyleStandard)
 	if !errors.Is(err, ErrPersist) {
 		t.Fatalf("err %v", err)
 	}

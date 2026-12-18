@@ -4,7 +4,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -85,11 +84,7 @@ func TestKeepCubePositionRejectsOneSidedBearOff(t *testing.T) {
 }
 
 func TestImportCubeJSONL(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	line := `{"xgid":"` + moneyTakeXGID + `","prompt":"double"}`
@@ -131,11 +126,7 @@ func TestImportCubeJSONL(t *testing.T) {
 }
 
 func TestSeedCubeQuizNextNot204(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	empty := api.New(game.NewStore(database)).Handler()
@@ -175,11 +166,7 @@ func TestSeedCubeQuizNextNot204(t *testing.T) {
 }
 
 func TestSeedCubeRerunAddsNothing(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	rng := rand.New(rand.NewPCG(20261114, 20261114^0x9e3779b97f4a7c15))

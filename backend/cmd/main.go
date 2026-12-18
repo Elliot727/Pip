@@ -23,7 +23,7 @@ var version = "dev"
 func main() {
 	addr := listenAddr()
 
-	database, err := db.Open(os.Getenv("PIP_DB"))
+	database, err := db.Open(os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatalf("open db: %v", err)
 	}
@@ -46,7 +46,7 @@ func main() {
 	}()
 	httpSrv := newHTTPServer(addr, api.New(store).Handler())
 	fmt.Printf("pip backend listening on %s (CORS %s)\n", addr, api.CORSMode())
-	fmt.Printf("game database: %s (override with PIP_DB)\n", dbPath())
+	fmt.Printf("game database: %s\n", databaseLabel())
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -98,13 +98,10 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 	}
 }
 
-func dbPath() string {
-	if v := os.Getenv("PIP_DB"); v != "" {
-		return v
+func databaseLabel() string {
+	raw := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if raw == "" {
+		return "DATABASE_URL unset"
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "pip.db"
-	}
-	return home + "/.pip/pip.db"
+	return "PostgreSQL (DATABASE_URL)"
 }

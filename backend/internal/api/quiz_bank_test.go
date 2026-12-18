@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,11 +14,7 @@ import (
 )
 
 func TestQuizAnswerPersistsOnlyBankPositions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() { _ = database.Close() })
 	h := New(game.NewStore(database)).Handler()
 	xgid := quizOpeningXGID()
@@ -139,11 +134,7 @@ func TestQuizRatingEndpoint(t *testing.T) {
 	})
 
 	t.Run("chronological", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "pip.db")
-		database, err := db.Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		database := db.OpenTest(t)
 		t.Cleanup(func() { _ = database.Close() })
 		record := func(score int, move string, loss float64) {
 			t.Helper()

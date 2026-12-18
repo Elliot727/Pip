@@ -52,7 +52,7 @@ The name comes from the pip count, the race metric every serious player lives by
 - Chrome loads Inter from Google Fonts in `+layout.svelte`, so the declared stack is what you see
 
 **History and improvement**
-- Every game is stored as a compact binary log in SQLite (gamelog v6 records cube grades on top of v5 cube/match events)
+- Every game is stored as a compact binary log in PostgreSQL (gamelog v6 records cube grades on top of v5 cube/match events)
 - Post-game review with an equity graph, grades (checker and cube), coach skill tags (hit, prime, race, bear off, anchor and so on), a copyable XGID for any step, and Play from here to start a live game from that replay position
 - History Analytics blunder bank opens Drill on a missed position
 - **Copy position**, **Copy moves**, and **Export all (.md)** print cube and match from v5 logs. Older v4 logs say Pip currently ignores cube fields instead of claiming there is no cube
@@ -110,7 +110,7 @@ Doubtful or worse goes into the blunder bank.
 │  SvelteKit frontend  │ ←────────────────────────→ │  Go API (backend)    │
 │  board, openings,    │                            │  rules, cube, match  │
 │  spectator, history  │                            │  cubeless eval       │
-│  blunder bank (local)│                            │  0-4 ply, SQLite     │
+│  blunder bank (local)│                            │  0-4 ply, PostgreSQL │
 └──────────────────────┘                            └──────────────────────┘
 ```
 
@@ -129,13 +129,17 @@ Pip/
 
 ## Getting started
 
-**Prerequisites:** Go, Node.js and npm.
+**Prerequisites:** Go, Node.js and npm, and PostgreSQL (Docker Compose or a local 16+ server).
 
 ```bash
+# Start PostgreSQL (named volume pip-pg)
+docker compose up -d postgres
+
 # Install frontend dependencies
 make install
 
 # Terminal 1: build and run the Go API
+export DATABASE_URL=postgres://pip:pip@127.0.0.1:5432/pip?sslmode=disable
 make backend
 
 # Terminal 2: run the frontend dev server
@@ -144,7 +148,17 @@ make frontend
 
 The frontend is served at http://localhost:5173. Vite proxies `/api` and `/health` to the Go process on `:8080`. Leave `VITE_API_URL` unset in development.
 
-Game history and ratings are stored in SQLite at `~/.pip/pip.db`. Set `PIP_DB` to use a different path. Run a backup before deploying any schema-change PR. `make fixture` writes `./fixture.db`; then `PIP_DB=./fixture.db make backend`.
+Game history and ratings are stored in PostgreSQL. Set `DATABASE_URL` (required). `go test -short ./...` uses the same URL, or `postgres://pip:pip@127.0.0.1:5432/pip?sslmode=disable` when unset, and clones a disposable database per test. Run a backup before deploying any schema-change PR. `make fixture` seeds the database in `DATABASE_URL`.
+
+To copy an existing SQLite `~/.pip/pip.db` into PostgreSQL (PIP_DB still locates that file for this tool only):
+
+```bash
+cd backend
+go run ./cmd/importpg -dry-run
+go run ./cmd/importpg
+```
+
+`importpg` opens SQLite read-only, writes a timestamped `VACUUM INTO` copy under `~/.pip/backups/`, copies every table (games and binary gamelogs, quiz, ratings, history), advances identity sequences past imported ids, and prints a pass/fail verification report. Re-running is a no-op unless the target already holds different rows (`-force` overwrites).
 
 Heavy work (deep analyze, spectate, imports) is capped by `PIP_MAX_HEAVY` (default `max(1, NumCPU/2)`). When the cap is full the API waits 250ms, then returns `503 {"error":"server busy, try again"}` with `Retry-After: 2`. Live game routes and static analyze are not limited. Checker `/analyze` ranks use an in-memory LRU sized by `PIP_ANALYZE_CACHE` (default 256; `0` disables). Only completed results are stored. Responses include `X-Pip-Cache: hit|miss`. Cube mode is not cached. Rollout and ply3-rollout ranks are cached because `RankedSearchMoves` skips Monte Carlo.
 
@@ -159,20 +173,16 @@ cd frontend && npm test
 cd backend && go test -short ./...
 ```
 
-Same-origin Docker (UI and API on http://localhost:8080, SQLite in a volume):
+Same-origin Docker (UI and API on http://localhost:8080, PostgreSQL in the `pip-pg` volume):
 
 ```bash
 docker compose up --build
 curl -fsS localhost:8080/health
 ```
 
-Compose publishes **loopback only** (`127.0.0.1:8080` → container `:8000`). To expose on a LAN, change the ports mapping to `"8080:8000"`. Do not set `VITE_API_URL` for that recipe. Details are in `frontend/README.md`.
+Compose publishes **loopback only** (`127.0.0.1:8080` → container `:8000`, `127.0.0.1:5432` → Postgres). To expose the UI on a LAN, change the ports mapping to `"8080:8000"`. Do not set `VITE_API_URL` for that recipe. Details are in `frontend/README.md`.
 
-The image runs as user `pip` (non-root) with a read-only root filesystem. SQLite stays on the `pip-db` volume at `/data/pip.db`. Caddy listens on unprivileged `:8000`. If an older root-run volume owns `/data/pip.db`, chown once (compose drops caps, so add them back for this):
-
-```bash
-docker compose run --rm --user root --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE --entrypoint /bin/chown pip -R pip:pip /data
-```
+The image runs as user `pip` (non-root) with a read-only root filesystem. Caddy listens on unprivileged `:8000`. The API reads `DATABASE_URL` (`postgres://pip:pip@postgres:5432/pip?sslmode=disable` in Compose).
 
 ### Before you open a PR
 
@@ -197,35 +207,24 @@ Dependabot opens weekly grouped minor/patch PRs for Go (`backend/`), npm (`front
 | `make test-long` | Long backend test suite (`PIP_LONG_TESTS=1`) |
 | `make slowtests` | Print `-short` tests slower than 500ms (`scripts/slowtests.py`) |
 | `make caddy-check` | `caddy validate` in the `caddy:2-alpine` image (skips if Docker is missing) |
-| `make fixture` | Write `./fixture.db` (deterministic SQLite). Then `PIP_DB=./fixture.db make backend` |
-| `make backup` | `VACUUM INTO` a timestamped copy of the SQLite database |
+| `make fixture` | Seed `DATABASE_URL` with deterministic games, quiz, and cube rows |
+| `make backup` | Timestamped SQL dump of PostgreSQL |
 | `make clean` | Remove `bin`, `frontend/build`, and `frontend/.svelte-kit` |
 
 ### Backing up the database
 
-`make backup` runs `go run ./cmd/backup`. It copies the live SQLite file with `VACUUM INTO` (safe while the server is running in WAL mode), checks `PRAGMA integrity_check` on the copy, and keeps the newest `-keep` Pip backup files (default 10). Files are `~/.pip/backups/pip-YYYYMMDD-HHMMSS.db`.
+`make backup` runs `go run ./cmd/backup`. It writes a timestamped SQL dump of every user-data table (including binary gamelogs) and keeps the newest `-keep` Pip backup files (default 10). Files are `~/.pip/backups/pip-YYYYMMDD-HHMMSS.sql`. `DATABASE_URL` (or `-url`) selects the database.
 
 ```bash
 make backup
 # same as:
-cd backend && go run ./cmd/backup [-db path] [-out dir] [-keep 10]
+cd backend && go run ./cmd/backup [-url DATABASE_URL] [-out dir] [-keep 10]
 ```
 
-Restore refuses a corrupt file and refuses a target the server still has open (prints `stop the server first`). The current file is kept as `pip.db.before-restore` next to `-db`.
+Restore truncates user-data tables and replays the dump. Refuse a file that is not a Pip PostgreSQL backup.
 
 ```bash
-cd backend && go run ./cmd/backup -restore ~/.pip/backups/pip-YYYYMMDD-HHMMSS.db [-db path]
-```
-
-Docker Compose stores SQLite at `/data/pip.db` on the `pip-db` volume (`PIP_DB=/data/pip.db`). Confirm the live file, then restore only after stopping the API:
-
-```bash
-docker compose exec pip ls -l /data/pip.db
-docker compose stop
-docker compose cp ~/.pip/backups/pip-YYYYMMDD-HHMMSS.db pip:/data/pip.db
-# remove leftover WAL so it cannot replay onto the restored file
-docker compose run --rm --no-deps --entrypoint /bin/rm pip -f /data/pip.db-wal /data/pip.db-shm
-docker compose start
+cd backend && go run ./cmd/backup -restore ~/.pip/backups/pip-YYYYMMDD-HHMMSS.sql [-url DATABASE_URL]
 ```
 
 ### Seeding the quiz bank
@@ -250,7 +249,7 @@ Illegal XGIDs are rejected. A duplicate xgid+dice with an empty family is skippe
 
 `go run ./cmd/exportquiz` dumps that ranked bank as the same JSONL (`xgid`, `dice` as `[d1,d2]`, `family`, `source`, `tier`), ordered by id. Default is stdout; `-out file.jsonl` writes a file. Filters: `-family`, `-tier`, `-source`. Inactive rows are skipped unless `-include-inactive`. Summary counts go to stderr.
 
-The cube trainer bank (`quiz_cube_position`) is a separate command. Same `-db` default (`PIP_DB` or `~/.pip/pip.db`). `-seed` is deterministic (default `20261114`). `-double N` and `-take N` default to 200 each. Optional `-in file.jsonl` of `{"xgid","prompt"}` researched positions. Every stored XGID is pre-roll (dice `00`). Duplicate `(xgid, prompt)` is ignored, so reruns add nothing. After seeding, `GET /api/v1/quiz/next?kind=cube` returns a position instead of 204.
+The cube trainer bank (`quiz_cube_position`) is a separate command. Same `-url` default (`DATABASE_URL`). `-seed` is deterministic (default `20261114`). `-double N` and `-take N` default to 200 each. Optional `-in file.jsonl` of `{"xgid","prompt"}` researched positions. Every stored XGID is pre-roll (dice `00`). Duplicate `(xgid, prompt)` is ignored, so reruns add nothing. After seeding, `GET /api/v1/quiz/next?kind=cube` returns a position instead of 204.
 
 ```bash
 cd backend
@@ -290,17 +289,17 @@ JSON: `{"a","b","games","ppg","se","ci95","winPct","gammonPct","msPerMove":{"a",
 
 ### Dumping a stored game log
 
-`cmd/logdump` prints a saved PIP1 blob as text. It opens SQLite read-only (`mode=ro`) so it can run against a live `PIP_DB` without blocking or writing.
+`cmd/logdump` prints a saved PIP1 blob as text. It opens PostgreSQL through `DATABASE_URL` (or `-url`).
 
 ```bash
 cd backend
-go run ./cmd/logdump -db ~/.pip/pip.db -list
-go run ./cmd/logdump -db ~/.pip/pip.db -id <gameID>
-go run ./cmd/logdump -db ~/.pip/pip.db -id <gameID> -json
+go run ./cmd/logdump -list
+go run ./cmd/logdump -id <gameID>
+go run ./cmd/logdump -id <gameID> -json
 go run ./cmd/logdump -raw game.pip1
 ```
 
-`-db` defaults to `PIP_DB` or `~/.pip/pip.db`. Text output is the game row (status, bot, source, result, winner), then the header (version, first side, bot level, open dice, analysis, match length, scores, and human colour from byte 14), then one line per event (kind, side, dice, plays, equity, loss, luck, cube action). `-json` prints the same decoded detail as `GET /api/v1/history/{id}`. Exit 1 on an unknown id or a corrupt blob.
+`-url` defaults to `DATABASE_URL`. Text output is the game row (status, bot, source, result, winner), then the header (version, first side, bot level, open dice, analysis, match length, scores, and human colour from byte 14), then one line per event (kind, side, dice, plays, equity, loss, luck, cube action). `-json` prints the same decoded detail as `GET /api/v1/history/{id}`. Exit 1 on an unknown id or a corrupt blob.
 
 ## Security model
 
@@ -369,7 +368,7 @@ cd backend && go test -short ./internal/api/ -run Contract -update
 - Checker search is still cubeless; the cube on the board is the live stake, not a cubeful search
 - Live play is Jacoby on, beavers off. Imported money XGID rules bits are honored
 - `.mat` cube actions (Doubles / Takes / Drops) are replayed and graded; a drop ends the imported game at the current stake. Beavers are rejected
-- No user accounts. The blunder bank lives in the browser; game history and ratings live in the backend SQLite database
+- No user accounts. The blunder bank lives in the browser; game history and ratings live in PostgreSQL
 
 ## Roadmap
 

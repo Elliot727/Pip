@@ -1,11 +1,11 @@
 // logdump prints a stored Pip game log as readable text.
 //
-//	logdump -db path -id <gameID>
-//	logdump -db path -list [-limit 20]
-//	logdump -db path -id <gameID> -json
+//	logdump -url DATABASE_URL -id <gameID>
+//	logdump -url DATABASE_URL -list [-limit 20]
+//	logdump -url DATABASE_URL -id <gameID> -json
 //	logdump -raw file
 //
-// The database is opened read-only and never written.
+// The database is opened through DATABASE_URL and never written by this command.
 package main
 
 import (
@@ -28,7 +28,7 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("logdump", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	dbPath := fs.String("db", "", "SQLite database path (default: PIP_DB or ~/.pip/pip.db)")
+	dbURL := fs.String("url", "", "PostgreSQL URL (default DATABASE_URL)")
 	id := fs.String("id", "", "game id to dump")
 	list := fs.Bool("list", false, "list recent games")
 	limit := fs.Int("limit", 20, "max games for -list")
@@ -47,20 +47,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return dumpRaw(*rawPath, *asJSON, stdout, stderr)
 	case *list:
 		if *id != "" {
-			fmt.Fprintln(stderr, "usage: logdump -db path -list [-limit N]")
+			fmt.Fprintln(stderr, "usage: logdump [-url DATABASE_URL] -list [-limit N]")
 			return 2
 		}
-		return listGames(*dbPath, *limit, stdout, stderr)
+		return listGames(*dbURL, *limit, stdout, stderr)
 	case *id != "":
-		return dumpGame(*dbPath, *id, *asJSON, stdout, stderr)
+		return dumpGame(*dbURL, *id, *asJSON, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: logdump -db path -id <gameID> | -list [-limit N] | -raw file")
+		fmt.Fprintln(stderr, "usage: logdump [-url DATABASE_URL] -id <gameID> | -list [-limit N] | -raw file")
 		return 2
 	}
 }
 
 func dumpGame(path, id string, asJSON bool, stdout, stderr io.Writer) int {
-	database, err := db.OpenReadOnly(path)
+	database, err := db.Open(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "open db: %v\n", err)
 		return 1
@@ -79,7 +79,7 @@ func dumpGame(path, id string, asJSON bool, stdout, stderr io.Writer) int {
 }
 
 func listGames(path string, limit int, stdout, stderr io.Writer) int {
-	database, err := db.OpenReadOnly(path)
+	database, err := db.Open(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "open db: %v\n", err)
 		return 1

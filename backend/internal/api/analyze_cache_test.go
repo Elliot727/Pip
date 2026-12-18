@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -242,10 +241,7 @@ func TestAnalyzeCacheConcurrent(t *testing.T) {
 
 func TestAnalyzeCacheRankedQuizRecordsOneAttemptPerAnswer(t *testing.T) {
 	resetAnalyzeCacheForTest(t, 256)
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() { _ = database.Close() })
 	h := New(game.NewStore(database)).Handler()
 

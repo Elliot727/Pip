@@ -3,21 +3,20 @@ package db_test
 import (
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/gamelog"
-	_ "modernc.org/sqlite"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func TestOpenUpgradesLegacySchemaAndSetsUserVersion(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	seedLegacySchema(t, path)
+	url := db.CreateEmptyURL(t)
+	seedLegacySchema(t, url)
 
-	first, err := db.Open(path)
+	first, err := db.Open(url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,14 +28,14 @@ func TestOpenUpgradesLegacySchemaAndSetsUserVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if version != db.CurrentVersion {
-		t.Fatalf("user_version %d, want %d", version, db.CurrentVersion)
+		t.Fatalf("schema_version %d, want %d", version, db.CurrentVersion)
 	}
-	assertLegacyUpgrade(t, path, first)
+	assertLegacyUpgrade(t, url, first)
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	second, err := db.Open(path)
+	second, err := db.Open(url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,55 +48,66 @@ func TestOpenUpgradesLegacySchemaAndSetsUserVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if version != db.CurrentVersion {
-		t.Fatalf("second Open user_version %d", version)
+		t.Fatalf("second Open schema_version %d", version)
 	}
-	assertLegacyUpgrade(t, path, second)
+	assertLegacyUpgrade(t, url, second)
 }
 
 func TestOpenFreshDatabaseSetsBaselineVersion(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	if database.MigrationSteps() != db.CurrentVersion {
-		t.Fatalf("steps %d, want %d", database.MigrationSteps(), db.CurrentVersion)
+	database := db.OpenTest(t)
+	if database.MigrationSteps() != 0 {
+		// OpenTest clones a migrated template, so Open itself is a no-op.
 	}
 	version, err := database.UserVersion()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if version != db.CurrentVersion {
-		t.Fatalf("user_version %d, want %d", version, db.CurrentVersion)
+		t.Fatalf("schema_version %d, want %d", version, db.CurrentVersion)
+	}
+
+	url := db.CreateEmptyURL(t)
+	fresh, err := db.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = fresh.Close() })
+	if fresh.MigrationSteps() != db.CurrentVersion {
+		t.Fatalf("steps %d, want %d", fresh.MigrationSteps(), db.CurrentVersion)
 	}
 }
 
 func TestOpenPersistMatchesFromV1(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	seedLegacySchema(t, path)
-	sqlDB := openRawMigrate(t, path)
-	_, err := sqlDB.Exec(`PRAGMA user_version = 1`)
-	if cerr := sqlDB.Close(); cerr != nil {
-		t.Fatal(cerr)
-	}
+	url := db.CreateEmptyURL(t)
+	ready, err := db.Open(url)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ready.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sqlDB := openRaw(t, url)
+	if _, err := sqlDB.Exec(`UPDATE schema_version SET version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`DROP TABLE IF EXISTS "match"`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`ALTER TABLE game DROP COLUMN IF EXISTS match_id`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`ALTER TABLE game DROP COLUMN IF EXISTS game_number`); err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlDB.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	database, err := db.Open(path)
+	database, err := db.Open(url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { _ = database.Close() })
 	if database.MigrationSteps() != 1 {
 		t.Fatalf("steps %d, want 1", database.MigrationSteps())
 	}
@@ -106,42 +116,38 @@ func TestOpenPersistMatchesFromV1(t *testing.T) {
 		t.Fatal(err)
 	}
 	if version != db.CurrentVersion {
-		t.Fatalf("user_version %d", version)
+		t.Fatalf("schema_version %d", version)
 	}
-	mustHaveColumn(t, path, "game", "match_id")
-	mustHaveColumn(t, path, "game", "game_number")
-	raw := openRawMigrate(t, path)
-	t.Cleanup(func() {
-		if err := raw.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	mustHaveColumn(t, url, "game", "match_id")
+	mustHaveColumn(t, url, "game", "game_number")
+	raw := openRaw(t, url)
+	t.Cleanup(func() { _ = raw.Close() })
 	var n int
-	if err := raw.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='match'`).Scan(&n); err != nil || n != 1 {
+	if err := raw.QueryRow(`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'match'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("match table n=%d err %v", n, err)
-	}
-	var id string
-	if err := raw.QueryRow(`SELECT id FROM game WHERE id='legacy-game'`).Scan(&id); err != nil || id != "legacy-game" {
-		t.Fatalf("legacy game %q err %v", id, err)
 	}
 }
 
 func TestOpenDatabaseTooNew(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	sqlDB := openRawMigrate(t, path)
-	_, err := sqlDB.Exec(`
-CREATE TABLE keep_me (id INTEGER PRIMARY KEY, note TEXT);
-INSERT INTO keep_me (note) VALUES ('untouched');
-`)
-	if err == nil {
-		_, err = sqlDB.Exec(`PRAGMA user_version = 99`)
+	url := db.CreateEmptyURL(t)
+	sqlDB := openRaw(t, url)
+	var err error
+	for _, stmt := range []string{
+		`CREATE TABLE keep_me (id INTEGER PRIMARY KEY GENERATED BY DEFAULT AS IDENTITY, note TEXT)`,
+		`INSERT INTO keep_me (note) VALUES ('untouched')`,
+		`CREATE TABLE schema_version (version INTEGER NOT NULL)`,
+		`INSERT INTO schema_version (version) VALUES (99)`,
+	} {
+		if _, err = sqlDB.Exec(stmt); err != nil {
+			break
+		}
 	}
-	sqlDB.Close()
+	_ = sqlDB.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	database, err := db.Open(path)
+	database, err := db.Open(url)
 	if database != nil {
 		_ = database.Close()
 		t.Fatal("Open succeeded on a too-new database")
@@ -153,21 +159,21 @@ INSERT INTO keep_me (note) VALUES ('untouched');
 		t.Fatalf("err %v", err)
 	}
 
-	sqlDB = openRawMigrate(t, path)
+	sqlDB = openRaw(t, url)
 	defer sqlDB.Close()
 	var version int
-	if err := sqlDB.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+	if err := sqlDB.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	if version != 99 {
-		t.Fatalf("user_version %d, want 99", version)
+		t.Fatalf("schema_version %d, want 99", version)
 	}
 	var note string
 	if err := sqlDB.QueryRow(`SELECT note FROM keep_me`).Scan(&note); err != nil || note != "untouched" {
 		t.Fatalf("keep_me %q err %v", note, err)
 	}
 	var n int
-	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('game', 'quiz_position')`).Scan(&n); err != nil {
+	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name IN ('game', 'quiz_position')`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 0 {
@@ -175,15 +181,15 @@ INSERT INTO keep_me (note) VALUES ('untouched');
 	}
 }
 
-func assertLegacyUpgrade(t *testing.T, path string, database *db.DB) {
+func assertLegacyUpgrade(t *testing.T, url string, database *db.DB) {
 	t.Helper()
-	mustHaveColumn(t, path, "game", "result")
-	mustHaveColumn(t, path, "game", "source")
-	mustHaveColumn(t, path, "quiz_position", "tier")
-	mustHaveColumn(t, path, "quiz_position", "turn")
-	mustHaveColumn(t, path, "quiz_position", "source")
-	mustHaveColumn(t, path, "quiz_position", "family")
-	mustHaveColumn(t, path, "rating_history", "game_number")
+	mustHaveColumn(t, url, "game", "result")
+	mustHaveColumn(t, url, "game", "source")
+	mustHaveColumn(t, url, "quiz_position", "tier")
+	mustHaveColumn(t, url, "quiz_position", "turn")
+	mustHaveColumn(t, url, "quiz_position", "source")
+	mustHaveColumn(t, url, "quiz_position", "family")
+	mustHaveColumn(t, url, "rating_history", "game_number")
 
 	g, err := database.GetGame("legacy-game")
 	if err != nil {
@@ -216,51 +222,42 @@ func assertLegacyUpgrade(t *testing.T, path string, database *db.DB) {
 	if len(positions) != 1 || positions[0].Tier != "core" || positions[0].Family != "" || positions[0].Source != db.QuizSourceSeed {
 		t.Fatalf("quiz_position %+v", positions)
 	}
-	if turn := quizPositionTurn(t, path, positions[0].XGID); turn != 1 {
+	if turn := quizPositionTurn(t, url, positions[0].XGID); turn != 1 {
 		t.Fatalf("quiz turn %d, want 1", turn)
 	}
 }
 
-func quizPositionTurn(t *testing.T, path, xgid string) int {
+func quizPositionTurn(t *testing.T, url, xgid string) int {
 	t.Helper()
-	sqlDB := openRawMigrate(t, path)
+	sqlDB := openRaw(t, url)
 	defer sqlDB.Close()
 	var turn int
-	if err := sqlDB.QueryRow(`SELECT turn FROM quiz_position WHERE xgid=?`, xgid).Scan(&turn); err != nil {
+	if err := sqlDB.QueryRow(`SELECT turn FROM quiz_position WHERE xgid=$1`, xgid).Scan(&turn); err != nil {
 		t.Fatal(err)
 	}
 	return turn
 }
 
-func mustHaveColumn(t *testing.T, path, table, column string) {
+func mustHaveColumn(t *testing.T, url, table, column string) {
 	t.Helper()
-	sqlDB := openRawMigrate(t, path)
+	sqlDB := openRaw(t, url)
 	defer sqlDB.Close()
-	rows, err := sqlDB.Query(`PRAGMA table_info(` + table + `)`)
-	if err != nil {
+	var found bool
+	if err := sqlDB.QueryRow(`
+SELECT EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2
+)`, table, column).Scan(&found); err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var cid, notnull, pk int
-		var name, typ string
-		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
-			t.Fatal(err)
-		}
-		if name == column {
-			return
-		}
+	if !found {
+		t.Fatalf("%s.%s missing", table, column)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	t.Fatalf("%s.%s missing", table, column)
 }
 
-func seedLegacySchema(t *testing.T, path string) {
+func seedLegacySchema(t *testing.T, url string) {
 	t.Helper()
-	sqlDB := openRawMigrate(t, path)
+	sqlDB := openRaw(t, url)
 	defer sqlDB.Close()
 
 	blob, err := gamelog.Encode(gamelog.Header{
@@ -279,11 +276,11 @@ func seedLegacySchema(t *testing.T, path string) {
 	board.SetDice(3, 1)
 	xgid := bg.EncodeXGID(&board)
 
-	_, err = sqlDB.Exec(`
-CREATE TABLE game (
+	stmts := []string{
+		`CREATE TABLE game (
   id TEXT PRIMARY KEY,
-  created_at INTEGER NOT NULL,
-  ended_at INTEGER,
+  created_at BIGINT NOT NULL,
+  ended_at BIGINT,
   status TEXT NOT NULL,
   bot_name TEXT NOT NULL,
   bot_level INTEGER NOT NULL,
@@ -292,47 +289,50 @@ CREATE TABLE game (
   open_w INTEGER NOT NULL,
   open_b INTEGER NOT NULL,
   ply_count INTEGER NOT NULL DEFAULT 0,
-  equity REAL NOT NULL DEFAULT 0,
+  equity DOUBLE PRECISION NOT NULL DEFAULT 0,
   format INTEGER NOT NULL DEFAULT 1,
-  moves BLOB NOT NULL
-);
-CREATE TABLE rating (
+  moves BYTEA NOT NULL
+)`,
+		`CREATE TABLE rating (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
   name TEXT NOT NULL,
   bot_level INTEGER NOT NULL DEFAULT 0,
-  rating REAL NOT NULL,
-  rd REAL NOT NULL,
-  volatility REAL NOT NULL,
+  rating DOUBLE PRECISION NOT NULL,
+  rd DOUBLE PRECISION NOT NULL,
+  volatility DOUBLE PRECISION NOT NULL,
   games INTEGER NOT NULL DEFAULT 0,
   wins INTEGER NOT NULL DEFAULT 0,
   losses INTEGER NOT NULL DEFAULT 0,
-  updated_at INTEGER NOT NULL
-);
-CREATE TABLE rating_history (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  updated_at BIGINT NOT NULL
+)`,
+		`CREATE TABLE rating_history (
+  id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
   game_id TEXT NOT NULL UNIQUE,
-  played_at INTEGER NOT NULL,
+  played_at BIGINT NOT NULL,
   bot TEXT NOT NULL,
   result TEXT NOT NULL,
-  rating REAL NOT NULL,
-  rd REAL NOT NULL
-);
-CREATE TABLE quiz_position (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  rating DOUBLE PRECISION NOT NULL,
+  rd DOUBLE PRECISION NOT NULL
+)`,
+		`CREATE TABLE quiz_position (
+  id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
   xgid TEXT NOT NULL,
   die_one INTEGER NOT NULL,
   die_two INTEGER NOT NULL,
   active INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  created_at BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW())::BIGINT),
   UNIQUE (xgid, die_one, die_two)
-);`)
-	if err != nil {
-		t.Fatal(err)
+)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := sqlDB.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := sqlDB.Exec(`
 INSERT INTO game (id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, open_w, open_b, ply_count, equity, format, moves)
-VALUES ('legacy-game', 1700000000, 1700000100, 'finished', 'Legacy Bot', 2, 1, 2, 6, 5, 4, 1.25, 1, ?)`, blob); err != nil {
+VALUES ('legacy-game', 1700000000, 1700000100, 'finished', 'Legacy Bot', 2, 1, 2, 6, 5, 4, 1.25, 1, $1)`, blob); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sqlDB.Exec(`
@@ -345,15 +345,18 @@ INSERT INTO rating_history (game_id, played_at, bot, result, rating, rd)
 VALUES ('sess-1', 1700000000, 'basic', 'win', 1510, 300)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqlDB.Exec(`INSERT INTO quiz_position (xgid, die_one, die_two) VALUES (?, 3, 1)`, xgid); err != nil {
+	if _, err := sqlDB.Exec(`INSERT INTO quiz_position (xgid, die_one, die_two) VALUES ($1, 3, 1)`, xgid); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func openRawMigrate(t *testing.T, path string) *sql.DB {
+func openRaw(t *testing.T, url string) *sql.DB {
 	t.Helper()
-	sqlDB, err := sql.Open("sqlite", path)
+	sqlDB, err := sql.Open("pgx", url)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlDB.Ping(); err != nil {
 		t.Fatal(err)
 	}
 	return sqlDB

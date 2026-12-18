@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -203,11 +202,7 @@ func postQuiz(t *testing.T, h http.Handler, raw []byte) *httptest.ResponseRecord
 }
 
 func TestQuizAnswerRepeatUnrated(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() { _ = database.Close() })
 	xgid := quizOpeningXGID()
 	dice := [2]int{3, 1}

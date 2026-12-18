@@ -92,11 +92,7 @@ func TestMiddlewareRejectsBadIncomingID(t *testing.T) {
 }
 
 func TestHealthOK(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() { _ = database.Close() })
 	Version = "testhash"
 	t.Cleanup(func() { Version = "dev" })
@@ -126,11 +122,7 @@ func TestHealthOK(t *testing.T) {
 }
 
 func TestHealthClosedDB(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	store := game.NewStore(database)
 	h := New(store).Handler()
 	if err := database.Close(); err != nil {

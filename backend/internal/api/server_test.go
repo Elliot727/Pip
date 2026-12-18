@@ -2,13 +2,11 @@ package api
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -221,19 +219,10 @@ func TestBotsLadder(t *testing.T) {
 	})
 
 	t.Run("uses stored rating", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "pip.db")
-		database, err := db.Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		database := db.OpenTest(t)
 		t.Cleanup(func() { _ = database.Close() })
 
-		sqlDB, err := sql.Open("sqlite", path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer sqlDB.Close()
-		res, err := sqlDB.Exec(`UPDATE rating SET rating=?, rd=? WHERE id=?`, 1111.5, 22.0, rating.BotID(bg.DiffPly2Full))
+		res, err := database.Exec(`UPDATE rating SET rating=?, rd=? WHERE id=?`, 1111.5, 22.0, rating.BotID(bg.DiffPly2Full))
 		if err != nil {
 			t.Fatal(err)
 		}

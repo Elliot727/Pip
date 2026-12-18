@@ -1,7 +1,6 @@
 package db
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -9,10 +8,7 @@ import (
 )
 
 func TestHistoryResultFilterUsesHumanSide(t *testing.T) {
-	database, err := Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := OpenTest(t)
 	t.Cleanup(func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close: %v", err)

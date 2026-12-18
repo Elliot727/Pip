@@ -1,11 +1,9 @@
 package api
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,7 +11,6 @@ import (
 	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/game"
 	"github.com/Elliot727/pip-backend/internal/rating"
-	_ "modernc.org/sqlite"
 )
 
 func TestQuizRatingLimit(t *testing.T) {
@@ -31,11 +28,7 @@ func TestQuizRatingLimit(t *testing.T) {
 	})
 
 	t.Run("limit 1 is latest", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "pip.db")
-		database, err := db.Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		database := db.OpenTest(t)
 		t.Cleanup(func() { _ = database.Close() })
 		recordQuizMoves(t, database, "8/5 6/5", "13/10 24/23")
 
@@ -53,21 +46,9 @@ func TestQuizRatingLimit(t *testing.T) {
 	})
 
 	t.Run("5000 default is latest 100", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "pip.db")
-		database, err := db.Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := database.Close(); err != nil {
-			t.Fatal(err)
-		}
-		bulkQuizAttempts(t, path, rating.HumanID, 5000)
-
-		database, err = db.Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		database := db.OpenTest(t)
 		t.Cleanup(func() { _ = database.Close() })
+		bulkQuizAttempts(t, database, rating.HumanID, 5000)
 
 		rec := doJSON(t, New(game.NewStore(database)).Handler(), http.MethodGet, "/api/v1/quiz/rating", nil)
 		if rec.Code != http.StatusOK {
@@ -114,21 +95,16 @@ func recordQuizMoves(t *testing.T, database *db.DB, moves ...string) {
 	}
 }
 
-func bulkQuizAttempts(t *testing.T, path, playerID string, n int) {
+func bulkQuizAttempts(t *testing.T, database *db.DB, playerID string, n int) {
 	t.Helper()
-	sqlDB, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sqlDB.Close()
-	tx, err := sqlDB.Begin()
+	tx, err := database.SQL().Begin()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	stmt, err := tx.Prepare(`
 INSERT INTO quiz_attempt (player_id, played_at, xgid, dice, move, equity_loss, rating_before, rating_after)
-VALUES (?, ?, ?, ?, ?, 0, ?, ?)`)
+VALUES ($1, $2, $3, $4, $5, 0, $6, $7)`)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,6 @@
 package rating
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
@@ -9,10 +8,7 @@ import (
 )
 
 func TestApplyPeriodBatchesGames(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close db: %v", err)
@@ -64,10 +60,7 @@ func TestApplyPeriodBatchesGames(t *testing.T) {
 }
 
 func TestApplyMatchEqualsSingleGamePeriod(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close db: %v", err)
@@ -82,10 +75,7 @@ func TestApplyMatchEqualsSingleGamePeriod(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	other, err := db.Open(filepath.Join(t.TempDir(), "other.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := db.OpenTest(t)
 	t.Cleanup(func() {
 		if err := other.Close(); err != nil {
 			t.Errorf("close other: %v", err)
@@ -104,10 +94,7 @@ func TestApplyMatchEqualsSingleGamePeriod(t *testing.T) {
 }
 
 func TestApplyPeriodRejectsEmpty(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close db: %v", err)

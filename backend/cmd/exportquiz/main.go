@@ -3,7 +3,7 @@
 // Each line is {"xgid","dice","family","source","tier"} with dice as [d1,d2].
 // Rows are ordered by id. Inactive rows are skipped unless -include-inactive.
 //
-//	go run ./cmd/exportquiz [-db path] [-out file.jsonl] [-family f] [-tier t] [-source s] [-include-inactive]
+//	go run ./cmd/exportquiz [-url DATABASE_URL] [-out file.jsonl] [-family f] [-tier t] [-source s] [-include-inactive]
 package main
 
 import (
@@ -17,7 +17,7 @@ import (
 )
 
 func main() {
-	dbPath := flag.String("db", "", "SQLite database path (default: PIP_DB or ~/.pip/pip.db)")
+	dbURL := flag.String("url", "", "PostgreSQL URL (default DATABASE_URL)")
 	outPath := flag.String("out", "", "JSONL file (default: stdout)")
 	family := flag.String("family", "", "only this family")
 	tier := flag.String("tier", "", "core or advanced")
@@ -25,7 +25,7 @@ func main() {
 	includeInactive := flag.Bool("include-inactive", false, "include retired and inactive rows")
 	flag.Parse()
 
-	database, err := db.Open(*dbPath)
+	database, err := db.Open(*dbURL)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open db: %v\n", err)
 		os.Exit(1)
