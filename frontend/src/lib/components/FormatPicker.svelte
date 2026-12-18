@@ -4,19 +4,19 @@
 	const FORMATS: {
 		id: MatchLength;
 		label: string;
-		title: string;
+		hint: string;
 		hintId: string;
 	}[] = [
 		{
 			id: 0,
 			label: 'Money',
-			title: 'Standalone game. No target score. Cube active. Gammons 2×, backgammons 3×.',
+			hint: 'One standalone game with no target score. The cube is on; gammons count double and backgammons triple.',
 			hintId: 'pip-fmt-money-hint'
 		},
 		{
 			id: 7,
 			label: '7-pt',
-			title: 'Match to 7. Score affects cube. Crawford applies.',
+			hint: 'A match played until one player reaches 7 points. The score affects cube play, and the Crawford rule applies.',
 			hintId: 'pip-fmt-match-hint'
 		}
 	];
@@ -30,29 +30,42 @@
 	let { value, onChange, disabled = false }: Props = $props();
 </script>
 
-<div class="picker" role="group" aria-label="Game type">
-	{#each FORMATS as opt (opt.id)}
-		<button
-			type="button"
-			class="opt"
-			class:on={value === opt.id}
-			disabled={disabled}
-			aria-pressed={value === opt.id}
-			aria-describedby={opt.hintId}
-			title={opt.title}
-			onclick={() => onChange(opt.id)}
-		>
-			{opt.label}
-		</button>
-		<span id={opt.hintId} class="sr-only">{opt.title}</span>
-	{/each}
+<div class="format">
+	<div class="picker" role="group" aria-label="Game type">
+		{#each FORMATS as opt (opt.id)}
+			<button
+				type="button"
+				class="opt"
+				class:on={value === opt.id}
+				disabled={disabled}
+				aria-pressed={value === opt.id}
+				aria-describedby={opt.hintId}
+				title="{opt.label}: {opt.hint}"
+				onclick={() => onChange(opt.id)}
+			>
+				{opt.label}
+			</button>
+		{/each}
+	</div>
+	<p class="rules">
+		{#each FORMATS as opt, i (opt.id)}
+			<span id={opt.hintId} class="rule" class:on={value === opt.id}
+				>{#if i > 0}<span class="sep" aria-hidden="true">·</span>{/if}<strong>{opt.label}</strong>
+				{opt.hint}</span
+			>
+		{/each}
+	</p>
 </div>
 
 <style>
+	/* display: contents lets the rules line drop onto its own row of the setup flex. */
+	.format {
+		display: contents;
+	}
 	.picker {
 		display: inline-flex;
+		flex-wrap: nowrap;
 		align-items: stretch;
-		flex-shrink: 1;
 		gap: 2px;
 		min-height: var(--control-h, 2.125rem);
 		max-width: 100%;
@@ -60,10 +73,10 @@
 		border-radius: var(--control-radius, 0.5625rem);
 		border: 1px solid color-mix(in srgb, var(--chrome-border, #3d2e22) 100%, transparent);
 		background: color-mix(in srgb, var(--chrome-1, #16110d) 90%, #000);
-		position: relative;
 	}
 	.opt {
 		min-width: 3.4rem;
+		flex: 1 0 auto;
 		padding: 0.28rem 0.55rem;
 		border: none;
 		border-radius: 6px;
@@ -93,23 +106,25 @@
 		opacity: 0.55;
 		cursor: not-allowed;
 	}
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		padding: 0;
-		margin: -1px;
-		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
-		white-space: nowrap;
-		border: 0;
+	.rules {
+		order: 10;
+		flex: 1 0 100%;
+		margin: 0;
+		padding: 0 0.1rem;
+		font-size: 0.66rem;
+		font-weight: 500;
+		line-height: 1.35;
+		color: var(--muted, #a89888);
+		text-align: right;
 	}
-
-	@media (max-width: 720px) {
-		.opt {
-			min-width: 0;
-			padding: 0.2rem 0.4rem;
-			font-size: 0.62rem;
-		}
+	.rule strong {
+		font-weight: 700;
+	}
+	.rule.on strong {
+		color: var(--ink, #f3ebe0);
+	}
+	.sep {
+		margin: 0 0.3rem;
+		opacity: 0.7;
 	}
 </style>
