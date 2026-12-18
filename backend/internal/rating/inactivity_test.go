@@ -1,7 +1,6 @@
 package rating
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -29,10 +28,7 @@ func TestIdlePeriodsSkipRecent(t *testing.T) {
 }
 
 func TestApplyInactivitySkipsRecentRows(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() { _ = database.Close() })
 
 	now := time.Now()
@@ -92,10 +88,7 @@ func TestApplyInactivitySkipsRecentRows(t *testing.T) {
 }
 
 func TestApplyInactivityAgesHumanAndBots(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() { _ = database.Close() })
 
 	now := time.Now()

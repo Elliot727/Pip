@@ -110,7 +110,7 @@ func (d *DB) listHistoryPage(q HistoryQuery) ([]GameDetail, string, error) {
 
 func (d *DB) scanHistory(q HistoryQuery, hasCursor bool, curAt int64, curID string, batch int) ([]GameDetail, error) {
 	query, args := historySQL(q, hasCursor, curAt, curID, batch)
-	rows, err := d.sql.Query(query, args...)
+	rows, err := d.query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -223,8 +223,8 @@ func scanHistoryRow(rows *sql.Rows) (GameDetail, error) {
 
 // sqlHumanIsBlack is true when gamelog header byte 14 is Black (2).
 // substr on a BLOB is 1-based, so byte offset 14 is index 15.
-const sqlHumanIsBlack = `substr(moves, 15, 1) = x'02'`
-const sqlGameHumanIsBlack = `substr(game.moves, 15, 1) = x'02'`
+const sqlHumanIsBlack = `get_byte(moves, 14) = 2`
+const sqlGameHumanIsBlack = `get_byte(game.moves, 14) = 2`
 
 func humanSideJSON(h uint8) string {
 	switch h {

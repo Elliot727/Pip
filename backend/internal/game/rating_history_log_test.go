@@ -2,10 +2,8 @@ package game
 
 import (
 	"bytes"
-	"database/sql"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,11 +22,7 @@ func TestAppendRatingHistoryErrorLogged(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "pip.db")
-			database, err := db.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			database := db.OpenTest(t)
 			t.Cleanup(func() {
 				if err := database.Close(); err != nil {
 					t.Errorf("close db: %v", err)
@@ -37,12 +31,7 @@ func TestAppendRatingHistoryErrorLogged(t *testing.T) {
 
 			const gameID = "g1"
 			if tc.fail {
-				sqlDB, err := sql.Open("sqlite", path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = sqlDB.Close() })
-				_, err = sqlDB.Exec(`INSERT INTO rating_history (game_id, played_at, bot, result, rating, rd) VALUES (?, 1, 'basic', 'win', 1, 1)`, gameID)
+				_, err := database.Exec(`INSERT INTO rating_history (game_id, played_at, bot, result, rating, rd) VALUES (?, 1, 'basic', 'win', 1, 1)`, gameID)
 				if err != nil {
 					t.Fatal(err)
 				}

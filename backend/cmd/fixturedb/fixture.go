@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
@@ -22,18 +21,26 @@ type stats struct {
 	Cube  int
 }
 
-func buildFixture(out string, seed uint64, force bool) (stats, error) {
+func buildFixture(url string, seed uint64, force bool) (stats, error) {
 	var zero stats
-	if err := checkOut(out, force); err != nil {
-		return zero, err
-	}
-	removeSQLite(out)
-
-	database, err := db.Open(out)
+	database, err := db.Open(url)
 	if err != nil {
 		return zero, err
 	}
-	defer database.Close()
+	defer func() { _ = database.Close() }()
+
+	var n int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM game`).Scan(&n); err != nil {
+		return zero, err
+	}
+	if n > 0 && !force {
+		return zero, fmt.Errorf("refusing to overwrite %d existing games (use -force)", n)
+	}
+	if force {
+		if err := database.TruncateData(); err != nil {
+			return zero, err
+		}
+	}
 
 	store := game.NewStore(database)
 	if err := fillLiveGames(store, seed); err != nil {
@@ -58,33 +65,6 @@ func buildFixture(out string, seed uint64, force bool) (stats, error) {
 		return zero, err
 	}
 	return stats{Games: len(games), Quiz: quiz, Cube: len(cubeSeeds)}, nil
-}
-
-func checkOut(out string, force bool) error {
-	if out == "" {
-		return errOutRequired
-	}
-	info, err := os.Stat(out)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	if info.IsDir() {
-		return fmt.Errorf("%s is a directory", out)
-	}
-	if !force {
-		return fmt.Errorf("refusing to overwrite %s (use -force)", out)
-	}
-	return nil
-}
-
-func removeSQLite(path string) {
-	_ = os.Remove(path)
-	_ = os.Remove(path + "-wal")
-	_ = os.Remove(path + "-shm")
-	_ = os.Remove(path + "-journal")
 }
 
 func fillLiveGames(store *game.Store, seed uint64) error {

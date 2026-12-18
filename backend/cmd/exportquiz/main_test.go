@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"io"
 	"path/filepath"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
-	_ "modernc.org/sqlite"
 )
 
 type roundTripKey struct {
@@ -92,7 +90,7 @@ func TestExportFiltersAndInactive(t *testing.T) {
 	if _, err := database.ImportQuizPosition(retired, [2]int{3, 1}, "core", db.QuizFamilyOpening, "book"); err != nil {
 		t.Fatal(err)
 	}
-	setActive(t, path, retired, 0)
+	setActive(t, database, retired, 0)
 
 	var jsonl bytes.Buffer
 	var summary bytes.Buffer
@@ -179,13 +177,9 @@ func TestExportReproducible(t *testing.T) {
 	}
 }
 
-func openDB(t *testing.T, path string) *db.DB {
+func openDB(t *testing.T, _ string) *db.DB {
 	t.Helper()
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return database
+	return db.OpenTest(t)
 }
 
 func uniqueXGID(score int, dice [2]int) string {
@@ -246,14 +240,9 @@ func extraKeys(t *testing.T, raw []byte) string {
 	return strings.Join(extra, ",")
 }
 
-func setActive(t *testing.T, path, xgid string, active int) {
+func setActive(t *testing.T, database *db.DB, xgid string, active int) {
 	t.Helper()
-	sqlDB, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sqlDB.Close()
-	res, err := sqlDB.Exec(`UPDATE quiz_position SET active=? WHERE xgid=?`, active, xgid)
+	res, err := database.Exec(`UPDATE quiz_position SET active=? WHERE xgid=?`, active, xgid)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -217,14 +217,14 @@ func TestRunUsageExit(t *testing.T) {
 
 func TestRunCheckJSON(t *testing.T) {
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "pip.db")
+	database := testutil.OpenDB(t)
 	file := filepath.Join(dir, "pos.jsonl")
 	line := jsonLine(whiteXGID(t, 3, 1), [2]int{3, 1}, "holding", "gnu", "advanced", "8/5 6/5")
 	if err := os.WriteFile(file, []byte(line+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"-db", dbPath, "-check", "-json", file}, &stdout, &stderr)
+	code := run([]string{"-url", database.URL(), "-check", "-json", file}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("code %d stderr %s", code, stderr.String())
 	}
@@ -235,11 +235,6 @@ func TestRunCheckJSON(t *testing.T) {
 	if parsed.Rows != 1 || parsed.New != 1 || parsed.Inserted != 0 || parsed.ByTier["advanced"] != 1 {
 		t.Fatalf("parsed %+v", parsed)
 	}
-	database, err := db.Open(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
 	if n := quizRowCount(t, database); n != 0 {
 		t.Fatalf("rows %d after -check", n)
 	}

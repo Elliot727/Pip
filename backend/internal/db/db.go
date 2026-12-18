@@ -5,17 +5,21 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/Elliot727/pip-backend/internal/gamelog"
 	"github.com/Elliot727/pip-backend/internal/quizindex"
-	_ "modernc.org/sqlite"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 type DB struct {
 	sql            *sql.DB
+	url            string
 	migrationSteps int
+	closeOnce      sync.Once
+	closeErr       error
 }
 
 type GameSummary struct {
@@ -83,19 +87,27 @@ type GameDetail struct {
 	Match     *gamelog.MatchInfo `json:"match,omitempty"`
 }
 
-func Open(path string) (*DB, error) {
-	if path == "" {
-		path = defaultPath()
+// Open connects to PostgreSQL using databaseURL, or DATABASE_URL when empty,
+// and applies versioned migrations.
+func Open(databaseURL string) (*DB, error) {
+	if databaseURL == "" {
+		databaseURL = strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
+	if databaseURL == "" {
+		return nil, fmt.Errorf("DATABASE_URL is required")
 	}
-	sqlDB, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	sqlDB, err := sql.Open("pgx", databaseURL)
 	if err != nil {
 		return nil, err
 	}
-	sqlDB.SetMaxOpenConns(1)
-	d := &DB{sql: sqlDB}
+	sqlDB.SetMaxOpenConns(10)
+	sqlDB.SetMaxIdleConns(5)
+	sqlDB.SetConnMaxLifetime(time.Hour)
+	if err := sqlDB.Ping(); err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+	d := &DB{sql: sqlDB, url: databaseURL}
 	if err := d.migrate(); err != nil {
 		_ = sqlDB.Close()
 		return nil, err
@@ -103,48 +115,21 @@ func Open(path string) (*DB, error) {
 	return d, nil
 }
 
-// OpenReadOnly opens an existing database for reads only. It does not create
-// directories, migrate, or set WAL. Use this for tools that must not block or
-// modify a live PIP_DB.
-func OpenReadOnly(path string) (*DB, error) {
-	if path == "" {
-		path = defaultPath()
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
-	}
-	dsn := "file:" + filepath.ToSlash(abs) + "?mode=ro&_pragma=busy_timeout(5000)"
-	sqlDB, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	sqlDB.SetMaxOpenConns(1)
-	if err := sqlDB.Ping(); err != nil {
-		_ = sqlDB.Close()
-		return nil, err
-	}
-	return &DB{sql: sqlDB}, nil
-}
-
-func defaultPath() string {
-	if v := os.Getenv("PIP_DB"); v != "" {
-		return v
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "pip.db"
-	}
-	return filepath.Join(home, ".pip", "pip.db")
-}
-
-func (d *DB) Path() string {
-	// best-effort: not stored; callers use env
-	return defaultPath()
+// URL is the PostgreSQL connection string this handle was opened with.
+func (d *DB) URL() string {
+	return d.url
 }
 
 func (d *DB) Close() error {
-	return d.sql.Close()
+	if d == nil {
+		return nil
+	}
+	d.closeOnce.Do(func() {
+		if d.sql != nil {
+			d.closeErr = d.sql.Close()
+		}
+	})
+	return d.closeErr
 }
 
 // PingContext is a 1s-budget health probe for GET /health.
@@ -160,46 +145,28 @@ func (d *DB) ensureGameSourceColumn() error {
 	if err != nil || found {
 		return err
 	}
-	_, err = d.sql.Exec(`ALTER TABLE game ADD COLUMN source TEXT NOT NULL DEFAULT ''`)
+	_, err = d.exec(`ALTER TABLE game ADD COLUMN source TEXT NOT NULL DEFAULT ''`)
 	return err
 }
 
 // ensureGameResultColumn adds game.result on databases created before resign.
 func (d *DB) ensureGameResultColumn() error {
-	rows, err := d.sql.Query(`PRAGMA table_info(game)`)
-	if err != nil {
-		return err
-	}
-	found := false
-	for rows.Next() {
-		var cid, notnull, pk int
-		var name, typ string
-		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
-			rows.Close()
-			return err
-		}
-		if name == "result" {
-			found = true
-		}
-	}
-	err = rows.Err()
-	rows.Close()
+	found, err := d.columnExists("game", "result")
 	if err != nil || found {
 		return err
 	}
-	_, err = d.sql.Exec(`ALTER TABLE game ADD COLUMN result TEXT NOT NULL DEFAULT ''`)
+	_, err = d.exec(`ALTER TABLE game ADD COLUMN result TEXT NOT NULL DEFAULT ''`)
 	return err
 }
 
 // migratePersistMatches is schema v2: a match table and nullable game.match_id /
 // game.game_number. Existing game rows stay readable with those columns null.
 func (d *DB) migratePersistMatches() error {
-	_, err := d.sql.Exec(`
+	_, err := d.exec(`
 CREATE TABLE IF NOT EXISTS "match" (
   id           TEXT PRIMARY KEY,
-  created_at   INTEGER,
-  ended_at     INTEGER,
+  created_at   BIGINT,
+  ended_at     BIGINT,
   bot_name     TEXT,
   bot_level    INTEGER,
   length       INTEGER,
@@ -207,8 +174,7 @@ CREATE TABLE IF NOT EXISTS "match" (
   score_black  INTEGER,
   winner       INTEGER,
   status       TEXT
-);
-`)
+)`)
 	if err != nil {
 		return err
 	}
@@ -218,7 +184,7 @@ CREATE TABLE IF NOT EXISTS "match" (
 	if err := d.ensureGameGameNumberColumn(); err != nil {
 		return err
 	}
-	_, err = d.sql.Exec(`CREATE INDEX IF NOT EXISTS idx_game_match ON game(match_id)`)
+	_, err = d.exec(`CREATE INDEX IF NOT EXISTS idx_game_match ON game(match_id)`)
 	return err
 }
 
@@ -227,7 +193,7 @@ func (d *DB) ensureGameMatchIDColumn() error {
 	if err != nil || found {
 		return err
 	}
-	_, err = d.sql.Exec(`ALTER TABLE game ADD COLUMN match_id TEXT`)
+	_, err = d.exec(`ALTER TABLE game ADD COLUMN match_id TEXT`)
 	return err
 }
 
@@ -236,7 +202,7 @@ func (d *DB) ensureGameGameNumberColumn() error {
 	if err != nil || found {
 		return err
 	}
-	_, err = d.sql.Exec(`ALTER TABLE game ADD COLUMN game_number INTEGER`)
+	_, err = d.exec(`ALTER TABLE game ADD COLUMN game_number INTEGER`)
 	return err
 }
 
@@ -249,7 +215,7 @@ func (d *DB) UpsertMatch(m MatchRecord) error {
 	if m.EndedAt != nil {
 		ended = *m.EndedAt
 	}
-	_, err := d.sql.Exec(`
+	_, err := d.exec(`
 INSERT INTO "match" (id, created_at, ended_at, bot_name, bot_level, length, score_white, score_black, winner, status)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
@@ -267,7 +233,7 @@ func (d *DB) LinkGameMatch(gameID, matchID string, gameNumber int) error {
 	if gameID == "" || matchID == "" {
 		return fmt.Errorf("invalid match link")
 	}
-	_, err := d.sql.Exec(`UPDATE game SET match_id=?, game_number=? WHERE id=?`, matchID, gameNumber, gameID)
+	_, err := d.exec(`UPDATE game SET match_id=?, game_number=? WHERE id=?`, matchID, gameNumber, gameID)
 	return err
 }
 
@@ -275,7 +241,7 @@ func (d *DB) LinkGameMatch(gameID, matchID string, gameNumber int) error {
 func (d *DB) GetMatch(id string) (*MatchRecord, error) {
 	var m MatchRecord
 	var ended sql.NullInt64
-	err := d.sql.QueryRow(`
+	err := d.queryRow(`
 SELECT id, created_at, ended_at, bot_name, bot_level, length, score_white, score_black, winner, status
 FROM "match" WHERE id=?`, id).Scan(
 		&m.ID, &m.CreatedAt, &ended, &m.BotName, &m.BotLevel, &m.Length, &m.ScoreWhite, &m.ScoreBlack, &m.Winner, &m.Status,
@@ -308,7 +274,7 @@ func (d *DB) UpsertGame(id string, created time.Time, botName string, h gamelog.
 	if status == "finished" {
 		ended = time.Now().Unix()
 	}
-	tx, err := d.sql.Begin()
+	tx, err := d.begin()
 	if err != nil {
 		return err
 	}
@@ -344,7 +310,7 @@ ON CONFLICT(id) DO UPDATE SET
 
 // AbandonPlaying marks other in-progress games abandoned (e.g. after starting a new one).
 func (d *DB) AbandonPlaying(exceptID string) error {
-	tx, err := d.sql.Begin()
+	tx, err := d.begin()
 	if err != nil {
 		return err
 	}
@@ -374,7 +340,7 @@ func (d *DB) GetGame(id string) (*GameDetail, error) {
 	var ended sql.NullInt64
 	var first, winner, format int
 	var blob []byte
-	err := d.sql.QueryRow(`
+	err := d.queryRow(`
 SELECT id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, ply_count, equity, open_w, open_b, format, moves, result, source
 FROM game WHERE id=?`, id).Scan(
 		&g.ID, &g.CreatedAt, &ended, &g.Status, &g.BotName, &g.BotLevel,

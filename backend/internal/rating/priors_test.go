@@ -1,14 +1,12 @@
 package rating
 
 import (
-	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
-	_ "modernc.org/sqlite"
 )
 
 func TestLadderCalibratedCoversEveryRung(t *testing.T) {
@@ -36,10 +34,7 @@ func TestLadderCalibratedCoversEveryRung(t *testing.T) {
 }
 
 func TestWritePriorsRoundTrip(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() { _ = database.Close() })
 
 	path := filepath.Join(t.TempDir(), "priors.json")
@@ -78,10 +73,7 @@ func TestWritePriorsRoundTrip(t *testing.T) {
 }
 
 func TestFreshDBUsesCalibratedPriors(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() { _ = database.Close() })
 
 	for _, id := range bg.DifficultyIDs() {
@@ -97,38 +89,14 @@ func TestFreshDBUsesCalibratedPriors(t *testing.T) {
 }
 
 func TestExistingDBKeepsRatings(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	sqlDB, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = sqlDB.Exec(`
-CREATE TABLE rating (
-  id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,
-  name TEXT NOT NULL,
-  bot_level INTEGER NOT NULL DEFAULT 0,
-  rating REAL NOT NULL,
-  rd REAL NOT NULL,
-  volatility REAL NOT NULL,
-  games INTEGER NOT NULL DEFAULT 0,
-  wins INTEGER NOT NULL DEFAULT 0,
-  losses INTEGER NOT NULL DEFAULT 0,
-  updated_at INTEGER NOT NULL
-);
-INSERT INTO rating (id, kind, name, bot_level, rating, rd, volatility, games, wins, losses, updated_at)
-VALUES ('bot:basic', 'bot', '2. 0-Ply Basic', 2, 1111.1, 12.5, 0.05, 9, 4, 5, 1700000000);
-`)
-	_ = sqlDB.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() { _ = database.Close() })
+	if err := database.SetRating(BotID(bg.DiffBasic0), 1111.1, 12.5, 0.05, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`UPDATE rating SET games=9, wins=4, losses=5, updated_at=1700000000 WHERE id=?`, BotID(bg.DiffBasic0)); err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := database.GetRating(BotID(bg.DiffBasic0))
 	if err != nil {

@@ -9,6 +9,9 @@ CAFFEINATE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -
 install:
 	cd frontend && npm install
 
+DATABASE_URL ?= postgres://pip:pip@127.0.0.1:5432/pip?sslmode=disable
+export DATABASE_URL
+
 backend: build-server
 	$(CAFFEINATE) ./bin/pip
 
@@ -93,7 +96,7 @@ test-long:
 precheck:
 	bash scripts/precheck.sh
 
-# VACUUM INTO ~/.pip/backups/pip-YYYYMMDD-HHMMSS.db (override with -db/-out/-keep).
+# Timestamped SQL dump of PostgreSQL (override with -url/-out/-keep).
 backup:
 	cd backend && go run ./cmd/backup
 
@@ -123,8 +126,7 @@ caddy-check:
 cover:
 	bash scripts/check-coverage.sh
 
-# Deterministic SQLite for local runs and agent swarms (PIP-140).
-# Then: PIP_DB=./fixture.db make backend
-FIXTURE_OUT ?= fixture.db
+# Deterministic PostgreSQL fixture for local runs and agent swarms (PIP-140).
+# Requires DATABASE_URL (compose: postgres://pip:pip@127.0.0.1:5432/pip?sslmode=disable).
 fixture:
-	cd backend && go run ./cmd/fixturedb -out "$(abspath $(FIXTURE_OUT))"
+	cd backend && go run ./cmd/fixturedb

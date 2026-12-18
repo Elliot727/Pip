@@ -15,9 +15,9 @@ import (
 )
 
 func TestDumpV6CheckerAndCube(t *testing.T) {
-	path, id := seedGame(t)
+	url, id := seedGame(t)
 	var out, errb bytes.Buffer
-	code := run([]string{"-db", path, "-id", id}, &out, &errb)
+	code := run([]string{"-url", url, "-id", id}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit %d stderr %s", code, errb.String())
 	}
@@ -42,10 +42,10 @@ func TestDumpV6CheckerAndCube(t *testing.T) {
 }
 
 func TestListAndJSON(t *testing.T) {
-	path, id := seedGame(t)
+	url, id := seedGame(t)
 
 	var listOut, errb bytes.Buffer
-	if code := run([]string{"-db", path, "-list", "-limit", "20"}, &listOut, &errb); code != 0 {
+	if code := run([]string{"-url", url, "-list", "-limit", "20"}, &listOut, &errb); code != 0 {
 		t.Fatalf("list exit %d stderr %s", code, errb.String())
 	}
 	line := listOut.String()
@@ -54,7 +54,7 @@ func TestListAndJSON(t *testing.T) {
 	}
 
 	var jsonOut bytes.Buffer
-	if code := run([]string{"-db", path, "-id", id, "-json"}, &jsonOut, &errb); code != 0 {
+	if code := run([]string{"-url", url, "-id", id, "-json"}, &jsonOut, &errb); code != 0 {
 		t.Fatalf("json exit %d stderr %s", code, errb.String())
 	}
 	var detail db.GameDetail
@@ -93,12 +93,8 @@ func TestRawBlob(t *testing.T) {
 }
 
 func TestDumpHumanSideBlack(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
+	database := db.OpenTest(t)
+	defer func() { _ = database.Close() }()
 	h := v6Header()
 	h.HumanSide = gamelog.SideBlack
 	id := "black-1"
@@ -107,7 +103,7 @@ func TestDumpHumanSideBlack(t *testing.T) {
 	}
 
 	var out, errb bytes.Buffer
-	if code := run([]string{"-db", path, "-id", id}, &out, &errb); code != 0 {
+	if code := run([]string{"-url", database.URL(), "-id", id}, &out, &errb); code != 0 {
 		t.Fatalf("exit %d stderr %s", code, errb.String())
 	}
 	got := out.String()
@@ -151,9 +147,9 @@ func TestDumpV5CheckerAndCube(t *testing.T) {
 }
 
 func TestUnknownIDAndCorruptRaw(t *testing.T) {
-	path, _ := seedGame(t)
+	url, _ := seedGame(t)
 	var out, errb bytes.Buffer
-	if code := run([]string{"-db", path, "-id", "missing"}, &out, &errb); code != 1 {
+	if code := run([]string{"-url", url, "-id", "missing"}, &out, &errb); code != 1 {
 		t.Fatalf("unknown id exit %d stderr %s", code, errb.String())
 	}
 	if !strings.Contains(errb.String(), "game not found") {
@@ -174,54 +170,30 @@ func TestUnknownIDAndCorruptRaw(t *testing.T) {
 }
 
 func TestReadOnlyWhileWriterOpen(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "pip.db")
-	writer, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer writer.Close()
+	writer := db.OpenTest(t)
+	defer func() { _ = writer.Close() }()
 	id := "live-1"
 	if err := writer.UpsertGame(id, time.Unix(1_700_000_000, 0).UTC(), bg.DiffBasic0.Label(), v6Header(), v6Events(), "finished", gamelog.SideWhite, 0.04, "", ""); err != nil {
 		t.Fatal(err)
 	}
 
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := info.Size()
-
 	var out, errb bytes.Buffer
-	if code := run([]string{"-db", path, "-id", id}, &out, &errb); code != 0 {
+	if code := run([]string{"-url", writer.URL(), "-id", id}, &out, &errb); code != 0 {
 		t.Fatalf("exit %d stderr %s", code, errb.String())
 	}
 	if !strings.Contains(out.String(), "id="+id) {
 		t.Fatalf("dump:\n%s", out.String())
 	}
-
-	after, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after.Size() != before {
-		t.Fatalf("db size changed %d -> %d", before, after.Size())
-	}
 }
 
-func seedGame(t *testing.T) (path, id string) {
+func seedGame(t *testing.T) (url, id string) {
 	t.Helper()
-	path = filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
+	database := db.OpenTest(t)
 	id = "g1"
 	if err := database.UpsertGame(id, time.Unix(1_700_000_000, 0).UTC(), bg.DiffBasic0.Label(), v6Header(), v6Events(), "finished", gamelog.SideWhite, 0.04, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	return path, id
+	return database.URL(), id
 }
 
 func v6Header() gamelog.Header {

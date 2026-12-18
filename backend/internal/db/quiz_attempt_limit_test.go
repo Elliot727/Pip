@@ -2,17 +2,12 @@ package db
 
 import (
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestListQuizAttemptsLimit(t *testing.T) {
-	d, err := Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := OpenTest(t)
 
 	const n = 5000
 	insertQuizAttempts(t, d, "human", n)
@@ -73,7 +68,7 @@ func TestListQuizAttemptsLimit(t *testing.T) {
 
 func insertQuizAttempts(t *testing.T, d *DB, playerID string, n int) {
 	t.Helper()
-	tx, err := d.sql.Begin()
+	tx, err := d.begin()
 	if err != nil {
 		t.Fatal(err)
 	}

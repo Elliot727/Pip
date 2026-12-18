@@ -1,7 +1,6 @@
 package game
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,10 +11,7 @@ import (
 
 func openStore(t *testing.T) *Store {
 	t.Helper()
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close db: %v", err)

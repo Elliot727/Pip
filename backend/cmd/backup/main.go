@@ -1,15 +1,15 @@
-// backup copies the Pip SQLite database with VACUUM INTO, or restores a copy.
+// backup dumps Pip's PostgreSQL database to a timestamped SQL file, or restores one.
 //
-//	backup [-db path] [-out dir] [-keep 10]
-//	backup -restore file [-db path]
+//	backup [-url DATABASE_URL] [-out dir] [-keep 10]
+//	backup -restore file [-url DATABASE_URL]
 //
-// Default DB path matches db.Open: PIP_DB, else ~/.pip/pip.db.
-// Default backup dir is ~/.pip/backups/. Files are named pip-YYYYMMDD-HHMMSS.db.
+// Default URL is DATABASE_URL. Default backup dir is ~/.pip/backups/.
+// Files are named pip-YYYYMMDD-HHMMSS.sql.
 package main
 
 import (
 	"database/sql"
-	"errors"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"io"
@@ -17,17 +17,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"github.com/Elliot727/pip-backend/internal/db"
 )
 
 var now = time.Now
 
-var backupNameRe = regexp.MustCompile(`^pip-\d{8}-\d{6}\.db$`)
-
-var errLocked = errors.New("stop the server first")
+var backupNameRe = regexp.MustCompile(`^pip-\d{8}-\d{6}\.sql$`)
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -36,29 +35,33 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	dbPath := fs.String("db", "", "SQLite database path (default: PIP_DB or ~/.pip/pip.db)")
+	pgURL := fs.String("url", "", "PostgreSQL URL (default DATABASE_URL)")
 	outDir := fs.String("out", "", "backup directory (default: ~/.pip/backups)")
 	keep := fs.Int("keep", 10, "Pip backup files to keep in -out")
-	restorePath := fs.String("restore", "", "backup file to restore into -db")
+	restorePath := fs.String("restore", "", "backup file to restore into -url")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintf(stderr, "usage: backup [-db path] [-out dir] [-keep N]\n       backup -restore file [-db path]\n")
+		_, _ = fmt.Fprintf(stderr, "usage: backup [-url DATABASE_URL] [-out dir] [-keep N]\n       backup -restore file [-url DATABASE_URL]\n")
 		return 2
 	}
 
-	target := resolveDBPath(*dbPath)
+	url := *pgURL
+	if url == "" {
+		url = os.Getenv("DATABASE_URL")
+	}
+	if url == "" {
+		_, _ = fmt.Fprintln(stderr, "DATABASE_URL is required (or pass -url)")
+		return 2
+	}
+
 	if *restorePath != "" {
-		if err := restoreDB(*restorePath, target); err != nil {
-			if errors.Is(err, errLocked) {
-				fmt.Fprintln(stderr, errLocked.Error())
-			} else {
-				fmt.Fprintf(stderr, "restore: %v\n", err)
-			}
+		if err := restoreDB(*restorePath, url); err != nil {
+			_, _ = fmt.Fprintf(stderr, "restore: %v\n", err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "restored %s -> %s\n", *restorePath, target)
+		_, _ = fmt.Fprintf(stdout, "restored %s -> PostgreSQL\n", *restorePath)
 		return 0
 	}
 
@@ -66,57 +69,49 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			fmt.Fprintf(stderr, "backup: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "backup: %v\n", err)
 			return 1
 		}
 		dir = filepath.Join(home, ".pip", "backups")
 	}
-	outPath, err := backupDB(target, dir, *keep)
+	outPath, err := backupDB(url, dir, *keep)
 	if err != nil {
-		fmt.Fprintf(stderr, "backup: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "backup: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "backed up %s -> %s\n", target, outPath)
+	_, _ = fmt.Fprintf(stdout, "backed up PostgreSQL -> %s\n", outPath)
 	return 0
 }
 
-// resolveDBPath matches backend/internal/db.Open: empty flag uses PIP_DB, else ~/.pip/pip.db.
-func resolveDBPath(flag string) string {
-	if flag != "" {
-		return flag
-	}
-	if v := os.Getenv("PIP_DB"); v != "" {
-		return v
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "pip.db"
-	}
-	return filepath.Join(home, ".pip", "pip.db")
-}
-
-func backupDB(srcPath, outDir string, keep int) (string, error) {
+func backupDB(url, outDir string, keep int) (string, error) {
 	if keep < 1 {
 		return "", fmt.Errorf("-keep must be >= 1")
-	}
-	if _, err := os.Stat(srcPath); err != nil {
-		return "", fmt.Errorf("open db: %w", err)
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return "", err
 	}
-	name := now().Format("pip-20060102-150405.db")
+	name := now().UTC().Format("pip-20060102-150405.sql")
 	outPath := filepath.Join(outDir, name)
 	if _, err := os.Stat(outPath); err == nil {
 		return "", fmt.Errorf("already exists: %s", outPath)
 	} else if !os.IsNotExist(err) {
 		return "", err
 	}
-	if err := vacuumInto(srcPath, outPath); err != nil {
+	database, err := db.Open(url)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = database.Close() }()
+	f, err := os.Create(outPath)
+	if err != nil {
+		return "", err
+	}
+	if err := writeDump(database, f); err != nil {
+		_ = f.Close()
 		_ = os.Remove(outPath)
 		return "", err
 	}
-	if err := integrityCheck(outPath); err != nil {
+	if err := f.Close(); err != nil {
 		_ = os.Remove(outPath)
 		return "", err
 	}
@@ -126,92 +121,147 @@ func backupDB(srcPath, outDir string, keep int) (string, error) {
 	return outPath, nil
 }
 
-func vacuumInto(src, dest string) error {
-	absDest, err := filepath.Abs(dest)
-	if err != nil {
+func writeDump(database *db.DB, w io.Writer) error {
+	if _, err := io.WriteString(w, "-- pip-backup-v1\n"); err != nil {
 		return err
 	}
-	sqlDB, err := openSQLite(src, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
-	if err != nil {
+	quoted := make([]string, len(db.DataTables))
+	for i, t := range db.DataTables {
+		quoted[i] = db.QuoteTable(t)
+	}
+	if _, err := fmt.Fprintf(w, "TRUNCATE %s RESTART IDENTITY CASCADE;\n", strings.Join(quoted, ", ")); err != nil {
 		return err
 	}
-	defer sqlDB.Close()
-	_, err = sqlDB.Exec("VACUUM INTO " + sqlQuote(filepath.ToSlash(absDest)))
-	return err
-}
-
-func restoreDB(backupPath, destPath string) error {
-	if err := integrityCheck(backupPath); err != nil {
-		return err
-	}
-	if _, err := os.Stat(destPath); err == nil {
-		if err := lockAndCheckpoint(destPath); err != nil {
-			return err
-		}
-		before := destPath + ".before-restore"
-		if err := copyFile(destPath, before); err != nil {
-			return err
-		}
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	if dir := filepath.Dir(destPath); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+	for _, t := range db.DataTables {
+		if err := dumpTable(database, t, w); err != nil {
 			return err
 		}
 	}
-	if err := copyFile(backupPath, destPath); err != nil {
-		return err
-	}
-	_ = os.Remove(destPath + "-wal")
-	_ = os.Remove(destPath + "-shm")
-	return nil
-}
-
-func integrityCheck(path string) error {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
-	}
-	sqlDB, err := openSQLite("file:"+filepath.ToSlash(abs), "mode=ro&_pragma=busy_timeout(5000)")
-	if err != nil {
-		return err
-	}
-	defer sqlDB.Close()
-	var result string
-	if err := sqlDB.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
-		return err
-	}
-	if result != "ok" {
-		return fmt.Errorf("integrity_check: %s", result)
+	for _, t := range db.SerialTables {
+		var max sql.NullInt64
+		if err := database.QueryRow(`SELECT MAX(id) FROM ` + db.QuoteTable(t)).Scan(&max); err != nil {
+			return err
+		}
+		if max.Valid {
+			if _, err := fmt.Fprintf(w, "SELECT setval(pg_get_serial_sequence('%s','id'), %d, true);\n", t, max.Int64); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
 
-func lockAndCheckpoint(path string) error {
-	sqlDB, err := openSQLite(path, "_pragma=busy_timeout(0)&_pragma=locking_mode(EXCLUSIVE)")
+func dumpTable(database *db.DB, table string, w io.Writer) error {
+	cols, err := columnNames(database, table)
 	if err != nil {
-		if isLocked(err) {
-			return errLocked
-		}
 		return err
 	}
-	defer sqlDB.Close()
-	if _, err := sqlDB.Exec("BEGIN EXCLUSIVE"); err != nil {
-		if isLocked(err) {
-			return errLocked
-		}
+	rows, err := database.SQL().Query(`SELECT ` + strings.Join(cols, ", ") + ` FROM ` + db.QuoteTable(table))
+	if err != nil {
 		return err
 	}
-	if _, err := sqlDB.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-		_, _ = sqlDB.Exec("ROLLBACK")
-		if isLocked(err) {
-			return errLocked
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
 		}
+		if err := rows.Scan(ptrs...); err != nil {
+			return err
+		}
+		lits := make([]string, len(vals))
+		for i, v := range vals {
+			lits[i] = sqlLiteral(v)
+		}
+		if _, err := fmt.Fprintf(w, "INSERT INTO %s (%s) VALUES (%s);\n", db.QuoteTable(table), strings.Join(cols, ", "), strings.Join(lits, ", ")); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+func columnNames(database *db.DB, table string) ([]string, error) {
+	rows, err := database.SQL().Query(`SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position`, table)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
+func sqlLiteral(v any) string {
+	if v == nil {
+		return "NULL"
+	}
+	switch x := v.(type) {
+	case []byte:
+		return `decode('` + hex.EncodeToString(x) + `','hex')`
+	case string:
+		return "'" + strings.ReplaceAll(x, "'", "''") + "'"
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case int32:
+		return strconv.FormatInt(int64(x), 10)
+	case float64:
+		return strconv.FormatFloat(x, 'g', -1, 64)
+	case bool:
+		if x {
+			return "TRUE"
+		}
+		return "FALSE"
+	default:
+		return "'" + strings.ReplaceAll(fmt.Sprint(x), "'", "''") + "'"
+	}
+}
+
+func restoreDB(path, url string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
 		return err
 	}
-	_, err = sqlDB.Exec("COMMIT")
-	return err
+	if !strings.HasPrefix(string(raw), "-- pip-backup-v1") {
+		return fmt.Errorf("not a Pip PostgreSQL backup")
+	}
+	database, err := db.Open(url)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = database.Close() }()
+	tx, err := database.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range splitSQL(string(raw)) {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("%s: %w", stmt, err)
+		}
+	}
+	return tx.Commit()
+}
+
+func splitSQL(raw string) []string {
+	var out []string
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "--") {
+			continue
+		}
+		line = strings.TrimSuffix(line, ";")
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
 }
 
 func rotateKeep(dir string, keep int) error {
@@ -238,61 +288,4 @@ func rotateKeep(dir string, keep int) error {
 		}
 	}
 	return nil
-}
-
-func openSQLite(path, query string) (*sql.DB, error) {
-	dsn := path
-	if query != "" {
-		dsn = path + "?" + query
-	}
-	sqlDB, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	sqlDB.SetMaxOpenConns(1)
-	if err := sqlDB.Ping(); err != nil {
-		_ = sqlDB.Close()
-		return nil, err
-	}
-	return sqlDB, nil
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	tmp := dst + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := out.Sync(); err != nil {
-		_ = out.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := out.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, dst)
-}
-
-func sqlQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
-}
-
-func isLocked(err error) bool {
-	if err == nil {
-		return false
-	}
-	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "locked") || strings.Contains(s, "busy")
 }

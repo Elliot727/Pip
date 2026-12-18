@@ -23,7 +23,7 @@ import (
 	"github.com/Elliot727/pip-backend/internal/db"
 )
 
-const usageText = "usage: importquiz [-db path] [-check] [-strict] [-json] file.jsonl ..."
+const usageText = "usage: importquiz [-url DATABASE_URL] [-check] [-strict] [-json] file.jsonl ..."
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -32,7 +32,7 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("importquiz", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	dbPath := fs.String("db", "", "SQLite database path (default: PIP_DB or ~/.pip/pip.db)")
+	dbURL := fs.String("url", "", "PostgreSQL URL (default DATABASE_URL)")
 	check := fs.Bool("check", false, "validate every line and write nothing")
 	strict := fs.Bool("strict", false, "treat best-play warnings as errors")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
@@ -46,7 +46,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	database, err := db.Open(*dbPath)
+	database, err := db.Open(*dbURL)
 	if err != nil {
 		fmt.Fprintf(stderr, "open db: %v\n", err)
 		return 1

@@ -1,7 +1,6 @@
 package game
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -35,11 +34,7 @@ func TestPersistCopiesHumanSide(t *testing.T) {
 			want: 0,
 		},
 	}
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := db.OpenTest(t)
 	t.Cleanup(func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close db: %v", err)

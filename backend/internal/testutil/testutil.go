@@ -7,7 +7,7 @@
 //
 // Helpers:
 //
-//	OpenDB — temp SQLite file under t.TempDir, closed with t.Cleanup.
+//	OpenDB — disposable PostgreSQL database, closed with t.Cleanup.
 //	NewServer — api.Server wired to a Store and OpenDB.
 //	Do — JSON HTTP request against a Server; returns the recorder.
 //	MustBoard — parse an XGID or fail the test.
@@ -20,7 +20,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -33,19 +32,10 @@ import (
 // Clock is a time source. Production code is not wired to it.
 type Clock func() time.Time
 
-// OpenDB opens a temp SQLite database and closes it with t.Cleanup.
+// OpenDB opens a disposable PostgreSQL database and closes it with t.Cleanup.
 func OpenDB(t *testing.T) *db.DB {
 	t.Helper()
-	database, err := db.Open(filepath.Join(t.TempDir(), "pip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Errorf("close db: %v", err)
-		}
-	})
-	return database
+	return db.OpenTest(t)
 }
 
 // NewServer returns an API server, store, and database sharing one OpenDB.

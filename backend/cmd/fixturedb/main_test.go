@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,7 +17,8 @@ import (
 	"github.com/Elliot727/pip-backend/internal/gamelog"
 )
 
-func TestFixtureDBRequiresOut(t *testing.T) {
+func TestFixtureDBRequiresURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
 	var stdout, stderr bytes.Buffer
 	if code := run(nil, &stdout, &stderr); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
@@ -30,42 +29,34 @@ func TestFixtureDBRequiresOut(t *testing.T) {
 }
 
 func TestFixtureDBRefusesOverwrite(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "fixture.db")
-	if err := os.WriteFile(path, []byte("nope"), 0o644); err != nil {
-		t.Fatal(err)
+	database := db.OpenTest(t)
+	if code := runFixture(t, database.URL(), defaultSeed, false); code != 0 {
+		t.Fatal("first build failed")
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"-out", path}, &stdout, &stderr); code != 1 {
+	if code := run([]string{"-url", database.URL(), "-seed", strconv.FormatUint(defaultSeed, 10)}, &stdout, &stderr); code != 1 {
 		t.Fatalf("exit %d, want 1 stdout %s stderr %s", code, stdout.String(), stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "refusing to overwrite") || !strings.Contains(stderr.String(), "-force") {
 		t.Fatalf("stderr %q", stderr.String())
 	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != "nope" {
-		t.Fatalf("existing file was modified")
-	}
 }
 
 func TestFixtureDBForceRebuilds(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "fixture.db")
-	if code := runFixture(t, path, defaultSeed, false); code != 0 {
+	database := db.OpenTest(t)
+	if code := runFixture(t, database.URL(), defaultSeed, false); code != 0 {
 		t.Fatal("first build failed")
 	}
 	var stdout, stderr bytes.Buffer
-	args := []string{"-out", path, "-force", "-seed", strconv.FormatUint(defaultSeed, 10)}
+	args := []string{"-url", database.URL(), "-force", "-seed", strconv.FormatUint(defaultSeed, 10)}
 	if code := run(args, &stdout, &stderr); code != 0 {
 		t.Fatalf("force exit %d stderr %s", code, stderr.String())
 	}
 }
 
 func TestFixtureDBSameSeedSameLogs(t *testing.T) {
-	dir := t.TempDir()
-	a := filepath.Join(dir, "a.db")
-	b := filepath.Join(dir, "b.db")
+	a := db.CreateEmptyURL(t)
+	b := db.CreateEmptyURL(t)
 	if code := runFixture(t, a, defaultSeed, false); code != 0 {
 		t.Fatal("build a failed")
 	}
@@ -81,7 +72,7 @@ func TestFixtureDBSameSeedSameLogs(t *testing.T) {
 		t.Fatalf("same seed produced different logs\nA:\n%s\nB:\n%s", strings.Join(gotA, "\n"), strings.Join(gotB, "\n"))
 	}
 
-	other := filepath.Join(dir, "other.db")
+	other := db.CreateEmptyURL(t)
 	if code := runFixture(t, other, defaultSeed+1, false); code != 0 {
 		t.Fatal("build other failed")
 	}
@@ -92,16 +83,10 @@ func TestFixtureDBSameSeedSameLogs(t *testing.T) {
 }
 
 func TestFixtureDBHistoryListsBlackAndImport(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "fixture.db")
-	if code := runFixture(t, path, defaultSeed, false); code != 0 {
+	database := db.OpenTest(t)
+	if code := runFixture(t, database.URL(), defaultSeed, false); code != 0 {
 		t.Fatal("build failed")
 	}
-
-	database, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
 
 	h := api.New(game.NewStore(database)).Handler()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/history", nil)
@@ -169,9 +154,9 @@ func TestFixtureDBHistoryListsBlackAndImport(t *testing.T) {
 	}
 }
 
-func runFixture(t *testing.T, path string, seed uint64, force bool) int {
+func runFixture(t *testing.T, url string, seed uint64, force bool) int {
 	t.Helper()
-	args := []string{"-out", path, "-seed", strconv.FormatUint(seed, 10)}
+	args := []string{"-url", url, "-seed", strconv.FormatUint(seed, 10)}
 	if force {
 		args = append(args, "-force")
 	}
@@ -183,13 +168,13 @@ func runFixture(t *testing.T, path string, seed uint64, force bool) int {
 	return code
 }
 
-func fingerprints(t *testing.T, path string) []string {
+func fingerprints(t *testing.T, url string) []string {
 	t.Helper()
-	database, err := db.Open(path)
+	database, err := db.Open(url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer database.Close()
+	defer func() { _ = database.Close() }()
 	games, _, err := database.ListGames(db.HistoryQuery{Limit: db.HistoryMaxLimit})
 	if err != nil {
 		t.Fatal(err)

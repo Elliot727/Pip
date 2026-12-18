@@ -2,19 +2,17 @@ package db_test
 
 import (
 	"database/sql"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Elliot727/pip-backend/internal/bg"
 	"github.com/Elliot727/pip-backend/internal/db"
 	"github.com/Elliot727/pip-backend/internal/rating"
-	_ "modernc.org/sqlite"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func TestAddCuratedQuizPosition(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database := openQuizDB(t, path)
+	database := db.OpenTest(t)
 	defer database.Close()
 	xgid := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
 	cases := []struct {
@@ -44,23 +42,22 @@ func TestAddCuratedQuizPosition(t *testing.T) {
 			}
 		})
 	}
-	if n := quizCount(t, path); n != 1 {
+	if n := quizCount(t, database.URL()); n != 1 {
 		t.Fatalf("rows %d, want 1", n)
 	}
-	if got := quizTier(t, path, xgid); got != "core" {
+	if got := quizTier(t, database.URL(), xgid); got != "core" {
 		t.Fatalf("tier %q, want core after a duplicate advanced insert", got)
 	}
-	if got := quizTurns(t, path)[xgid]; got != 1 {
+	if got := quizTurns(t, database.URL())[xgid]; got != 1 {
 		t.Fatalf("turn %d, want 1", got)
 	}
-	if got := quizSource(t, path, xgid); got != db.QuizSourceSeed {
+	if got := quizSource(t, database.URL(), xgid); got != db.QuizSourceSeed {
 		t.Fatalf("source %q, want %s", got, db.QuizSourceSeed)
 	}
 }
 
 func TestImportQuizPosition(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database := openQuizDB(t, path)
+	database := db.OpenTest(t)
 	defer database.Close()
 	xgid := quizXGID(bg.White, bg.CubeCentre, [2]int{5, 2})
 
@@ -68,13 +65,13 @@ func TestImportQuizPosition(t *testing.T) {
 	if err != nil || !inserted {
 		t.Fatalf("insert inserted=%v err %v", inserted, err)
 	}
-	if got := quizSource(t, path, xgid); got != "gnu" {
+	if got := quizSource(t, database.URL(), xgid); got != "gnu" {
 		t.Fatalf("source %q, want gnu", got)
 	}
-	if got := quizFamily(t, path, xgid); got != "holding" {
+	if got := quizFamily(t, database.URL(), xgid); got != "holding" {
 		t.Fatalf("family %q, want holding", got)
 	}
-	if got := quizTier(t, path, xgid); got != "advanced" {
+	if got := quizTier(t, database.URL(), xgid); got != "advanced" {
 		t.Fatalf("tier %q, want advanced", got)
 	}
 
@@ -82,13 +79,13 @@ func TestImportQuizPosition(t *testing.T) {
 	if err != nil || again {
 		t.Fatalf("duplicate inserted=%v err %v, want skipped insert", again, err)
 	}
-	if got := quizSource(t, path, xgid); got != "gnu" {
+	if got := quizSource(t, database.URL(), xgid); got != "gnu" {
 		t.Fatalf("source after duplicate %q, want gnu", got)
 	}
-	if got := quizFamily(t, path, xgid); got != db.QuizFamilyPrime {
+	if got := quizFamily(t, database.URL(), xgid); got != db.QuizFamilyPrime {
 		t.Fatalf("family after duplicate %q, want import to tag the row", got)
 	}
-	if got := quizTier(t, path, xgid); got != "core" {
+	if got := quizTier(t, database.URL(), xgid); got != "core" {
 		t.Fatalf("tier after duplicate %q, want core", got)
 	}
 
@@ -108,8 +105,7 @@ func TestImportQuizPosition(t *testing.T) {
 }
 
 func TestRandomQuizPosition(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database := openQuizDB(t, path)
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	got, err := database.RandomQuizPosition("", "")
@@ -141,7 +137,7 @@ func TestRandomQuizPosition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	setQuizActive(t, path, inactive, 0)
+	setQuizActive(t, database.URL(), inactive, 0)
 
 	for i := 0; i < 8; i++ {
 		got, err = database.RandomQuizPosition("", "")
@@ -152,8 +148,7 @@ func TestRandomQuizPosition(t *testing.T) {
 }
 
 func TestRandomQuizPositionTier(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database := openQuizDB(t, path)
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	core := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
@@ -180,8 +175,7 @@ func TestRandomQuizPositionTier(t *testing.T) {
 }
 
 func TestRandomQuizPositionFamily(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database := openQuizDB(t, path)
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	opening := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
@@ -202,10 +196,10 @@ func TestRandomQuizPositionFamily(t *testing.T) {
 	if _, err := database.ImportQuizPosition(opening, [2]int{3, 1}, "core", db.QuizFamilyOpening, "book"); err != nil {
 		t.Fatal(err)
 	}
-	if got := quizFamily(t, path, opening); got != db.QuizFamilyOpening {
+	if got := quizFamily(t, database.URL(), opening); got != db.QuizFamilyOpening {
 		t.Fatalf("opening family %q, want import to tag a seedquiz row", got)
 	}
-	if got := quizSource(t, path, opening); got != db.QuizSourceSeed {
+	if got := quizSource(t, database.URL(), opening); got != db.QuizSourceSeed {
 		t.Fatalf("opening source %q, want seedquiz after a tag-in-place", got)
 	}
 
@@ -239,8 +233,7 @@ func TestRandomQuizPositionFamily(t *testing.T) {
 }
 
 func TestDeleteNonWhiteQuizPositions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database := openQuizDB(t, path)
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	white := quizXGID(bg.White, bg.CubeCentre, [2]int{5, 2})
@@ -264,29 +257,32 @@ func TestDeleteNonWhiteQuizPositions(t *testing.T) {
 	if err := database.DeleteNonWhiteQuizPositions(); err != nil {
 		t.Fatal(err)
 	}
-	got := quizTurns(t, path)
+	got := quizTurns(t, database.URL())
 	if _, ok := got[black]; ok {
 		t.Fatal("black-to-move row was kept")
 	}
 	if got[white] != 1 || got[whiteCube] != 1 {
 		t.Fatalf("turns %+v, want both white rows kept", got)
 	}
-	if n := quizCount(t, path); n != 2 {
+	if n := quizCount(t, database.URL()); n != 2 {
 		t.Fatalf("rows %d, want 2", n)
 	}
 }
 
 func TestQuizTurnColumnMigration(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
+	url := db.CreateEmptyURL(t)
 	whiteCube := quizXGID(bg.White, bg.CubeBlack, [2]int{3, 1})
 	black := quizXGID(bg.Black, bg.CubeCentre, [2]int{4, 2})
 	if !strings.Contains(whiteCube, ":-1:") || !strings.Contains(black, ":-1:") {
 		t.Fatal("fixtures must contain :-1:")
 	}
-	seedLegacyQuizPositions(t, path, whiteCube, black)
+	seedLegacyQuizPositions(t, url, whiteCube, black)
 
-	database := openQuizDB(t, path)
-	turns := quizTurns(t, path)
+	database, err := db.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns := quizTurns(t, database.URL())
 	if turns[whiteCube] != 1 || turns[black] != -1 {
 		t.Fatalf("backfill %+v, want white 1 and black -1", turns)
 	}
@@ -298,30 +294,36 @@ func TestQuizTurnColumnMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	database = openQuizDB(t, path)
+	database, err = db.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer database.Close()
-	if again := quizTurns(t, path); again[whiteCube] != 1 || again[black] != -1 {
+	if again := quizTurns(t, database.URL()); again[whiteCube] != 1 || again[black] != -1 {
 		t.Fatalf("second open %+v", again)
 	}
 	if err := database.DeleteNonWhiteQuizPositions(); err != nil {
 		t.Fatal(err)
 	}
-	left := quizTurns(t, path)
+	left := quizTurns(t, database.URL())
 	if _, ok := left[black]; ok || left[whiteCube] != 1 {
 		t.Fatalf("after delete %+v", left)
 	}
 }
 
 func TestQuizSourceColumnMigration(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
+	url := db.CreateEmptyURL(t)
 	xgid := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
-	seedLegacyQuizPositions(t, path, xgid)
-	database := openQuizDB(t, path)
+	seedLegacyQuizPositions(t, url, xgid)
+	database, err := db.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer database.Close()
-	if got := quizSource(t, path, xgid); got != db.QuizSourceSeed {
+	if got := quizSource(t, database.URL(), xgid); got != db.QuizSourceSeed {
 		t.Fatalf("source %q, want %s after migrate", got, db.QuizSourceSeed)
 	}
-	if got := quizFamily(t, path, xgid); got != "" {
+	if got := quizFamily(t, database.URL(), xgid); got != "" {
 		t.Fatalf("family %q, want empty", got)
 	}
 }
@@ -337,36 +339,36 @@ func quizXGID(turn bg.Color, owner bg.CubeOwner, dice [2]int) string {
 	return bg.EncodeXGID(&b)
 }
 
-func seedLegacyQuizPositions(t *testing.T, path string, xgids ...string) {
+func seedLegacyQuizPositions(t *testing.T, url string, xgids ...string) {
 	t.Helper()
-	sqlDB := openRawQuiz(t, path)
+	sqlDB := openRawQuiz(t, url)
 	defer sqlDB.Close()
 	_, err := sqlDB.Exec(`
 CREATE TABLE quiz_position (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
   xgid TEXT NOT NULL,
   die_one INTEGER NOT NULL,
   die_two INTEGER NOT NULL,
   tier TEXT NOT NULL DEFAULT 'core',
   active INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  created_at BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW())::BIGINT),
   UNIQUE (xgid, die_one, die_two)
 )`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, xgid := range xgids {
-		if _, err := sqlDB.Exec(`INSERT INTO quiz_position (xgid, die_one, die_two, tier) VALUES (?, 3, 1, 'core')`, xgid); err != nil {
+		if _, err := sqlDB.Exec(`INSERT INTO quiz_position (xgid, die_one, die_two, tier) VALUES ($1, 3, 1, 'core')`, xgid); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-func setQuizActive(t *testing.T, path, xgid string, active int) {
+func setQuizActive(t *testing.T, url, xgid string, active int) {
 	t.Helper()
-	sqlDB := openRawQuiz(t, path)
+	sqlDB := openRawQuiz(t, url)
 	defer sqlDB.Close()
-	res, err := sqlDB.Exec(`UPDATE quiz_position SET active=? WHERE xgid=?`, active, xgid)
+	res, err := sqlDB.Exec(`UPDATE quiz_position SET active=$1 WHERE xgid=$2`, active, xgid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,9 +381,9 @@ func setQuizActive(t *testing.T, path, xgid string, active int) {
 	}
 }
 
-func quizCount(t *testing.T, path string) int {
+func quizCount(t *testing.T, url string) int {
 	t.Helper()
-	sqlDB := openRawQuiz(t, path)
+	sqlDB := openRawQuiz(t, url)
 	defer sqlDB.Close()
 	var n int
 	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM quiz_position`).Scan(&n); err != nil {
@@ -390,42 +392,42 @@ func quizCount(t *testing.T, path string) int {
 	return n
 }
 
-func quizSource(t *testing.T, path, xgid string) string {
+func quizSource(t *testing.T, url, xgid string) string {
 	t.Helper()
-	sqlDB := openRawQuiz(t, path)
+	sqlDB := openRawQuiz(t, url)
 	defer sqlDB.Close()
 	var source string
-	if err := sqlDB.QueryRow(`SELECT source FROM quiz_position WHERE xgid=?`, xgid).Scan(&source); err != nil {
+	if err := sqlDB.QueryRow(`SELECT source FROM quiz_position WHERE xgid=$1`, xgid).Scan(&source); err != nil {
 		t.Fatal(err)
 	}
 	return source
 }
 
-func quizFamily(t *testing.T, path, xgid string) string {
+func quizFamily(t *testing.T, url, xgid string) string {
 	t.Helper()
-	sqlDB := openRawQuiz(t, path)
+	sqlDB := openRawQuiz(t, url)
 	defer sqlDB.Close()
 	var family string
-	if err := sqlDB.QueryRow(`SELECT family FROM quiz_position WHERE xgid=?`, xgid).Scan(&family); err != nil {
+	if err := sqlDB.QueryRow(`SELECT family FROM quiz_position WHERE xgid=$1`, xgid).Scan(&family); err != nil {
 		t.Fatal(err)
 	}
 	return family
 }
 
-func quizTier(t *testing.T, path, xgid string) string {
+func quizTier(t *testing.T, url, xgid string) string {
 	t.Helper()
-	sqlDB := openRawQuiz(t, path)
+	sqlDB := openRawQuiz(t, url)
 	defer sqlDB.Close()
 	var tier string
-	if err := sqlDB.QueryRow(`SELECT tier FROM quiz_position WHERE xgid=?`, xgid).Scan(&tier); err != nil {
+	if err := sqlDB.QueryRow(`SELECT tier FROM quiz_position WHERE xgid=$1`, xgid).Scan(&tier); err != nil {
 		t.Fatal(err)
 	}
 	return tier
 }
 
-func quizTurns(t *testing.T, path string) map[string]int {
+func quizTurns(t *testing.T, url string) map[string]int {
 	t.Helper()
-	sqlDB := openRawQuiz(t, path)
+	sqlDB := openRawQuiz(t, url)
 	defer sqlDB.Close()
 	rows, err := sqlDB.Query(`SELECT xgid, turn FROM quiz_position`)
 	if err != nil {
@@ -447,18 +449,20 @@ func quizTurns(t *testing.T, path string) map[string]int {
 	return out
 }
 
-func openRawQuiz(t *testing.T, path string) *sql.DB {
+func openRawQuiz(t *testing.T, url string) *sql.DB {
 	t.Helper()
-	sqlDB, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
+	sqlDB, err := sql.Open("pgx", url)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlDB.Ping(); err != nil {
 		t.Fatal(err)
 	}
 	return sqlDB
 }
 
 func TestListQuizPositions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database := openQuizDB(t, path)
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	got, err := database.ListQuizPositions(db.QuizPositionFilter{})
@@ -484,7 +488,7 @@ func TestListQuizPositions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	setQuizActive(t, path, inactive, 0)
+	setQuizActive(t, database.URL(), inactive, 0)
 
 	active, err := database.ListQuizPositions(db.QuizPositionFilter{})
 	if err != nil {
@@ -534,8 +538,7 @@ func TestListQuizPositions(t *testing.T) {
 }
 
 func TestImportQuizPositions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database := openQuizDB(t, path)
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	opening := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})
@@ -562,7 +565,7 @@ func TestImportQuizPositions(t *testing.T) {
 	if err != nil || again != 0 || skipped != 1 {
 		t.Fatalf("duplicate inserted=%d skipped=%d err %v", again, skipped, err)
 	}
-	if got := quizFamily(t, path, opening); got != db.QuizFamilyHolding {
+	if got := quizFamily(t, database.URL(), opening); got != db.QuizFamilyHolding {
 		t.Fatalf("family %q, want holding after tag-in-place", got)
 	}
 
@@ -589,8 +592,7 @@ func TestImportQuizPositions(t *testing.T) {
 }
 
 func TestRecordQuizAnswerSkipsRepeat(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database := openQuizDB(t, path)
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	xgid := quizXGID(bg.White, bg.CubeCentre, [2]int{3, 1})

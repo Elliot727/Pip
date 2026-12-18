@@ -19,14 +19,14 @@ import (
 )
 
 func main() {
-	dbPath := flag.String("db", "", "SQLite database path (default: PIP_DB or ~/.pip/pip.db)")
+	dbURL := flag.String("url", "", "PostgreSQL URL (default DATABASE_URL)")
 	doubleWant := flag.Int("double", 200, "number of double-prompt positions to add")
 	takeWant := flag.Int("take", 200, "number of take-prompt positions to add")
 	seed := flag.Uint64("seed", 20261114, "deterministic generation seed")
 	inPath := flag.String("in", "", "optional JSONL of {\"xgid\",\"prompt\"} cube positions")
 	flag.Parse()
 
-	database, err := db.Open(*dbPath)
+	database, err := db.Open(*dbURL)
 	if err != nil {
 		panic(err)
 	}

@@ -1,7 +1,6 @@
 package db_test
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,8 +11,7 @@ import (
 const moneyTakeXGID = "XGID=----E-E-----------e-e-----:0:0:1:00:0:0:1:0:10"
 
 func TestAddQuizCubePosition(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pip.db")
-	database := openQuizDB(t, path)
+	database := db.OpenTest(t)
 	defer database.Close()
 
 	got, err := database.RandomQuizCubePosition()

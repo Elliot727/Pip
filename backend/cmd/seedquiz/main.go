@@ -15,7 +15,7 @@ import (
 )
 
 func main() {
-	dbPath := flag.String("db", "", "SQLite database path (default: PIP_DB or ~/.pip/pip.db)")
+	dbURL := flag.String("url", "", "PostgreSQL URL (default DATABASE_URL)")
 	coreWant := flag.Int("core", 500, "number of core positions to add")
 	advancedWant := flag.Int("advanced", 500, "number of advanced positions to add")
 	seed := flag.Uint64("seed", 20261114, "deterministic generation seed")
@@ -24,7 +24,7 @@ func main() {
 	classifyExisting := flag.Bool("classify-existing", false, "retag empty seedquiz rows; never overwrite a non-empty family")
 	flag.Parse()
 
-	database, err := db.Open(*dbPath)
+	database, err := db.Open(*dbURL)
 	if err != nil {
 		panic(err)
 	}

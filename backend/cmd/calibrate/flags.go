@@ -33,7 +33,7 @@ func registerCalibFlags(fs *flag.FlagSet) *calibFlags {
 	fs.BoolVar(&c.Quick, "quick", false, "smoke: n=40, no rollout, light search")
 	fs.BoolVar(&c.Light, "light", false, "weaker beams/MC (faster, not full strength)")
 	fs.IntVar(&c.LogEvery, "log-every", 0, "log 1/N matches to rating_match (0=none)")
-	fs.StringVar(&c.DB, "db", os.Getenv("PIP_DB"), "sqlite path (default ~/.pip/pip.db)")
+	fs.StringVar(&c.DB, "url", os.Getenv("DATABASE_URL"), "PostgreSQL URL (DATABASE_URL)")
 	fs.BoolVar(&c.Cube, "cube", false, "cubeful money (Jacoby on, beavers off); implied by -match")
 	fs.IntVar(&c.MatchLength, "match", 0, "Crawford match length (0=cubeless money, 7=live 7-pt)")
 	fs.StringVar(&c.WritePriors, "write-priors", "", "write bot ratings JSON (current DB unless -reset/-quick also run)")
