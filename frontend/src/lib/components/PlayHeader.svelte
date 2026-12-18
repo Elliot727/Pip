@@ -645,7 +645,7 @@
 	.setup {
 		grid-area: setup;
 		display: flex;
-		flex-wrap: nowrap;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: flex-end;
 		gap: 0.4rem 0.55rem;
