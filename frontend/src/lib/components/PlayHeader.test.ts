@@ -105,6 +105,32 @@ describe('PlayHeader', () => {
 		expect(onMatchLength).toHaveBeenCalledWith(7);
 	});
 
+	it('shows Sign in in chrome and the more menu when signed out', async () => {
+		const onOpenAccount = vi.fn();
+		render(PlayHeader, { props: { ...base, accountHandle: null, onOpenAccount } });
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+		expect(onOpenAccount).toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByTitle('More'));
+		expect(screen.getByRole('menuitem', { name: 'Sign in' })).toBeTruthy();
+		expect(screen.queryByRole('menuitem', { name: 'Account' })).toBeNull();
+	});
+
+	it('shows the signed-in handle and opens the profile', async () => {
+		const onOpenProfile = vi.fn();
+		render(PlayHeader, {
+			props: { ...base, accountHandle: 'pip_ok', onOpenProfile }
+		});
+
+		expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Account pip_ok' }));
+		expect(onOpenProfile).toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByTitle('More'));
+		expect(screen.getByRole('menuitem', { name: 'Account' })).toBeTruthy();
+	});
+
 	it('shows analyze chrome', () => {
 		render(PlayHeader, {
 			props: {

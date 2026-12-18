@@ -6,12 +6,16 @@
 	import ResultCard from '$lib/components/ResultCard.svelte';
 	import XgidBar from '$lib/components/XgidBar.svelte';
 	import PlayHeader from '$lib/components/PlayHeader.svelte';
+	import AccountPanel from '$lib/components/AccountPanel.svelte';
+	import ProfilePanel from '$lib/components/ProfilePanel.svelte';
 	import AnalyzePanel from '$lib/components/AnalyzePanel.svelte';
 	import {
 		analyzeCube,
 		analyzePosition as rankPosition,
 		applyTurn,
 		describeApiError,
+		fetchAuthMe,
+		type Account,
 		loadXGID,
 		liveCopyXGID,
 		fetchLegalMoves,
@@ -143,6 +147,9 @@
 	let diceRollId = $state(0);
 	let historyOpen = $state(false);
 	let ratingsOpen = $state(false);
+	let accountOpen = $state(false);
+	let profileOpen = $state(false);
+	let account = $state(null as Account | null);
 	let trainerOpen = $state(false);
 	let trainerMoves = $state([] as Move[]);
 	let trainerBoard = $state(startingBoard() as LocalBoard);
@@ -423,6 +430,9 @@
 		} catch { /* ignore */ }
 		drillBank = loadBank();
 		local = startingBoard();
+		void fetchAuthMe().then((next) => {
+			account = next;
+		});
 	});
 
 	function trainerNotation(plays: Play[]) {
@@ -1826,6 +1836,15 @@
 		onSeat={pickSeat}
 		onBot={pickBot}
 		onStyle={pickStyle}
+		accountHandle={account?.handle ?? null}
+		onOpenAccount={() => {
+			moreOpen = false;
+			accountOpen = true;
+		}}
+		onOpenProfile={() => {
+			moreOpen = false;
+			profileOpen = true;
+		}}
 	/>
 
 	{#if analyzeOpen}
@@ -1896,6 +1915,26 @@
 		onStartDrill={(item) => void startTrainer(item)}
 	/>
 	<RatingsPanel open={ratingsOpen} onClose={() => (ratingsOpen = false)} />
+	<AccountPanel
+		open={accountOpen}
+		onClose={() => (accountOpen = false)}
+		onSignedIn={(next) => {
+			account = next;
+			accountOpen = false;
+		}}
+	/>
+	<ProfilePanel
+		open={profileOpen}
+		{account}
+		onClose={() => (profileOpen = false)}
+		onSignedOut={() => {
+			account = null;
+			profileOpen = false;
+		}}
+		onAccount={(next) => {
+			account = next;
+		}}
+	/>
 
 	{#if raceAlert}<div class="race-alert" role="status"><strong>Pure race</strong><span>Contact has ended — every pip counts now.</span></div>{/if}
 	{#if resultOpen && game?.gameOver}

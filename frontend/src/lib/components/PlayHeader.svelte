@@ -94,6 +94,9 @@
 		onSeat: (id: 'white' | 'black') => void;
 		onBot: (id: Difficulty) => void;
 		onStyle: (id: BotStyle) => void;
+		accountHandle?: string | null;
+		onOpenAccount?: () => void;
+		onOpenProfile?: () => void;
 	};
 
 	let {
@@ -171,7 +174,10 @@
 		onMatchLength,
 		onSeat,
 		onBot,
-		onStyle
+		onStyle,
+		accountHandle = null,
+		onOpenAccount,
+		onOpenProfile
 	}: Props = $props();
 
 	let moreBtn: HTMLButtonElement | undefined = $state();
@@ -207,6 +213,17 @@
 	{:else}
 	<div class="brand">
 		<span class="logo">PIP</span>
+		{#if accountHandle}
+			<button
+				type="button"
+				class="you-elo"
+				title="Your account"
+				aria-label="Account {accountHandle}"
+				onclick={() => onOpenProfile?.()}
+			>
+				{accountHandle}
+			</button>
+		{/if}
 		{#if trainerOpen}
 			<span class="mode">Drill · {drillDue} due</span>
 		{:else if analyzeOpen}
@@ -355,6 +372,9 @@
 		<button type="button" class="new" aria-label={errMsg && !game ? 'Retry' : 'New game'} onclick={onNewGame} disabled={loading || animating}>
 			{errMsg && !game ? 'Retry' : 'New game'}
 		</button>
+		{#if !accountHandle}
+			<button type="button" class="ghost" onclick={() => onOpenAccount?.()}>Sign in</button>
+		{/if}
 		<div class="more-wrap">
 			<button
 				type="button"
@@ -405,6 +425,27 @@
 								onOpenRatings();
 							}}>Ratings</button
 						>
+					</li>
+					<li>
+						{#if accountHandle}
+							<button
+								type="button"
+								role="menuitem"
+								onclick={() => {
+									moreOpen = false;
+									onOpenProfile?.();
+								}}>Account</button
+							>
+						{:else}
+							<button
+								type="button"
+								role="menuitem"
+								onclick={() => {
+									moreOpen = false;
+									onOpenAccount?.();
+								}}>Sign in</button
+							>
+						{/if}
 					</li>
 					<li>
 						<button

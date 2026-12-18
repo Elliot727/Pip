@@ -17,9 +17,16 @@ import {
 	humanRatingHistoryPath,
 	importMat,
 	importXG,
+	fetchAuthMe,
+	fetchMyProfile,
+	fetchPublicProfile,
 	getGame,
 	liveCopyXGID,
 	looksLikeMat,
+	signIn,
+	signOut,
+	signUp,
+	updateMyProfile,
 	BUSY_ERROR_MESSAGE,
 	NETWORK_ERROR_MESSAGE,
 	parseDiceSeed,
@@ -689,5 +696,116 @@ describe('importMat', () => {
 	it('detects GNU .mat text', () => {
 		expect(looksLikeMat(' 1 point match\n\n Game 1')).toBe(true);
 		expect(looksLikeMat('XGID=-b----E-C---eE---c-e----B-:0:0:1:31:0:0:1:0:10')).toBe(false);
+	});
+});
+
+const sampleAccount = { id: 'a1', handle: 'pip_ok', createdAt: '2026-12-18T12:00:00.000Z' };
+const sampleProfile = {
+	handle: 'pip_ok',
+	joinedAt: '2026-12-18T12:00:00.000Z',
+	avatarId: 'pip',
+	online: { rating: null, leagueTier: null, gamesPlayed: 0 }
+};
+
+describe('auth and profile API', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('sends the session cookie on every request', async () => {
+		let credentials: RequestCredentials | undefined;
+		vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+			credentials = init?.credentials;
+			return jsonResponse(200, { account: sampleAccount });
+		});
+		await fetchAuthMe();
+		expect(credentials).toBe('include');
+	});
+
+	it('POSTs signup without empty email and unwraps account', async () => {
+		const calls: { url: string; method?: string; body?: string }[] = [];
+		vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+			calls.push({ url, method: init?.method, body: init?.body ? String(init.body) : undefined });
+			return jsonResponse(201, { account: sampleAccount });
+		});
+		await expect(signUp({ handle: 'pip_ok', password: 'abcdefghij' })).resolves.toEqual(
+			sampleAccount
+		);
+		await expect(
+			signUp({ handle: 'pip_ok', password: 'abcdefghij', email: '  ' })
+		).resolves.toEqual(sampleAccount);
+		await expect(
+			signUp({ handle: 'pip_ok', password: 'abcdefghij', email: 'a@b.c' })
+		).resolves.toEqual(sampleAccount);
+		expect(calls[0]).toEqual({
+			url: '/api/auth/signup',
+			method: 'POST',
+			body: JSON.stringify({ handle: 'pip_ok', password: 'abcdefghij' })
+		});
+		expect(calls[1]?.body).toBe(JSON.stringify({ handle: 'pip_ok', password: 'abcdefghij' }));
+		expect(calls[2]?.body).toBe(
+			JSON.stringify({ handle: 'pip_ok', password: 'abcdefghij', email: 'a@b.c' })
+		);
+	});
+
+	it('POSTs signin and signout, and GETs me', async () => {
+		const calls: { url: string; method?: string }[] = [];
+		vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+			calls.push({ url, method: init?.method });
+			if (String(url).endsWith('/signout')) return new Response(null, { status: 204 });
+			if (String(url).endsWith('/me')) return jsonResponse(200, { account: sampleAccount });
+			return jsonResponse(200, { account: sampleAccount });
+		});
+		await expect(signIn({ handle: 'pip_ok', password: 'abcdefghij' })).resolves.toEqual(
+			sampleAccount
+		);
+		await expect(signOut()).resolves.toBeUndefined();
+		await expect(fetchAuthMe()).resolves.toEqual(sampleAccount);
+		expect(calls.map((c) => `${c.method ?? 'GET'} ${c.url}`)).toEqual([
+			'POST /api/auth/signin',
+			'POST /api/auth/signout',
+			'GET /api/auth/me'
+		]);
+	});
+
+	it('treats 401 and 404 on /me as signed out', async () => {
+		vi.stubGlobal('fetch', async () => jsonResponse(401, { error: 'unauthorized' }));
+		await expect(fetchAuthMe()).resolves.toBeNull();
+		vi.stubGlobal('fetch', async () => jsonResponse(404, { error: 'unknown route', code: 'route_not_found' }));
+		await expect(fetchAuthMe()).resolves.toBeNull();
+	});
+
+	it('reads and patches the authenticated profile, and loads a public handle', async () => {
+		const calls: { url: string; method?: string; body?: string }[] = [];
+		vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+			calls.push({ url, method: init?.method, body: init?.body ? String(init.body) : undefined });
+			return jsonResponse(200, sampleProfile);
+		});
+		await expect(fetchMyProfile()).resolves.toEqual(sampleProfile);
+		await expect(updateMyProfile({ handle: 'new_ok', country: 'GB', avatarId: 'cube' })).resolves.toEqual(
+			sampleProfile
+		);
+		await expect(fetchPublicProfile('pip_ok')).resolves.toEqual(sampleProfile);
+		expect(calls).toEqual([
+			{ url: '/api/profiles/me', method: undefined, body: undefined },
+			{
+				url: '/api/profiles/me',
+				method: 'PATCH',
+				body: JSON.stringify({ handle: 'new_ok', country: 'GB', avatarId: 'cube' })
+			},
+			{ url: '/api/profiles/pip_ok', method: undefined, body: undefined }
+		]);
+	});
+
+	it('keeps a taken-handle 409 as the server message', async () => {
+		vi.stubGlobal('fetch', async () => jsonResponse(409, { error: 'handle taken' }));
+		const err = await signUp({ handle: 'taken', password: 'abcdefghij' }).then(
+			() => {
+				throw new Error('expected signUp to reject');
+			},
+			(e: unknown) => e
+		);
+		expect(err).toMatchObject({ kind: 'http', status: 409, message: 'handle taken' });
 	});
 });
