@@ -59,4 +59,24 @@ describe('EquityGraph', () => {
 		await fireEvent.keyDown(slider, { key: 'ArrowRight' });
 		expect(onJump).not.toHaveBeenCalled();
 	});
+
+	it('draws the point marker as an unstretched HTML circle', () => {
+		render(EquityGraph, {
+			props: { series, current: 1, onJump: vi.fn() }
+		});
+
+		expect(document.querySelector('svg circle')).toBeNull();
+		const svg = document.querySelector('.eq-svg');
+		expect(svg?.getAttribute('preserveAspectRatio')).toBe('none');
+
+		const dot = document.querySelector('[data-testid="eq-dot"]') as HTMLDivElement | null;
+		expect(dot).toBeTruthy();
+		expect(dot?.tagName).toBe('DIV');
+		expect(dot?.classList.contains('eq-dot')).toBe(true);
+		expect(dot?.style.width).toBe(dot?.style.height);
+		expect(dot?.style.borderRadius).toBe('50%');
+		expect(dot?.style.left).toMatch(/%$/);
+		expect(dot?.style.top).toMatch(/%$/);
+		expect(dot?.getAttribute('aria-hidden')).toBe('true');
+	});
 });
