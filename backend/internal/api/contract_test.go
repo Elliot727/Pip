@@ -109,6 +109,7 @@ func TestContractSnapshot(t *testing.T) {
 		{method: "POST", route: "/api/auth/signin", path: "/api/auth/signin", body: map[string]any{"handle": "nope", "password": "password10"}},
 		{method: "POST", route: "/api/auth/signout", path: "/api/auth/signout"},
 		{method: "GET", route: "/api/auth/me", path: "/api/auth/me"},
+		{method: "POST", route: "/api/auth/import-local", path: "/api/auth/import-local"},
 		{method: "GET", route: "/api/profiles/me", path: "/api/profiles/me"},
 		{method: "PATCH", route: "/api/profiles/me", path: "/api/profiles/me", body: map[string]any{"country": "GB"}},
 		{method: "GET", route: "/api/profiles/{handle}", path: "/api/profiles/contract_user"},

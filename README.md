@@ -322,6 +322,7 @@ All routes are registered in `backend/internal/api/server.go`.
 | POST | `/api/auth/signin` | Sign in `{ handle, password }`; sets HTTP-only `pip_session` |
 | POST | `/api/auth/signout` | Invalidate the session cookie |
 | GET | `/api/auth/me` | Current signed-in account, or 401 |
+| POST | `/api/auth/import-local` | Attach this database's pre-account local games, rating history, and quiz attempts to the signed-in account (idempotent; does not change online rating) |
 | GET | `/api/profiles/me` | Signed-in public profile fields (401 if unsigned) |
 | PATCH | `/api/profiles/me` | Update `{ handle?, country?, avatarId? }`; handle cooldown 14 days |
 | GET | `/api/profiles/{handle}` | Public profile by handle (404 unknown); no email/password/session |

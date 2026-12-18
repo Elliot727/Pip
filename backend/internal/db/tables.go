@@ -17,6 +17,7 @@ var DataTables = []string{
 	"quiz_history",
 	"account",
 	"session",
+	"local_import",
 }
 
 // SerialTables have IDENTITY id columns that must be advanced past imported max(id).
