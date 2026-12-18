@@ -91,6 +91,20 @@ describe('PlayHeader', () => {
 		expect(screen.getByRole('menuitem', { name: 'History' })).toBeTruthy();
 	});
 
+	it('explains Money and 7-pt in the game-type picker', async () => {
+		const onMatchLength = vi.fn();
+		render(PlayHeader, { props: { ...base, matchLength: 0, onMatchLength } });
+
+		const money = screen.getByRole('button', { name: 'Money' });
+		const match = screen.getByRole('button', { name: '7-pt' });
+		expect(money.getAttribute('title')).toMatch(/Standalone game/i);
+		expect(match.getAttribute('title')).toMatch(/Crawford/i);
+		expect(money.getAttribute('aria-pressed')).toBe('true');
+
+		await fireEvent.click(match);
+		expect(onMatchLength).toHaveBeenCalledWith(7);
+	});
+
 	it('shows analyze chrome', () => {
 		render(PlayHeader, {
 			props: {

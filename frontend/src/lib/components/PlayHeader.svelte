@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import BotPicker from '$lib/components/BotPicker.svelte';
 	import ColorPicker from '$lib/components/ColorPicker.svelte';
+	import FormatPicker from '$lib/components/FormatPicker.svelte';
 	import StylePicker from '$lib/components/StylePicker.svelte';
 	import ThemePicker from '$lib/components/ThemePicker.svelte';
 	import SpectatorPanel from '$lib/components/SpectatorPanel.svelte';
@@ -433,20 +434,7 @@
 	</div>
 	{#if !spectatorOpen && !trainerOpen && !analyzeOpen}
 		<div class="setup" aria-label="Game setup">
-			<select
-				class="speed"
-				aria-label="Game type"
-				title="Money game or 7-point Crawford match"
-				value={String(matchLength)}
-				disabled={loading || animating}
-				onchange={(e) => {
-					const v = Number((e.currentTarget as HTMLSelectElement).value);
-					onMatchLength(v === 7 ? 7 : 0);
-				}}
-			>
-				<option value="0">Money</option>
-				<option value="7">7-pt</option>
-			</select>
+			<FormatPicker value={matchLength} onChange={onMatchLength} disabled={loading || animating} />
 			<ColorPicker value={humanColor} onChange={onSeat} disabled={loading || animating} />
 			<BotPicker value={difficulty} onChange={onBot} disabled={loading || animating} />
 			<StylePicker value={botStyle} onChange={onStyle} disabled={loading || animating} />
@@ -667,7 +655,6 @@
 		overflow-x: auto;
 		scrollbar-width: thin;
 	}
-	.setup .speed,
 	.setup :global(.picker) {
 		flex: 0 1 auto;
 		min-width: 0;
