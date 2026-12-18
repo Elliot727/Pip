@@ -153,12 +153,37 @@
 			<path d={lineNow} class="line-now" />
 		{/if}
 		<line class="cursor" x1={cx} x2={cx} y1={padY} y2={H - padY} />
-		<circle class="dot" cx={cx} cy={cy} r="7" />
 		{#if hoverIdx != null && hoverIdx !== idx}
 			<line class="hover-cursor" x1={hx} x2={hx} y1={padY} y2={H - padY} />
-			<circle class="hover-dot" cx={hx} cy={hy} r="5.5" />
 		{/if}
 	</svg>
+	<!-- Markers live in HTML so preserveAspectRatio="none" cannot squash them into ovals. -->
+	<div
+		class="eq-dot"
+		data-testid="eq-dot"
+		style:left="{(cx / W) * 100}%"
+		style:top="{(cy / H) * 100}%"
+		style:width="0.7rem"
+		style:height="0.7rem"
+		style:border-radius="50%"
+		style:background="var(--accent, #e8c57a)"
+		style:border="1.5px solid var(--chrome-1, #100c0a)"
+		aria-hidden="true"
+	></div>
+	{#if hoverIdx != null && hoverIdx !== idx}
+		<div
+			class="eq-dot"
+			data-testid="eq-hover-dot"
+			style:left="{(hx / W) * 100}%"
+			style:top="{(hy / H) * 100}%"
+			style:width="0.55rem"
+			style:height="0.55rem"
+			style:border-radius="50%"
+			style:background="var(--ink, #eee)"
+			style:border="1.2px solid var(--chrome-1, #100c0a)"
+			aria-hidden="true"
+		></div>
+	{/if}
 	<div
 		class="eq-tip"
 		class:up={tipEq > 0.02}
@@ -253,22 +278,16 @@
 		stroke-width: 1.2;
 		vector-effect: non-scaling-stroke;
 	}
-	.dot {
-		fill: var(--accent, #e8c57a);
-		stroke: var(--chrome-1, #100c0a);
-		stroke-width: 1.5;
-		vector-effect: non-scaling-stroke;
+	.eq-dot {
+		position: absolute;
+		transform: translate(-50%, -50%);
+		pointer-events: none;
+		box-sizing: border-box;
 	}
 	.hover-cursor {
 		stroke: color-mix(in srgb, var(--ink, #eee) 35%, transparent);
 		stroke-width: 1;
 		stroke-dasharray: 3 3;
-		vector-effect: non-scaling-stroke;
-	}
-	.hover-dot {
-		fill: var(--ink, #eee);
-		stroke: var(--chrome-1, #100c0a);
-		stroke-width: 1.2;
 		vector-effect: non-scaling-stroke;
 	}
 	.eq-tip {

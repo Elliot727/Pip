@@ -11,6 +11,7 @@
 	} from '$lib/historyRows';
 	import { GRADE_FILTERS, fmtTime } from '$lib/historyPanelFormat';
 	import type { HistoryGradeFilter, HistoryResultFilter, HistorySummary } from '$lib/api';
+	import DatePicker from '$lib/components/DatePicker.svelte';
 
 	type Props = {
 		games: HistorySummary[];
@@ -63,6 +64,11 @@
 		onInsightsTab,
 		err
 	}: Props = $props();
+
+	function applyRange(from: string, to: string) {
+		onFilterFrom(from);
+		onFilterTo(to);
+	}
 </script>
 
 <form class="filters" onsubmit={(e) => e.preventDefault()} aria-label="Filter games">
@@ -87,14 +93,8 @@
 			<option value="resigned">Resigned</option>
 		</select>
 	</label>
-	<label>
-		<span>From</span>
-		<input type="date" value={filterFrom} oninput={(e) => onFilterFrom((e.currentTarget as HTMLInputElement).value)} />
-	</label>
-	<label>
-		<span>To</span>
-		<input type="date" value={filterTo} oninput={(e) => onFilterTo((e.currentTarget as HTMLInputElement).value)} />
-	</label>
+	<DatePicker label="From" value={filterFrom} onChange={onFilterFrom} onRange={applyRange} />
+	<DatePicker label="To" value={filterTo} onChange={onFilterTo} onRange={applyRange} />
 	<label>
 		<span>Min grade</span>
 		<select
@@ -182,8 +182,7 @@
 		text-transform: uppercase;
 		color: var(--muted, #a89888);
 	}
-	.filters select,
-	.filters input {
+	.filters select {
 		min-height: var(--control-h, 2rem);
 		width: 100%;
 		border: 1px solid var(--chrome-border, #3d2e22);
@@ -288,7 +287,6 @@
 	i.blunder { background: #e07070; }
 	@media (max-width: 800px) {
 		.filters select,
-		.filters input,
 		.filters .clear {
 			min-height: 44px;
 		}
