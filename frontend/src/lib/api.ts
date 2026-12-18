@@ -309,6 +309,7 @@ async function reqOnce<T>(
 	try {
 		res = await fetch(`${BASE}${path}`, {
 			...init,
+			credentials: 'include',
 			headers: {
 				'Content-Type': 'application/json',
 				...(init?.headers ?? {})
@@ -926,4 +927,101 @@ export function applyTurn(position: Position, plays: Play[]) {
 		method: 'POST',
 		body: JSON.stringify({ position, plays })
 	});
+}
+
+/** PIP-228 account JSON. Never includes email, password, or the session token. */
+export type Account = {
+	id: string;
+	handle: string;
+	createdAt: string;
+};
+
+export type AuthAccountResponse = { account: Account };
+
+export type SignUpBody = {
+	handle: string;
+	password: string;
+	email?: string;
+};
+
+export type SignInBody = {
+	handle: string;
+	password: string;
+};
+
+/** PIP-229 public profile. Online record is a placeholder until leagues land. */
+export type OnlineRecord = {
+	rating: number | null;
+	leagueTier: string | null;
+	gamesPlayed: number;
+};
+
+export type Profile = {
+	handle: string;
+	joinedAt: string;
+	country?: string;
+	avatarId: string;
+	online: OnlineRecord;
+};
+
+export type ProfilePatch = {
+	handle?: string;
+	country?: string;
+	avatarId?: string;
+};
+
+function unwrapAccount(data: AuthAccountResponse): Account {
+	if (!data?.account || typeof data.account.handle !== 'string') {
+		throw new ApiError('Missing account in response', 'http');
+	}
+	return data.account;
+}
+
+export function signUp(body: SignUpBody) {
+	const payload: SignUpBody = { handle: body.handle, password: body.password };
+	const email = body.email?.trim();
+	if (email) payload.email = email;
+	return req<AuthAccountResponse>('/api/auth/signup', {
+		method: 'POST',
+		body: JSON.stringify(payload)
+	}).then(unwrapAccount);
+}
+
+export function signIn(body: SignInBody) {
+	return req<AuthAccountResponse>('/api/auth/signin', {
+		method: 'POST',
+		body: JSON.stringify({ handle: body.handle, password: body.password })
+	}).then(unwrapAccount);
+}
+
+export async function signOut(): Promise<void> {
+	await req<unknown>('/api/auth/signout', { method: 'POST' });
+}
+
+/**
+ * Current session. 401 (signed out) and 404 (auth routes not on this build)
+ * are quiet so unsigned bot play stays unchanged.
+ */
+export async function fetchAuthMe(): Promise<Account | null> {
+	try {
+		return unwrapAccount(await req<AuthAccountResponse>('/api/auth/me'));
+	} catch (err) {
+		if (err instanceof ApiError && (err.status === 401 || err.status === 404)) return null;
+		return null;
+	}
+}
+
+export function fetchMyProfile() {
+	return req<Profile>('/api/profiles/me');
+}
+
+export function updateMyProfile(patch: ProfilePatch) {
+	return req<Profile>('/api/profiles/me', {
+		method: 'PATCH',
+		body: JSON.stringify(patch)
+	});
+}
+
+export function fetchPublicProfile(handle: string) {
+	return req<Profile>(`/api/profiles/${encodeURIComponent(handle)}`);
 }
