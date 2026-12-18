@@ -4,6 +4,7 @@ go 1.25.3
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
+	golang.org/x/crypto v0.47.0
 	modernc.org/sqlite v1.56.0
 )
 

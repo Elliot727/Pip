@@ -15,6 +15,8 @@ var DataTables = []string{
 	"quiz_position",
 	"quiz_cube_position",
 	"quiz_history",
+	"account",
+	"session",
 }
 
 // SerialTables have IDENTITY id columns that must be advanced past imported max(id).
@@ -29,8 +31,8 @@ var SerialTables = []string{
 
 // QuoteTable quotes SQL identifiers that are reserved (match).
 func QuoteTable(name string) string {
-	if name == "match" {
-		return `"match"`
+	if name == "match" || name == "session" {
+		return `"` + name + `"`
 	}
 	return name
 }

@@ -105,6 +105,10 @@ func TestContractSnapshot(t *testing.T) {
 	badJSON := []byte("{")
 	stateless := []probe{
 		{method: "GET", route: "/health", path: "/health"},
+		{method: "POST", route: "/api/auth/signup", path: "/api/auth/signup", body: map[string]any{"handle": "contract_user", "password": "password10"}},
+		{method: "POST", route: "/api/auth/signin", path: "/api/auth/signin", body: map[string]any{"handle": "nope", "password": "password10"}},
+		{method: "POST", route: "/api/auth/signout", path: "/api/auth/signout"},
+		{method: "GET", route: "/api/auth/me", path: "/api/auth/me"},
 		{method: "POST", route: "/api/v1/position/parse", path: "/api/v1/position/parse", body: map[string]any{"xgid": quizOpeningXGID()}},
 		{method: "POST", route: "/api/v1/position/parse", path: "/api/v1/position/parse", body: map[string]any{"xgid": "nope"}},
 		{method: "POST", route: "/api/v1/position/encode", path: "/api/v1/position/encode", body: startingMovesBody()},

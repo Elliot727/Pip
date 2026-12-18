@@ -318,6 +318,10 @@ All routes are registered in `backend/internal/api/server.go`.
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/health` | Liveness |
+| POST | `/api/auth/signup` | Create an account `{ handle, password, email? }`; sets HTTP-only `pip_session` |
+| POST | `/api/auth/signin` | Sign in `{ handle, password }`; sets HTTP-only `pip_session` |
+| POST | `/api/auth/signout` | Invalidate the session cookie |
+| GET | `/api/auth/me` | Current signed-in account, or 401 |
 | POST | `/api/v1/game/start` | Start a game vs a ladder bot. Optional dice `seed` (JSON number, int64 digits), `matchLength` (7 for Crawford), `humanColor`, and `style` (`prime`, `race`, `contact`) |
 | GET | `/api/v1/game/{id}` | Current game state |
 | POST | `/api/v1/game/{id}/move` | Human move; server answers with the bot |
