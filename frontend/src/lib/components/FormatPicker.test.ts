@@ -3,22 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 import FormatPicker from './FormatPicker.svelte';
 
 describe('FormatPicker', () => {
-	it('explains both Money and 7-pt in visible text', () => {
-		render(FormatPicker, { props: { value: 0, onChange: vi.fn() } });
+	it('renders Money and 7-pt without on-screen format explainers', () => {
+		const { container } = render(FormatPicker, { props: { value: 0, onChange: vi.fn() } });
 
 		const money = screen.getByRole('button', { name: 'Money' });
 		const match = screen.getByRole('button', { name: '7-pt' });
-
-		const moneyHint = document.getElementById(money.getAttribute('aria-describedby') ?? '');
-		const matchHint = document.getElementById(match.getAttribute('aria-describedby') ?? '');
-		expect(moneyHint?.textContent).toMatch(/standalone game with no target score/i);
-		expect(moneyHint?.textContent).toMatch(/gammons count double/i);
-		expect(matchHint?.textContent).toMatch(/reaches 7 points/i);
-		expect(matchHint?.textContent).toMatch(/Crawford/);
-		expect(moneyHint?.closest('.rules')).toBeTruthy();
-
 		expect(money.getAttribute('aria-pressed')).toBe('true');
 		expect(match.getAttribute('aria-pressed')).toBe('false');
+		expect(container.textContent).not.toMatch(/standalone game with no target score/i);
+		expect(container.textContent).not.toMatch(/Crawford/);
+		expect(container.querySelector('.rules')).toBeNull();
 	});
 
 	it('calls onChange with the chosen format, including the current one', async () => {
