@@ -140,20 +140,11 @@
 		aria-haspopup="listbox"
 		aria-expanded={open}
 		onclick={toggle}
-		title="{current.name} — {current.elo != null && current.rd != null ? formatBotRating(current.elo, current.rd) : current.ply}"
+		title={current.name}
 		disabled={disabled}
 	>
 		<span class="rank" style:--c={current.color}>{rankOf(current)}</span>
-		<span class="label">
-			<span class="name">{current.name}</span>
-			<span class="ply" class:has-elo={current.elo != null}>
-				{#if current.elo != null && current.rd != null}
-					{current.elo}<span class="rd">±{current.rd}</span>
-				{:else}
-					{current.ply}
-				{/if}
-			</span>
-		</span>
+		<span class="name">{current.name}</span>
 		<span class="chev" class:up={open}>▾</span>
 	</button>
 </div>
@@ -275,22 +266,11 @@
 		font-size: 0.62rem;
 		border-radius: 4px;
 	}
-	.label {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 0.02rem;
-		line-height: 1.15;
-		min-width: 0;
-	}
 	.name {
 		font-weight: 700;
-	}
-	.ply {
-		font-size: 0.62rem;
-		font-weight: 600;
-		color: var(--muted, #a89888);
-		letter-spacing: 0.02em;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.chev {
 		font-size: 0.65rem;
@@ -449,20 +429,8 @@
 			gap: 0.35rem;
 			max-width: 100%;
 		}
-		.trigger .ply {
-			display: none;
-		}
-		.trigger .ply.has-elo {
-			display: block;
-		}
 		.trigger .name {
-			overflow: hidden;
-			text-overflow: ellipsis;
 			max-width: 12rem;
-		}
-		.trigger .label {
-			min-width: 0;
-			overflow: hidden;
 		}
 		.ply-tag {
 			display: none;

@@ -1,7 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fetchBots } from '$lib/api';
 import { BOTS } from '$lib/bots';
 import BotPicker from './BotPicker.svelte';
+
+vi.mock('$lib/api', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/api')>();
+	return {
+		...actual,
+		fetchBots: vi.fn()
+	};
+});
+
+const fetchBotsMock = vi.mocked(fetchBots);
 
 const TIER_TAB: Record<number, string> = {
 	1: 'Base',
@@ -17,6 +28,10 @@ async function openMenu(name: RegExp) {
 }
 
 describe('BotPicker', () => {
+	beforeEach(() => {
+		fetchBotsMock.mockResolvedValue([]);
+	});
+
 	it('lists every ladder bot across strength tabs', async () => {
 		render(BotPicker, {
 			props: { value: 'ply2-full', onChange: vi.fn() }
@@ -63,5 +78,42 @@ describe('BotPicker', () => {
 
 		await openMenu(/2-Ply Standard/);
 		expect(screen.queryByRole('listbox')).toBeNull();
+	});
+
+	it('shows only rung and name on the closed trigger', () => {
+		render(BotPicker, {
+			props: { value: 'ply2-full', onChange: vi.fn() }
+		});
+
+		const trigger = screen.getByRole('button', { name: /2-Ply Standard/ });
+		expect(trigger.getAttribute('aria-expanded')).toBe('false');
+		expect(trigger.textContent).toContain('8');
+		expect(trigger.textContent).toContain('2-Ply Standard');
+		expect(trigger.textContent).not.toContain('2-ply · standard beam');
+		expect(trigger.textContent).not.toMatch(/±/);
+	});
+
+	it('keeps live ratings in the open list, not on the closed trigger', async () => {
+		fetchBotsMock.mockResolvedValue([
+			{ id: 'ply2-full', label: '2-Ply Standard', rating: 1670, rd: 80 }
+		]);
+		render(BotPicker, {
+			props: { value: 'ply2-full', onChange: vi.fn() }
+		});
+
+		const trigger = screen.getByRole('button', { name: /2-Ply Standard/ });
+		await waitFor(() => expect(fetchBotsMock).toHaveBeenCalled());
+		expect(trigger.textContent).not.toContain('1670');
+		expect(trigger.textContent).not.toMatch(/±80/);
+
+		await openMenu(/2-Ply Standard/);
+		const option = screen
+			.getAllByRole('option')
+			.find((el) => el.textContent?.includes('2-Ply Standard'));
+		expect(option).toBeTruthy();
+		await waitFor(() => {
+			expect(option!.textContent).toContain('1670');
+			expect(option!.textContent).toContain('±80');
+		});
 	});
 });

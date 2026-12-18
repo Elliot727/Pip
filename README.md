@@ -39,13 +39,13 @@ The name comes from the pip count, the race metric every serious player lives by
 
 **Bot practice**
 - Full games against a 14-rung bot ladder, from a random mover up to 3-ply search with Monte Carlo rollouts
-- **Game type** in the chrome: **Money** or **7-pt** (Crawford match)
+- **Game type** in the chrome: **Money** (standalone game, no target score, cube on, gammons 2× / backgammons 3×) or **7-pt** (match to 7, score affects cube, Crawford). Each option’s tooltip and accessible description spell this out.
 - **Double** and **Roll** ghost buttons when it is your turn to offer the cube or throw; the bot takes or drops a double immediately. The same grade bands as checker play score your double, take, drop, and no-double (rolling when you could have offered)
 - Checkers move by click or drag; destinations still come from the server's legal list
 - **Resign** is a ghost button next to **New game**. One click arms **Cancel** / **Single** / **Gammon** / **Backgammon** in that same row (no native dialog). Backgammon is disabled unless you still have a checker in the opponent's home or on the bar. A resign is a rated loss at cube × that level
 - Result card: seed in the stats row, **Copy seed**, **Rematch (same dice)**. **Export result card** includes the seed. The XGID bar has a **Seed** field and **Play seed**. Seeds stay as decimal digits so int64 values are not rounded
 - When the API is down, **New game** reads **Retry** (same on the loading overlay)
-- Bot picker shows live Glicko as `1670 ±80` from `GET /api/v1/bots`; ply labels stay until that answers
+- Bot picker closed trigger shows rung number and bot name. Live Glicko as `1670 ±80` from `GET /api/v1/bots` (or ply labels until that answers) stays in the open dropdown
 - **Bot style** next to the bot picker: **Std**, **Prime**, **Race**, or **Contact**. Same ladder bot, different eval mix. Not a board theme
 - Theme picker caption: **Board colours, not bot personality.**
 - Bot-vs-bot spectator mode, with optional dice `seed` and the same **Money** / **7-pt** length as live play. Bots double, take, or drop using the cube market. The spectator board shows the cube face and owner
