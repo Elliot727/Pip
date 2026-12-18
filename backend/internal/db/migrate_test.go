@@ -108,8 +108,8 @@ func TestOpenPersistMatchesFromV1(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	if database.MigrationSteps() != 1 {
-		t.Fatalf("steps %d, want 1", database.MigrationSteps())
+	if database.MigrationSteps() != db.CurrentVersion-1 {
+		t.Fatalf("steps %d, want %d", database.MigrationSteps(), db.CurrentVersion-1)
 	}
 	version, err := database.UserVersion()
 	if err != nil {
@@ -125,6 +125,65 @@ func TestOpenPersistMatchesFromV1(t *testing.T) {
 	var n int
 	if err := raw.QueryRow(`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'match'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("match table n=%d err %v", n, err)
+	}
+}
+
+func TestOpenAccountsFromV2(t *testing.T) {
+	url := db.CreateEmptyURL(t)
+	ready, err := db.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ready.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sqlDB := openRaw(t, url)
+	if _, err := sqlDB.Exec(`UPDATE schema_version SET version = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`DROP TABLE IF EXISTS session`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`DROP TABLE IF EXISTS account`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`
+INSERT INTO game (id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, open_w, open_b, ply_count, equity, format, moves, result, source)
+VALUES ('keep-game', 1700000000, 1700000100, 'finished', 'Legacy Bot', 2, 1, 2, 6, 5, 4, 1.25, 1, $1, '', '')`, []byte{1, 2, 3}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	database, err := db.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	if database.MigrationSteps() != 1 {
+		t.Fatalf("steps %d, want 1", database.MigrationSteps())
+	}
+	version, err := database.UserVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != db.CurrentVersion {
+		t.Fatalf("schema_version %d, want %d", version, db.CurrentVersion)
+	}
+	mustHaveColumn(t, url, "account", "handle")
+	mustHaveColumn(t, url, "account", "password_hash")
+	mustHaveColumn(t, url, "session", "token_hash")
+	mustHaveColumn(t, url, "session", "account_id")
+	raw := openRaw(t, url)
+	t.Cleanup(func() { _ = raw.Close() })
+	var n int
+	if err := raw.QueryRow(`SELECT COUNT(*) FROM account`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("account rows n=%d err %v", n, err)
+	}
+	var id string
+	if err := raw.QueryRow(`SELECT id FROM game WHERE id='keep-game'`).Scan(&id); err != nil || id != "keep-game" {
+		t.Fatalf("legacy game %q err %v", id, err)
 	}
 }
 

@@ -13,6 +13,45 @@
   },
   {
     "method": "POST",
+    "path": "/api/auth/signup",
+    "status": 201,
+    "keys": [
+      "account"
+    ],
+    "nested": {
+      "account": [
+        "createdAt",
+        "handle",
+        "id"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/signin",
+    "status": 401,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/signout",
+    "status": 204,
+    "keys": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/me",
+    "status": 401,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/position/parse",
     "status": 200,
     "keys": [
