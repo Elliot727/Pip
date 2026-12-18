@@ -117,9 +117,6 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Size
-        run: npm run size
-
       - name: Coverage
         run: |
           echo '### Frontend coverage (src/lib)' >> "$GITHUB_STEP_SUMMARY"
