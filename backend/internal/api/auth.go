@@ -55,8 +55,8 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	handle := strings.TrimSpace(req.Handle)
-	if handle == "" {
-		writeErr(w, http.StatusBadRequest, "handle is required")
+	if err := db.ValidateHandle(handle); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if len(req.Password) < auth.MinPasswordLen {

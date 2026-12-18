@@ -161,8 +161,8 @@ VALUES ('keep-game', 1700000000, 1700000100, 'finished', 'Legacy Bot', 2, 1, 2, 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	if database.MigrationSteps() != 1 {
-		t.Fatalf("steps %d, want 1", database.MigrationSteps())
+	if database.MigrationSteps() != db.CurrentVersion-2 {
+		t.Fatalf("steps %d, want %d", database.MigrationSteps(), db.CurrentVersion-2)
 	}
 	version, err := database.UserVersion()
 	if err != nil {
@@ -184,6 +184,67 @@ VALUES ('keep-game', 1700000000, 1700000100, 'finished', 'Legacy Bot', 2, 1, 2, 
 	var id string
 	if err := raw.QueryRow(`SELECT id FROM game WHERE id='keep-game'`).Scan(&id); err != nil || id != "keep-game" {
 		t.Fatalf("legacy game %q err %v", id, err)
+	}
+}
+
+func TestOpenProfilesFromV3(t *testing.T) {
+	url := db.CreateEmptyURL(t)
+	ready, err := db.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ready.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sqlDB := openRaw(t, url)
+	if _, err := sqlDB.Exec(`UPDATE schema_version SET version = 3`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`ALTER TABLE account DROP COLUMN IF EXISTS country`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`ALTER TABLE account DROP COLUMN IF EXISTS avatar_id`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`ALTER TABLE account DROP COLUMN IF EXISTS handle_changed_at`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`
+INSERT INTO account (id, handle, email, password_hash, status, created_at)
+VALUES ('keep-acct', 'maya', NULL, 'xhash', 'active', 1700000000)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	database, err := db.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	if database.MigrationSteps() != 1 {
+		t.Fatalf("steps %d, want 1", database.MigrationSteps())
+	}
+	version, err := database.UserVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != db.CurrentVersion {
+		t.Fatalf("schema_version %d, want %d", version, db.CurrentVersion)
+	}
+	mustHaveColumn(t, url, "account", "country")
+	mustHaveColumn(t, url, "account", "avatar_id")
+	mustHaveColumn(t, url, "account", "handle_changed_at")
+	raw := openRaw(t, url)
+	t.Cleanup(func() { _ = raw.Close() })
+	var handle, avatar string
+	var changed int64
+	if err := raw.QueryRow(`SELECT handle, avatar_id, handle_changed_at FROM account WHERE id='keep-acct'`).Scan(&handle, &avatar, &changed); err != nil {
+		t.Fatal(err)
+	}
+	if handle != "maya" || avatar != "pip" || changed != 1700000000 {
+		t.Fatalf("row handle=%s avatar=%s changed=%d", handle, avatar, changed)
 	}
 }
 

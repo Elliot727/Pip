@@ -322,6 +322,9 @@ All routes are registered in `backend/internal/api/server.go`.
 | POST | `/api/auth/signin` | Sign in `{ handle, password }`; sets HTTP-only `pip_session` |
 | POST | `/api/auth/signout` | Invalidate the session cookie |
 | GET | `/api/auth/me` | Current signed-in account, or 401 |
+| GET | `/api/profiles/me` | Signed-in public profile fields (401 if unsigned) |
+| PATCH | `/api/profiles/me` | Update `{ handle?, country?, avatarId? }`; handle cooldown 14 days |
+| GET | `/api/profiles/{handle}` | Public profile by handle (404 unknown); no email/password/session |
 | POST | `/api/v1/game/start` | Start a game vs a ladder bot. Optional dice `seed` (JSON number, int64 digits), `matchLength` (7 for Crawford), `humanColor`, and `style` (`prime`, `race`, `contact`) |
 | GET | `/api/v1/game/{id}` | Current game state |
 | POST | `/api/v1/game/{id}/move` | Human move; server answers with the bot |

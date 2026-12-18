@@ -18,7 +18,7 @@ import (
 //     already, so it is not wrapped in an extra transaction.
 //  4. Add a fixture in migrate_test.go that opens a DB at the previous
 //     version and asserts row counts and one value per touched table.
-const CurrentVersion = 3
+const CurrentVersion = 4
 
 // ErrDatabaseTooNew is returned when schema_version is above CurrentVersion.
 var ErrDatabaseTooNew = errors.New("database was written by a newer Pip; update the binary or restore a backup")
@@ -36,6 +36,7 @@ var migrations = []migration{
 	{1, "baseline", (*DB).applyBaseline},
 	{2, "persist-matches", (*DB).migratePersistMatches},
 	{3, "accounts", (*DB).migrateAccounts},
+	{4, "profiles", (*DB).migrateProfiles},
 }
 
 func (d *DB) migrate() error {

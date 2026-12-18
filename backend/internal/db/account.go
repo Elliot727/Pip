@@ -21,17 +21,23 @@ var ErrAccountNotFound = errors.New("account not found")
 // ErrSessionNotFound is a missing or expired session.
 var ErrSessionNotFound = errors.New("session not found")
 
+// ErrHandleCooldown is a handle change inside the 14-day window.
+var ErrHandleCooldown = errors.New("handle can be changed once every 14 days")
+
 // AccountStatusActive is the default account.status.
 const AccountStatusActive = "active"
 
 // Account is a player identity. PasswordHash is never JSON-encoded by the API.
 type Account struct {
-	ID           string
-	Handle       string
-	Email        string
-	PasswordHash string
-	Status       string
-	CreatedAt    int64
+	ID              string
+	Handle          string
+	Email           string
+	PasswordHash    string
+	Status          string
+	CreatedAt       int64
+	Country         string
+	AvatarID        string
+	HandleChangedAt int64
 }
 
 // Session is a server-side login. TokenHash is SHA-256 of the cookie value.
@@ -84,6 +90,28 @@ CREATE TABLE IF NOT EXISTS session (
 	return tx.Commit()
 }
 
+// migrateProfiles is schema v4: public profile columns on account.
+func (d *DB) migrateProfiles() error {
+	tx, err := d.begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`ALTER TABLE account ADD COLUMN IF NOT EXISTS country TEXT`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE account ADD COLUMN IF NOT EXISTS avatar_id TEXT NOT NULL DEFAULT 'pip'`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE account ADD COLUMN IF NOT EXISTS handle_changed_at BIGINT`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE account SET handle_changed_at = created_at WHERE handle_changed_at IS NULL`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func newAccountID() (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -101,8 +129,8 @@ func isUniqueViolation(err error) bool {
 func (d *DB) CreateAccount(handle, email, passwordHash string, now time.Time) (*Account, error) {
 	handle = strings.TrimSpace(handle)
 	email = strings.TrimSpace(email)
-	if handle == "" {
-		return nil, fmt.Errorf("handle is required")
+	if err := ValidateHandle(handle); err != nil {
+		return nil, err
 	}
 	if passwordHash == "" {
 		return nil, fmt.Errorf("password hash is required")
@@ -117,8 +145,8 @@ func (d *DB) CreateAccount(handle, email, passwordHash string, now time.Time) (*
 	}
 	created := now.Unix()
 	_, err = d.exec(`
-INSERT INTO account (id, handle, email, password_hash, status, created_at)
-VALUES (?, ?, ?, ?, ?, ?)`, id, handle, emailArg, passwordHash, AccountStatusActive, created)
+INSERT INTO account (id, handle, email, password_hash, status, created_at, avatar_id, handle_changed_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, handle, emailArg, passwordHash, AccountStatusActive, created, DefaultAvatarID, created)
 	if isUniqueViolation(err) {
 		return nil, ErrHandleTaken
 	}
@@ -126,12 +154,14 @@ VALUES (?, ?, ?, ?, ?, ?)`, id, handle, emailArg, passwordHash, AccountStatusAct
 		return nil, err
 	}
 	return &Account{
-		ID:           id,
-		Handle:       handle,
-		Email:        email,
-		PasswordHash: passwordHash,
-		Status:       AccountStatusActive,
-		CreatedAt:    created,
+		ID:              id,
+		Handle:          handle,
+		Email:           email,
+		PasswordHash:    passwordHash,
+		Status:          AccountStatusActive,
+		CreatedAt:       created,
+		AvatarID:        DefaultAvatarID,
+		HandleChangedAt: created,
 	}, nil
 }
 
@@ -141,7 +171,7 @@ func (d *DB) GetAccountByHandle(handle string) (*Account, error) {
 	if handle == "" {
 		return nil, ErrAccountNotFound
 	}
-	return d.scanAccount(`SELECT id, handle, email, password_hash, status, created_at FROM account WHERE LOWER(handle) = LOWER(?)`, handle)
+	return d.scanAccount(accountSelect+` WHERE LOWER(handle) = LOWER(?)`, handle)
 }
 
 // GetAccount returns one account by id.
@@ -149,13 +179,16 @@ func (d *DB) GetAccount(id string) (*Account, error) {
 	if id == "" {
 		return nil, ErrAccountNotFound
 	}
-	return d.scanAccount(`SELECT id, handle, email, password_hash, status, created_at FROM account WHERE id=?`, id)
+	return d.scanAccount(accountSelect+` WHERE id=?`, id)
 }
+
+const accountSelect = `SELECT id, handle, email, password_hash, status, created_at, country, avatar_id, handle_changed_at FROM account`
 
 func (d *DB) scanAccount(query string, args ...any) (*Account, error) {
 	var a Account
-	var email sql.NullString
-	err := d.queryRow(query, args...).Scan(&a.ID, &a.Handle, &email, &a.PasswordHash, &a.Status, &a.CreatedAt)
+	var email, country, avatar sql.NullString
+	var changed sql.NullInt64
+	err := d.queryRow(query, args...).Scan(&a.ID, &a.Handle, &email, &a.PasswordHash, &a.Status, &a.CreatedAt, &country, &avatar, &changed)
 	if err == sql.ErrNoRows {
 		return nil, ErrAccountNotFound
 	}
@@ -165,7 +198,82 @@ func (d *DB) scanAccount(query string, args ...any) (*Account, error) {
 	if email.Valid {
 		a.Email = email.String
 	}
+	if country.Valid {
+		a.Country = country.String
+	}
+	if avatar.Valid && avatar.String != "" {
+		a.AvatarID = avatar.String
+	} else {
+		a.AvatarID = DefaultAvatarID
+	}
+	if changed.Valid {
+		a.HandleChangedAt = changed.Int64
+	}
 	return &a, nil
+}
+
+// ProfileUpdate is the optional PATCH body for /api/profiles/me.
+type ProfileUpdate struct {
+	Handle   *string
+	Country  *string
+	AvatarID *string
+}
+
+// UpdateProfile applies handle, country, and avatar changes.
+func (d *DB) UpdateProfile(id string, in ProfileUpdate, now time.Time) (*Account, error) {
+	acct, err := d.GetAccount(id)
+	if err != nil {
+		return nil, err
+	}
+	handle := acct.Handle
+	changedAt := acct.HandleChangedAt
+	if in.Handle != nil {
+		next := strings.TrimSpace(*in.Handle)
+		if err := ValidateHandle(next); err != nil {
+			return nil, err
+		}
+		if !strings.EqualFold(next, acct.Handle) {
+			last := acct.HandleChangedAt
+			if last == 0 {
+				last = acct.CreatedAt
+			}
+			if now.Unix() < last+int64(HandleCooldown/time.Second) {
+				return nil, ErrHandleCooldown
+			}
+			changedAt = now.Unix()
+		}
+		handle = next
+	}
+	country := acct.Country
+	if in.Country != nil {
+		c, err := NormalizeCountry(*in.Country)
+		if err != nil {
+			return nil, err
+		}
+		country = c
+	}
+	avatar := acct.AvatarID
+	if in.AvatarID != nil {
+		a, err := NormalizeAvatarID(*in.AvatarID)
+		if err != nil {
+			return nil, err
+		}
+		avatar = a
+	}
+	var countryArg any
+	if country != "" {
+		countryArg = country
+	}
+	_, err = d.exec(`
+UPDATE account SET handle=?, country=?, avatar_id=?, handle_changed_at=? WHERE id=?`,
+		handle, countryArg, avatar, changedAt, id)
+	if isUniqueViolation(err) {
+		return nil, ErrHandleTaken
+	}
+	if err != nil {
+		return nil, err
+	}
+	return d.GetAccount(id)
 }
 
 // CreateSession stores a hashed session token.
