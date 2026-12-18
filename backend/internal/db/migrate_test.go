@@ -141,8 +141,22 @@ func TestOpenAccountsFromV2(t *testing.T) {
 	if _, err := sqlDB.Exec(`UPDATE schema_version SET version = 2`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := sqlDB.Exec(`DROP TABLE IF EXISTS local_import`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := sqlDB.Exec(`DROP TABLE IF EXISTS session`); err != nil {
 		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE game DROP COLUMN IF EXISTS account_id`,
+		`ALTER TABLE "match" DROP COLUMN IF EXISTS account_id`,
+		`ALTER TABLE rating_history DROP COLUMN IF EXISTS account_id`,
+		`ALTER TABLE quiz_attempt DROP COLUMN IF EXISTS account_id`,
+		`ALTER TABLE quiz_history DROP COLUMN IF EXISTS account_id`,
+	} {
+		if _, err := sqlDB.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := sqlDB.Exec(`DROP TABLE IF EXISTS account`); err != nil {
 		t.Fatal(err)
@@ -175,6 +189,7 @@ VALUES ('keep-game', 1700000000, 1700000100, 'finished', 'Legacy Bot', 2, 1, 2, 
 	mustHaveColumn(t, url, "account", "password_hash")
 	mustHaveColumn(t, url, "session", "token_hash")
 	mustHaveColumn(t, url, "session", "account_id")
+	mustHaveColumn(t, url, "game", "account_id")
 	raw := openRaw(t, url)
 	t.Cleanup(func() { _ = raw.Close() })
 	var n int
@@ -184,6 +199,77 @@ VALUES ('keep-game', 1700000000, 1700000100, 'finished', 'Legacy Bot', 2, 1, 2, 
 	var id string
 	if err := raw.QueryRow(`SELECT id FROM game WHERE id='keep-game'`).Scan(&id); err != nil || id != "keep-game" {
 		t.Fatalf("legacy game %q err %v", id, err)
+	}
+}
+
+func TestOpenImportLocalFromV4(t *testing.T) {
+	url := db.CreateEmptyURL(t)
+	ready, err := db.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ready.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sqlDB := openRaw(t, url)
+	if _, err := sqlDB.Exec(`UPDATE schema_version SET version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`DROP TABLE IF EXISTS local_import`); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE game DROP COLUMN IF EXISTS account_id`,
+		`ALTER TABLE "match" DROP COLUMN IF EXISTS account_id`,
+		`ALTER TABLE rating_history DROP COLUMN IF EXISTS account_id`,
+		`ALTER TABLE quiz_attempt DROP COLUMN IF EXISTS account_id`,
+		`ALTER TABLE quiz_history DROP COLUMN IF EXISTS account_id`,
+	} {
+		if _, err := sqlDB.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := sqlDB.Exec(`
+INSERT INTO game (id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, open_w, open_b, ply_count, equity, format, moves, result, source)
+VALUES ('pre-account', 1700000000, 1700000100, 'finished', 'Basic', 2, 1, 1, 6, 5, 4, 0.5, 1, $1, '', '')`, []byte{1, 2, 3}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	database, err := db.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	if database.MigrationSteps() != 1 {
+		t.Fatalf("steps %d, want 1", database.MigrationSteps())
+	}
+	version, err := database.UserVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != db.CurrentVersion {
+		t.Fatalf("schema_version %d, want %d", version, db.CurrentVersion)
+	}
+	mustHaveColumn(t, url, "game", "account_id")
+	mustHaveColumn(t, url, "match", "account_id")
+	mustHaveColumn(t, url, "rating_history", "account_id")
+	mustHaveColumn(t, url, "quiz_attempt", "account_id")
+	mustHaveColumn(t, url, "quiz_history", "account_id")
+	raw := openRaw(t, url)
+	t.Cleanup(func() { _ = raw.Close() })
+	var owner sql.NullString
+	if err := raw.QueryRow(`SELECT account_id FROM game WHERE id='pre-account'`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	if owner.Valid {
+		t.Fatalf("migration assigned account_id %q", owner.String)
+	}
+	var n int
+	if err := raw.QueryRow(`SELECT COUNT(*) FROM local_import`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("local_import rows n=%d err %v", n, err)
 	}
 }
 
@@ -223,8 +309,8 @@ VALUES ('keep-acct', 'maya', NULL, 'xhash', 'active', 1700000000)`); err != nil 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	if database.MigrationSteps() != 1 {
-		t.Fatalf("steps %d, want 1", database.MigrationSteps())
+	if database.MigrationSteps() != db.CurrentVersion-3 {
+		t.Fatalf("steps %d, want %d", database.MigrationSteps(), db.CurrentVersion-3)
 	}
 	version, err := database.UserVersion()
 	if err != nil {

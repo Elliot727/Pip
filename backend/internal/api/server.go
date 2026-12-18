@@ -38,6 +38,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/signin", s.signin)
 	mux.HandleFunc("POST /api/auth/signout", s.signout)
 	mux.HandleFunc("GET /api/auth/me", s.me)
+	mux.HandleFunc("POST /api/auth/import-local", s.importLocal)
 	mux.HandleFunc("GET /api/profiles/me", s.profileMe)
 	mux.HandleFunc("PATCH /api/profiles/me", s.patchProfileMe)
 	mux.HandleFunc("GET /api/profiles/{handle}", s.profileByHandle)

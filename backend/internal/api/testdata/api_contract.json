@@ -51,6 +51,15 @@
     ]
   },
   {
+    "method": "POST",
+    "path": "/api/auth/import-local",
+    "status": 401,
+    "keys": [
+      "error",
+      "requestId"
+    ]
+  },
+  {
     "method": "GET",
     "path": "/api/profiles/me",
     "status": 401,
