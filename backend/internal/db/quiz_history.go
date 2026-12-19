@@ -87,10 +87,6 @@ func (d *DB) replaceQuizHistory(gameID string, decisions []quizindex.Decision) e
 	return replaceQuizHistory(d, gameID, decisions)
 }
 
-func (d *DB) replaceQuizHistoryForAccount(accountID, gameID string, decisions []quizindex.Decision) error {
-	return replaceQuizHistoryOwned(d, accountID, gameID, decisions)
-}
-
 func replaceQuizHistory(e execer, gameID string, decisions []quizindex.Decision) error {
 	return replaceQuizHistoryOwned(e, "", gameID, decisions)
 }

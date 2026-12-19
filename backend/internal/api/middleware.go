@@ -110,19 +110,6 @@ func limitBody(n int64) func(http.Handler) http.Handler {
 	}
 }
 
-// requireSignIn gates the user workspace. Authentication is deliberately
-// checked at the HTTP boundary so no handler can accidentally persist data as
-// an anonymous player.
-func (s *Server) requireSignIn(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := s.accountFromRequest(r); err != nil {
-			writeErr(w, http.StatusUnauthorized, "sign in required")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 func (s *Server) requireWorkspaceSignIn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s != nil && s.RequireAuth && strings.HasPrefix(r.URL.Path, "/api/v1/") {
