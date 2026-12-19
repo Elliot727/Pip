@@ -95,6 +95,7 @@ func (s *Server) gradeQuiz(acct *db.Account, board bg.Board, notation string, lo
 		return after, change, true, err
 	}
 	answer := db.QuizAnswer{
+		PlayerID:   rating.HumanID,
 		XGID:       xgid,
 		Dice:       dice,
 		Move:       notation,
