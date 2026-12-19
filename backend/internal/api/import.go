@@ -11,6 +11,10 @@ import (
 const importMaxBytes = 1 << 20
 
 func (s *Server) importXG(w http.ResponseWriter, r *http.Request) {
+	acct, ok := s.signedInAccount(w, r)
+	if !ok {
+		return
+	}
 	text, err := readImportBody(r)
 	if err != nil {
 		if bodyTooLarge(err) {
@@ -24,7 +28,7 @@ func (s *Server) importXG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseHeavy()
-	detail, err := s.Store.ImportXG(text)
+	detail, err := s.Store.ImportXGForAccount(acct.ID, text)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -33,6 +37,10 @@ func (s *Server) importXG(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) importMAT(w http.ResponseWriter, r *http.Request) {
+	acct, ok := s.signedInAccount(w, r)
+	if !ok {
+		return
+	}
 	text, err := readImportBody(r)
 	if err != nil {
 		if bodyTooLarge(err) {
@@ -46,7 +54,7 @@ func (s *Server) importMAT(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseHeavy()
-	games, err := s.Store.ImportMAT(text)
+	games, err := s.Store.ImportMATForAccount(acct.ID, text)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

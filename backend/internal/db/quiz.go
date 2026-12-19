@@ -24,6 +24,7 @@ type QuizAttempt struct {
 
 // QuizAnswer is one graded answer to record.
 type QuizAnswer struct {
+	AccountID  string
 	PlayerID   string
 	XGID       string
 	Dice       string
@@ -548,6 +549,15 @@ SELECT COUNT(*) FROM quiz_attempt WHERE player_id=? AND xgid=? AND dice=?
 	return n > 0, nil
 }
 
+func quizAttemptExistsForAccount(tx *Tx, accountID, playerID, xgid, dice string) (bool, error) {
+	if accountID == "" {
+		return quizAttemptExists(tx, playerID, xgid, dice)
+	}
+	var n int
+	err := tx.QueryRow(`SELECT COUNT(*) FROM quiz_attempt WHERE account_id=? AND player_id=? AND xgid=? AND dice=?`, accountID, playerID, xgid, dice).Scan(&n)
+	return n > 0, err
+}
+
 // RecordQuizAnswer updates the quiz rating and inserts one attempt row in the
 // same transaction. apply computes the new rating from the rating read inside
 // the transaction. A failure leaves both unchanged.
@@ -572,7 +582,7 @@ func (d *DB) RecordQuizAnswer(a QuizAnswer, apply func(before float64) (float64,
 	if err != nil {
 		return 0, 0, 0, false, err
 	}
-	dup, err := quizAttemptExists(tx, a.PlayerID, a.XGID, a.Dice)
+	dup, err := quizAttemptExistsForAccount(tx, a.AccountID, a.PlayerID, a.XGID, a.Dice)
 	if err != nil {
 		return 0, 0, 0, false, err
 	}
@@ -595,9 +605,9 @@ func (d *DB) RecordQuizAnswer(a QuizAnswer, apply func(before float64) (float64,
 		return 0, 0, 0, false, fmt.Errorf("quiz rating was not updated")
 	}
 	res, err = tx.Exec(`
-INSERT INTO quiz_attempt (player_id, played_at, xgid, dice, move, equity_loss, rating_before, rating_after)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-`, a.PlayerID, time.Now().Unix(), a.XGID, a.Dice, a.Move, a.Loss, before, after)
+INSERT INTO quiz_attempt (account_id, player_id, played_at, xgid, dice, move, equity_loss, rating_before, rating_after)
+VALUES (NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?)
+`, a.AccountID, a.PlayerID, time.Now().Unix(), a.XGID, a.Dice, a.Move, a.Loss, before, after)
 	if err != nil {
 		return 0, 0, 0, false, err
 	}

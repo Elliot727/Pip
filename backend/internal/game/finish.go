@@ -146,14 +146,27 @@ func (s *Store) recordHumanResult(sess *Session) {
 		winners = []string{sess.Winner}
 	}
 	botID := rating.BotID(sess.Diff)
-	whiteID, blackID := rating.HumanID, botID
+	playerID := rating.HumanID
+	if sess.AccountID != "" {
+		acct, err := s.db.GetAccount(sess.AccountID)
+		if err != nil {
+			log.Printf("account rating: game %s: %v", sess.ID, err)
+			return
+		}
+		playerID, err = s.db.EnsureAccountPlayer(sess.AccountID, acct.Handle)
+		if err != nil {
+			log.Printf("account rating: game %s: %v", sess.ID, err)
+			return
+		}
+	}
+	whiteID, blackID := playerID, botID
 	if sess.human() == bg.Black {
-		whiteID, blackID = botID, rating.HumanID
+		whiteID, blackID = botID, playerID
 	}
 	// Snapshot human rating before for delta display
-	before, _ := s.db.GetRating(rating.HumanID)
+	before, _ := s.db.GetRating(playerID)
 	if err := rating.ApplyPeriod(s.db, whiteID, blackID, winners, "human", true); err != nil {
-		log.Printf("apply match: game %s player %s: %v", sess.ID, rating.HumanID, err)
+		log.Printf("apply match: game %s player %s: %v", sess.ID, playerID, err)
 		return
 	}
 	after, err := s.db.GetRating(rating.HumanID)
@@ -164,15 +177,17 @@ func (s *Store) recordHumanResult(sess *Session) {
 		d := after.Elo - before.Elo
 		sess.Message += fmt.Sprintf("  Rating %d → %d (%+d).", before.Elo, after.Elo, d)
 	}
-	if err := s.db.AppendRatingHistory(db.RatingHistory{
+	history := db.RatingHistory{
+		AccountID:  sess.AccountID,
 		GameID:     sess.ID,
 		GameNumber: sess.GameNumber,
 		Bot:        sess.Diff.String(),
 		Result:     ratingHistoryResult(sess),
 		Rating:     after.Rating,
 		RD:         after.RD,
-	}); err != nil {
-		log.Printf("append rating history: game %s player %s: %v", sess.ID, rating.HumanID, err)
+	}
+	if err := s.db.AppendRatingHistory(history); err != nil {
+		log.Printf("append rating history: game %s player %s: %v", sess.ID, playerID, err)
 	}
 }
 
@@ -203,10 +218,24 @@ func (s *Store) Ratings() (*db.RatingSummary, error) {
 	return &db.RatingSummary{Players: players, Pairs: pairs}, nil
 }
 
+func (s *Store) RatingsForAccount(accountID string) (*db.RatingSummary, error) {
+	if s.db == nil {
+		return &db.RatingSummary{}, nil
+	}
+	return s.db.ListRatingsForAccount(accountID)
+}
+
 // HumanRatingHistory returns the human rating after each finished game, oldest first.
 func (s *Store) HumanRatingHistory(limit int) ([]db.RatingHistory, error) {
 	if s.db == nil {
 		return []db.RatingHistory{}, nil
 	}
 	return s.db.ListHumanRatingHistory(limit)
+}
+
+func (s *Store) HumanRatingHistoryForAccount(accountID string, limit int) ([]db.RatingHistory, error) {
+	if s.db == nil {
+		return []db.RatingHistory{}, nil
+	}
+	return s.db.ListHumanRatingHistoryForAccount(accountID, limit)
 }

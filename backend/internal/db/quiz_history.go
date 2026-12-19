@@ -87,7 +87,15 @@ func (d *DB) replaceQuizHistory(gameID string, decisions []quizindex.Decision) e
 	return replaceQuizHistory(d, gameID, decisions)
 }
 
+func (d *DB) replaceQuizHistoryForAccount(accountID, gameID string, decisions []quizindex.Decision) error {
+	return replaceQuizHistoryOwned(d, accountID, gameID, decisions)
+}
+
 func replaceQuizHistory(e execer, gameID string, decisions []quizindex.Decision) error {
+	return replaceQuizHistoryOwned(e, "", gameID, decisions)
+}
+
+func replaceQuizHistoryOwned(e execer, accountID, gameID string, decisions []quizindex.Decision) error {
 	if _, err := e.Exec(`DELETE FROM quiz_history WHERE game_id=?`, gameID); err != nil {
 		return err
 	}
@@ -99,9 +107,9 @@ func replaceQuizHistory(e execer, gameID string, decisions []quizindex.Decision)
 			continue
 		}
 		if _, err := e.Exec(`
-INSERT INTO quiz_history (game_id, side, xgid, die_one, die_two, loss_milli, tags)
-VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			gameID, int(dec.Side), dec.XGID, dec.Dice[0], dec.Dice[1], int(dec.LossMilli), quizindex.JoinTags(dec.Tags),
+		INSERT INTO quiz_history (account_id, game_id, side, xgid, die_one, die_two, loss_milli, tags)
+		VALUES (NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?)`,
+			accountID, gameID, int(dec.Side), dec.XGID, dec.Dice[0], dec.Dice[1], int(dec.LossMilli), quizindex.JoinTags(dec.Tags),
 		); err != nil {
 			return err
 		}

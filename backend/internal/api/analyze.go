@@ -75,6 +75,10 @@ type playedReq struct {
 // GradeBands stay the same. An unknown id is 400. The handler deadline is 5s
 // so a deeper request cannot sit on the server.
 func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
+	acct, ok := s.signedInAccount(w, r)
+	if !ok {
+		return
+	}
 	raw, err := io.ReadAll(r.Body)
 	if bodyTooLarge(err) {
 		writeBodyTooLarge(w)
@@ -148,7 +152,7 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 		}
 		if ranked && played != nil && res.resp.PlayedIndex != nil {
 			playedLine := res.resp.Candidates[*res.resp.PlayedIndex]
-			next, change, rated, err := s.gradeQuiz(board, playedLine.Notation, playedLine.Loss, res.resp.equityGap, res.resp.choices)
+			next, change, rated, err := s.gradeQuiz(acct, board, playedLine.Notation, playedLine.Loss, res.resp.equityGap, res.resp.choices)
 			if err != nil {
 				writeErr(w, quizStatus(err), err.Error())
 				return

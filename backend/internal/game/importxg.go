@@ -22,6 +22,10 @@ var (
 // ImportXG replays a text/XGID dump into history. It is unrated.
 // Binary .xg is rejected: v1 is an XGID sequence, not a proprietary match file.
 func (s *Store) ImportXG(text string) (*db.GameDetail, error) {
+	return s.ImportXGForAccount("", text)
+}
+
+func (s *Store) ImportXGForAccount(accountID, text string) (*db.GameDetail, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("history unavailable")
 	}
@@ -44,10 +48,11 @@ func (s *Store) ImportXG(text string) (*db.GameDetail, error) {
 	first := boards[0]
 	now := time.Now()
 	sess := &Session{
-		ID:      newID(),
-		Created: now,
-		used:    now,
-		BotName: ImportBotName,
+		ID:        newID(),
+		AccountID: accountID,
+		Created:   now,
+		used:      now,
+		BotName:   ImportBotName,
 	}
 	sess.Board = first
 	openW, openB := first.Dice[0], first.Dice[1]
@@ -78,6 +83,9 @@ func (s *Store) ImportXG(text string) (*db.GameDetail, error) {
 	sess.appendEnd()
 	if err := s.persist(sess, "finished"); err != nil {
 		return nil, err
+	}
+	if accountID != "" {
+		return s.GetHistoryForAccount(accountID, sess.ID)
 	}
 	return s.GetHistory(sess.ID)
 }

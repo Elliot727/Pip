@@ -48,6 +48,12 @@ type GameSummary struct {
 	Match *MatchSummary `json:"match,omitempty"`
 }
 
+// AccountID scopes user-created game data. Empty means legacy anonymous data.
+// It is intentionally not exposed in API JSON.
+type AccountScoped struct {
+	AccountID string
+}
+
 // MatchSummary is the additive match object on history list rows (PIP-42).
 type MatchSummary struct {
 	ID         string `json:"id"`
@@ -228,6 +234,28 @@ ON CONFLICT(id) DO UPDATE SET
 	return err
 }
 
+// UpsertMatchForAccount writes a match owned by accountID.
+func (d *DB) UpsertMatchForAccount(accountID string, m MatchRecord) error {
+	if accountID == "" {
+		return fmt.Errorf("account id is required")
+	}
+	if m.ID == "" || m.Length <= 0 {
+		return fmt.Errorf("invalid match")
+	}
+	var ended any
+	if m.EndedAt != nil {
+		ended = *m.EndedAt
+	}
+	_, err := d.exec(`
+INSERT INTO "match" (id, account_id, created_at, ended_at, bot_name, bot_level, length, score_white, score_black, winner, status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+  ended_at=excluded.ended_at, score_white=excluded.score_white, score_black=excluded.score_black,
+  winner=excluded.winner, status=excluded.status
+`, m.ID, accountID, m.CreatedAt, ended, m.BotName, m.BotLevel, m.Length, m.ScoreWhite, m.ScoreBlack, m.Winner, m.Status)
+	return err
+}
+
 // LinkGameMatch sets nullable game.match_id and game.game_number.
 func (d *DB) LinkGameMatch(gameID, matchID string, gameNumber int) error {
 	if gameID == "" || matchID == "" {
@@ -260,6 +288,18 @@ FROM "match" WHERE id=?`, id).Scan(
 }
 
 func (d *DB) UpsertGame(id string, created time.Time, botName string, h gamelog.Header, events []gamelog.Event, status string, winner uint8, equity float64, result, source string) error {
+	return d.upsertGame(id, "", created, botName, h, events, status, winner, equity, result, source)
+}
+
+// UpsertGameForAccount persists a game owned by the authenticated account.
+func (d *DB) UpsertGameForAccount(accountID, id string, created time.Time, botName string, h gamelog.Header, events []gamelog.Event, status string, winner uint8, equity float64, result, source string) error {
+	if accountID == "" {
+		return fmt.Errorf("account id is required")
+	}
+	return d.upsertGame(id, accountID, created, botName, h, events, status, winner, equity, result, source)
+}
+
+func (d *DB) upsertGame(id, accountID string, created time.Time, botName string, h gamelog.Header, events []gamelog.Event, status string, winner uint8, equity float64, result, source string) error {
 	blob, err := gamelog.Encode(h, events)
 	if err != nil {
 		return err
@@ -280,8 +320,8 @@ func (d *DB) UpsertGame(id string, created time.Time, botName string, h gamelog.
 	}
 	defer func() { _ = tx.Rollback() }()
 	_, err = tx.Exec(`
-INSERT INTO game (id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, open_w, open_b, ply_count, equity, format, moves, result, source)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+INSERT INTO game (id, account_id, created_at, ended_at, status, bot_name, bot_level, first_side, winner, open_w, open_b, ply_count, equity, format, moves, result, source)
+VALUES (?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   ended_at=excluded.ended_at,
   status=excluded.status,
@@ -290,8 +330,8 @@ ON CONFLICT(id) DO UPDATE SET
   equity=excluded.equity,
   moves=excluded.moves,
   result=excluded.result,
-  source=excluded.source
-`, id, created.Unix(), ended, status, botName, int(h.BotLevel), int(h.First), int(winner),
+	  source=excluded.source
+`, id, accountID, created.Unix(), ended, status, botName, int(h.BotLevel), int(h.First), int(winner),
 		int(h.OpenW), int(h.OpenB), ply, equity, blob, result, source)
 	if err != nil {
 		return err
@@ -301,28 +341,70 @@ ON CONFLICT(id) DO UPDATE SET
 			return err
 		}
 	} else {
-		if err := replaceQuizHistory(tx, id, quizindex.FromLog(&gamelog.Log{Header: h, Events: events})); err != nil {
-			return err
+		var historyErr error
+		if accountID != "" {
+			historyErr = replaceQuizHistoryOwned(tx, accountID, id, quizindex.FromLog(&gamelog.Log{Header: h, Events: events}))
+		} else {
+			historyErr = replaceQuizHistory(tx, id, quizindex.FromLog(&gamelog.Log{Header: h, Events: events}))
+		}
+		if historyErr != nil {
+			return historyErr
 		}
 	}
 	return tx.Commit()
 }
 
+func (d *DB) GetGameForAccount(accountID, id string) (*GameDetail, error) {
+	if accountID == "" {
+		return nil, fmt.Errorf("account id is required")
+	}
+	var owned string
+	if err := d.queryRow(`SELECT id FROM game WHERE id=? AND account_id=?`, id, accountID).Scan(&owned); err == sql.ErrNoRows {
+		return nil, fmt.Errorf("game not found")
+	} else if err != nil {
+		return nil, err
+	}
+	return d.GetGame(id)
+}
+
 // AbandonPlaying marks other in-progress games abandoned (e.g. after starting a new one).
 func (d *DB) AbandonPlaying(exceptID string) error {
+	return d.abandonPlaying("", exceptID)
+}
+
+func (d *DB) AbandonPlayingForAccount(accountID, exceptID string) error {
+	if accountID == "" {
+		return fmt.Errorf("account id is required")
+	}
+	return d.abandonPlaying(accountID, exceptID)
+}
+
+func (d *DB) abandonPlaying(accountID, exceptID string) error {
 	tx, err := d.begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`
-UPDATE game SET status='abandoned', ended_at=COALESCE(ended_at, ?)
-WHERE status='playing' AND id!=?`, time.Now().Unix(), exceptID); err != nil {
-		return err
+	where := `status='playing' AND id!=?`
+	args := []any{time.Now().Unix(), exceptID}
+	if accountID != "" {
+		where += ` AND account_id=?`
+		args = append(args, accountID)
 	}
 	if _, err := tx.Exec(`
-DELETE FROM quiz_history
-WHERE game_id IN (SELECT id FROM game WHERE status='abandoned')`); err != nil {
+UPDATE game SET status='abandoned', ended_at=COALESCE(ended_at, ?)
+
+WHERE `+where, args...); err != nil {
+		return err
+	}
+	deleteQuiz := `DELETE FROM quiz_history WHERE game_id IN (SELECT id FROM game WHERE status='abandoned'`
+	var deleteArgs []any
+	if accountID != "" {
+		deleteQuiz += ` AND account_id=?`
+		deleteArgs = append(deleteArgs, accountID)
+	}
+	deleteQuiz += `)`
+	if _, err := tx.Exec(deleteQuiz, deleteArgs...); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`

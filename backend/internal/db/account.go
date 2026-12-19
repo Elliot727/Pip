@@ -182,6 +182,19 @@ func (d *DB) GetAccount(id string) (*Account, error) {
 	return d.scanAccount(accountSelect+` WHERE id=?`, id)
 }
 
+// EnsureAccountPlayer creates the private rating identity used for an
+// account's quiz and online results. Bot ladder rows remain global.
+func (d *DB) EnsureAccountPlayer(accountID, handle string) (string, error) {
+	if accountID == "" {
+		return "", fmt.Errorf("account id is required")
+	}
+	id := "account:" + accountID
+	if err := d.insertPlayerIfMissing(id, "human", handle, 0, 1500, 350, defaultVol, time.Now().Unix()); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
 const accountSelect = `SELECT id, handle, email, password_hash, status, created_at, country, avatar_id, handle_changed_at FROM account`
 
 func (d *DB) scanAccount(query string, args ...any) (*Account, error) {

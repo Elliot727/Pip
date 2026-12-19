@@ -44,6 +44,10 @@ type quizAnswerResponse struct {
 // posted id, or the same (xgid, dice). Any other position is graded and left
 // unrated.
 func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
+	acct, ok := s.signedInAccount(w, r)
+	if !ok {
+		return
+	}
 	var req quizAnswerRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeDecodeErr(w, err)
@@ -86,7 +90,7 @@ func (s *Server) quizAnswer(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
-	next, change, rated, err := s.gradeQuiz(board, played.Notation, played.Loss, ranked.equityGap, ranked.choices)
+	next, change, rated, err := s.gradeQuiz(acct, board, played.Notation, played.Loss, ranked.equityGap, ranked.choices)
 	if err != nil {
 		writeErr(w, quizStatus(err), err.Error())
 		return

@@ -37,6 +37,10 @@ func parseQuizRatingLimit(raw string) (int, error) {
 }
 
 func (s *Server) quizRating(w http.ResponseWriter, r *http.Request) {
+	acct, ok := s.signedInAccount(w, r)
+	if !ok {
+		return
+	}
 	limit, err := parseQuizRatingLimit(r.URL.Query().Get("limit"))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -46,17 +50,22 @@ func (s *Server) quizRating(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, quizRatingResponse{Rating: rating.DefaultQuizRating, Total: 0, Attempts: []db.QuizAttempt{}})
 		return
 	}
-	current, err := s.Store.QuizRating(rating.HumanID)
+	playerID, err := s.database().EnsureAccountPlayer(acct.ID, acct.Handle)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	total, err := s.Store.CountQuizAttempts(rating.HumanID)
+	current, err := s.Store.QuizRating(playerID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	attempts, err := s.Store.ListQuizAttemptsLimit(rating.HumanID, limit)
+	total, err := s.Store.CountQuizAttempts(playerID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	attempts, err := s.Store.ListQuizAttemptsLimit(playerID, limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -71,7 +80,7 @@ func (s *Server) quizRating(w http.ResponseWriter, r *http.Request) {
 // one attempt row. A nil store is the in-memory test server: it returns the
 // rating a new player would get and does not persist. rated is false when
 // this player already answered the same xgid+dice.
-func (s *Server) gradeQuiz(board bg.Board, notation string, loss, gap float64, choices int) (after, change float64, rated bool, err error) {
+func (s *Server) gradeQuiz(acct *db.Account, board bg.Board, notation string, loss, gap float64, choices int) (after, change float64, rated bool, err error) {
 	xgid := bg.EncodeXGID(&board)
 	dice := fmt.Sprintf("%d,%d", board.Dice[0], board.Dice[1])
 	if err := validateQuizGrade(xgid, dice, notation, loss, gap); err != nil {
@@ -82,8 +91,7 @@ func (s *Server) gradeQuiz(board bg.Board, notation string, loss, gap float64, c
 		after, change, err = rating.UpdateQuizRating(rating.DefaultQuizRating, difficulty, loss, choices)
 		return after, change, true, err
 	}
-	_, after, change, rated, err = s.Store.RecordQuizAnswer(db.QuizAnswer{
-		PlayerID:   rating.HumanID,
+	_, after, change, rated, err = s.Store.RecordQuizAnswerForAccount(acct.ID, acct.Handle, db.QuizAnswer{
 		XGID:       xgid,
 		Dice:       dice,
 		Move:       notation,
