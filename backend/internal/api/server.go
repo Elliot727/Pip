@@ -19,7 +19,8 @@ import (
 )
 
 type Server struct {
-	Store *game.Store
+	Store       *game.Store
+	RequireAuth bool
 }
 
 // Version is the build id shown on GET /health. main sets it from ldflags.
@@ -29,6 +30,13 @@ var startedAt = time.Now()
 
 func New(store *game.Store) *Server {
 	return &Server{Store: store}
+}
+
+// NewAuthenticated constructs the production server. New remains permissive
+// for package-level callers and legacy tooling; the binary always uses this
+// constructor so workspace routes require a signed-in account.
+func NewAuthenticated(store *game.Store) *Server {
+	return &Server{Store: store, RequireAuth: true}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -285,7 +293,13 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sess, err := s.Store.GetForAccount(acct.ID, id)
+	var sess *game.Session
+	var err error
+	if acct.ID == "" {
+		sess, err = s.Store.Get(id)
+	} else {
+		sess, err = s.Store.GetForAccount(acct.ID, id)
+	}
 	if err != nil {
 		status := http.StatusNotFound
 		if s.goneFromMemory(id) {
@@ -312,7 +326,13 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := s.Store.GetForAccount(acct.ID, id); err != nil {
+	var lookupErr error
+	if acct.ID == "" {
+		_, lookupErr = s.Store.Get(id)
+	} else {
+		_, lookupErr = s.Store.GetForAccount(acct.ID, id)
+	}
+	if lookupErr != nil {
 		writeErr(w, http.StatusNotFound, "game not found")
 		return
 	}
@@ -358,7 +378,13 @@ func (s *Server) cubeAction(w http.ResponseWriter, r *http.Request, fn func(stri
 		return
 	}
 	id := r.PathValue("id")
-	if _, err := s.Store.GetForAccount(acct.ID, id); err != nil {
+	var lookupErr error
+	if acct.ID == "" {
+		_, lookupErr = s.Store.Get(id)
+	} else {
+		_, lookupErr = s.Store.GetForAccount(acct.ID, id)
+	}
+	if lookupErr != nil {
 		writeErr(w, http.StatusNotFound, "game not found")
 		return
 	}
@@ -387,7 +413,13 @@ func (s *Server) resign(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := s.Store.GetForAccount(acct.ID, r.PathValue("id")); err != nil {
+	var lookupErr error
+	if acct.ID == "" {
+		_, lookupErr = s.Store.Get(r.PathValue("id"))
+	} else {
+		_, lookupErr = s.Store.GetForAccount(acct.ID, r.PathValue("id"))
+	}
+	if lookupErr != nil {
 		writeErr(w, http.StatusNotFound, "game not found")
 		return
 	}
@@ -486,7 +518,13 @@ func (s *Server) encodeXGID(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "need {\"id\": \"<game id>\"}")
 		return
 	}
-	sess, err := s.Store.GetForAccount(acct.ID, req.ID)
+	var sess *game.Session
+	var err error
+	if acct.ID == "" {
+		sess, err = s.Store.Get(req.ID)
+	} else {
+		sess, err = s.Store.GetForAccount(acct.ID, req.ID)
+	}
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
@@ -542,7 +580,13 @@ func (s *Server) historyList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	list, next, err := s.Store.ListHistoryForAccount(acct.ID, q)
+	var list []db.GameSummary
+	var next string
+	if acct.ID == "" {
+		list, next, err = s.Store.ListHistory(q)
+	} else {
+		list, next, err = s.Store.ListHistoryForAccount(acct.ID, q)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -566,7 +610,13 @@ func (s *Server) historyDetails(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(r.URL.Query().Get("limit")) == "" {
 		q.Limit = db.HistoryDetailsDefaultLimit
 	}
-	list, next, err := s.Store.ListHistoryDetailsForAccount(acct.ID, q)
+	var list []db.GameDetail
+	var next string
+	if acct.ID == "" {
+		list, next, err = s.Store.ListHistoryDetails(q)
+	} else {
+		list, next, err = s.Store.ListHistoryDetailsForAccount(acct.ID, q)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -583,7 +633,13 @@ func (s *Server) historyGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	detail, err := s.Store.GetHistoryForAccount(acct.ID, id)
+	var detail *db.GameDetail
+	var err error
+	if acct.ID == "" {
+		detail, err = s.Store.GetHistory(id)
+	} else {
+		detail, err = s.Store.GetHistoryForAccount(acct.ID, id)
+	}
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
@@ -605,7 +661,12 @@ func (s *Server) humanRatingHistory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	list, err := s.Store.HumanRatingHistoryForAccount(acct.ID, limit)
+	var list []db.RatingHistory
+	if acct.ID == "" {
+		list, err = s.Store.HumanRatingHistory(limit)
+	} else {
+		list, err = s.Store.HumanRatingHistoryForAccount(acct.ID, limit)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -618,8 +679,16 @@ func (s *Server) humanRatingHistory(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) ratings(w http.ResponseWriter, r *http.Request) {
 	acct, ok := s.signedInAccount(w, r)
-	if !ok { return }
-	sum, err := s.Store.RatingsForAccount(acct.ID)
+	if !ok {
+		return
+	}
+	var sum *db.RatingSummary
+	var err error
+	if acct.ID == "" {
+		sum, err = s.Store.Ratings()
+	} else {
+		sum, err = s.Store.RatingsForAccount(acct.ID)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

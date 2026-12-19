@@ -125,7 +125,7 @@ func (s *Server) requireSignIn(next http.Handler) http.Handler {
 
 func (s *Server) requireWorkspaceSignIn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+		if s != nil && s.RequireAuth && strings.HasPrefix(r.URL.Path, "/api/v1/") {
 			if _, err := s.accountFromRequest(r); err != nil {
 				writeErr(w, http.StatusUnauthorized, "sign in required")
 				return

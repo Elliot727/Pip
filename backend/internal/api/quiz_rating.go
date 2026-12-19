@@ -50,10 +50,13 @@ func (s *Server) quizRating(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, quizRatingResponse{Rating: rating.DefaultQuizRating, Total: 0, Attempts: []db.QuizAttempt{}})
 		return
 	}
-	playerID, err := s.database().EnsureAccountPlayer(acct.ID, acct.Handle)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+	playerID := rating.HumanID
+	if acct.ID != "" {
+		playerID, err = s.database().EnsureAccountPlayer(acct.ID, acct.Handle)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	current, err := s.Store.QuizRating(playerID)
 	if err != nil {
@@ -91,14 +94,21 @@ func (s *Server) gradeQuiz(acct *db.Account, board bg.Board, notation string, lo
 		after, change, err = rating.UpdateQuizRating(rating.DefaultQuizRating, difficulty, loss, choices)
 		return after, change, true, err
 	}
-	_, after, change, rated, err = s.Store.RecordQuizAnswerForAccount(acct.ID, acct.Handle, db.QuizAnswer{
+	answer := db.QuizAnswer{
 		XGID:       xgid,
 		Dice:       dice,
 		Move:       notation,
 		Loss:       loss,
 		Difficulty: difficulty,
 		Choices:    choices,
-	}, func(before float64) (float64, float64, error) {
+	}
+	if acct.ID == "" {
+		_, after, change, rated, err = s.Store.RecordQuizAnswer(answer, func(before float64) (float64, float64, error) {
+			return rating.UpdateQuizRating(before, difficulty, loss, choices)
+		})
+		return after, change, rated, err
+	}
+	_, after, change, rated, err = s.Store.RecordQuizAnswerForAccount(acct.ID, acct.Handle, answer, func(before float64) (float64, float64, error) {
 		return rating.UpdateQuizRating(before, difficulty, loss, choices)
 	})
 	return after, change, rated, err

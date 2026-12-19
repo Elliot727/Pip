@@ -44,7 +44,7 @@ func main() {
 			store.Sweep()
 		}
 	}()
-	httpSrv := newHTTPServer(addr, api.New(store).Handler())
+	httpSrv := newHTTPServer(addr, api.NewAuthenticated(store).Handler())
 	fmt.Printf("pip backend listening on %s (CORS %s)\n", addr, api.CORSMode())
 	fmt.Printf("game database: %s\n", databaseLabel())
 

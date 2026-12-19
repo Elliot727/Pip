@@ -157,6 +157,9 @@ func (s *Server) accountFromRequest(r *http.Request) (*db.Account, error) {
 func (s *Server) signedInAccount(w http.ResponseWriter, r *http.Request) (*db.Account, bool) {
 	a, err := s.accountFromRequest(r)
 	if err != nil {
+		if s != nil && !s.RequireAuth {
+			return &db.Account{}, true
+		}
 		writeErr(w, http.StatusUnauthorized, "sign in required")
 		return nil, false
 	}
