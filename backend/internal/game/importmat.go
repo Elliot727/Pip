@@ -21,6 +21,10 @@ const ImportSource = "import"
 // A drop ends the game at the current stake. Beavers are rejected.
 // Illegal checker plays or cube actions fail with the game and move number.
 func (s *Store) ImportMAT(text string) ([]db.GameSummary, error) {
+	return s.ImportMATForAccount("", text)
+}
+
+func (s *Store) ImportMATForAccount(accountID, text string) ([]db.GameSummary, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("history unavailable")
 	}
@@ -36,6 +40,7 @@ func (s *Store) ImportMAT(text string) ([]db.GameSummary, error) {
 		if err != nil {
 			return nil, err
 		}
+		sess.AccountID = accountID
 		if sess.Crawford {
 			crawfordPlayed = true
 		}
@@ -43,7 +48,12 @@ func (s *Store) ImportMAT(text string) ([]db.GameSummary, error) {
 		if err := s.persist(sess, "finished"); err != nil {
 			return nil, err
 		}
-		detail, err := s.GetHistory(sess.ID)
+		var detail *db.GameDetail
+		if accountID != "" {
+			detail, err = s.GetHistoryForAccount(accountID, sess.ID)
+		} else {
+			detail, err = s.GetHistory(sess.ID)
+		}
 		if err != nil {
 			return nil, err
 		}

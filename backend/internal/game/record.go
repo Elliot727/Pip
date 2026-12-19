@@ -224,20 +224,27 @@ func (s *Store) persist(sess *Session, status string) error {
 	} else {
 		sess.LogHeader.HumanSide = gamelog.SideFromColor(sess.human())
 	}
-	if err := s.db.UpsertGame(
-		sess.ID,
-		sess.Created,
-		sess.BotName,
-		sess.LogHeader,
-		sess.LogEvents,
-		status,
-		winner,
-		eq,
-		sess.Result,
-		sess.Source,
-	); err != nil {
-		log.Printf("persist game: game %s: %v", sess.ID, err)
-		return fmt.Errorf("%w: game %s: %v", ErrPersist, sess.ID, err)
+	var persistErr error
+	if sess.AccountID != "" {
+		persistErr = s.db.UpsertGameForAccount(sess.AccountID,
+			sess.ID, sess.Created, sess.BotName, sess.LogHeader, sess.LogEvents, status, winner, eq, sess.Result, sess.Source)
+	} else {
+		persistErr = s.db.UpsertGame(
+			sess.ID,
+			sess.Created,
+			sess.BotName,
+			sess.LogHeader,
+			sess.LogEvents,
+			status,
+			winner,
+			eq,
+			sess.Result,
+			sess.Source,
+		)
+	}
+	if persistErr != nil {
+		log.Printf("persist game: game %s: %v", sess.ID, persistErr)
+		return fmt.Errorf("%w: game %s: %v", ErrPersist, sess.ID, persistErr)
 	}
 	if sess.MatchLength > 0 {
 		if err := s.persistMatch(sess, status); err != nil {
@@ -246,7 +253,13 @@ func (s *Store) persist(sess *Session, status string) error {
 	}
 	// Starting a new game: drop other half-finished sessions from the history list
 	if status == "playing" {
-		if err := s.db.AbandonPlaying(sess.ID); err != nil {
+		var err error
+		if sess.AccountID != "" {
+			err = s.db.AbandonPlayingForAccount(sess.AccountID, sess.ID)
+		} else {
+			err = s.db.AbandonPlaying(sess.ID)
+		}
+		if err != nil {
 			log.Printf("abandon playing: game %s: %v", sess.ID, err)
 		}
 	}
@@ -274,9 +287,15 @@ func (s *Store) persistMatch(sess *Session, status string) error {
 			row.Winner = int(gamelog.SideBlack)
 		}
 	}
-	if err := s.db.UpsertMatch(row); err != nil {
-		log.Printf("persist match: game %s: %v", sess.ID, err)
-		return fmt.Errorf("%w: match %s: %v", ErrPersist, sess.ID, err)
+	var matchErr error
+	if sess.AccountID != "" {
+		matchErr = s.db.UpsertMatchForAccount(sess.AccountID, row)
+	} else {
+		matchErr = s.db.UpsertMatch(row)
+	}
+	if matchErr != nil {
+		log.Printf("persist match: game %s: %v", sess.ID, matchErr)
+		return fmt.Errorf("%w: match %s: %v", ErrPersist, sess.ID, matchErr)
 	}
 	if err := s.db.LinkGameMatch(sess.ID, sess.ID, sess.GameNumber); err != nil {
 		log.Printf("link match: game %s: %v", sess.ID, err)
@@ -294,6 +313,11 @@ func (s *Store) ListHistory(q db.HistoryQuery) ([]db.GameSummary, string, error)
 	return s.db.ListGames(q)
 }
 
+func (s *Store) ListHistoryForAccount(accountID string, q db.HistoryQuery) ([]db.GameSummary, string, error) {
+	q.AccountID = accountID
+	return s.ListHistory(q)
+}
+
 // GetHistory returns one game with decoded move log.
 func (s *Store) GetHistory(id string) (*db.GameDetail, error) {
 	if s.db == nil {
@@ -302,10 +326,22 @@ func (s *Store) GetHistory(id string) (*db.GameDetail, error) {
 	return s.db.GetGame(id)
 }
 
+func (s *Store) GetHistoryForAccount(accountID, id string) (*db.GameDetail, error) {
+	if s.db == nil {
+		return nil, nil
+	}
+	return s.db.GetGameForAccount(accountID, id)
+}
+
 // ListHistoryDetails returns a filtered page of saved games with decoded logs.
 func (s *Store) ListHistoryDetails(q db.HistoryQuery) ([]db.GameDetail, string, error) {
 	if s.db == nil {
 		return nil, "", nil
 	}
 	return s.db.ListGameDetails(q)
+}
+
+func (s *Store) ListHistoryDetailsForAccount(accountID string, q db.HistoryQuery) ([]db.GameDetail, string, error) {
+	q.AccountID = accountID
+	return s.ListHistoryDetails(q)
 }

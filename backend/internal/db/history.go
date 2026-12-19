@@ -27,6 +27,9 @@ const (
 // unfiltered list, with id as a tie-break so pages neither skip nor repeat.
 // ended_at is null while a game is still in progress, so it is not the key.
 type HistoryQuery struct {
+	// AccountID scopes results to one signed-in player. Empty preserves legacy
+	// anonymous queries used by import and maintenance tools.
+	AccountID   string
 	BotLevel    int // 0 = any. Ladder levels are 1..max.
 	Result      string
 	From        int64
@@ -133,6 +136,10 @@ FROM game
 LEFT JOIN "match" ON "match".id = game.match_id
 WHERE game.status IN ('finished', 'playing')`)
 	args := make([]any, 0, 9)
+	if q.AccountID != "" {
+		b.WriteString(` AND game.account_id = ?`)
+		args = append(args, q.AccountID)
+	}
 	if q.BotLevel != 0 {
 		b.WriteString(` AND game.bot_level = ?`)
 		args = append(args, q.BotLevel)

@@ -44,6 +44,18 @@ func (s *Store) RecordQuizAnswer(a db.QuizAnswer, apply func(before float64) (fl
 	return s.db.RecordQuizAnswer(a, apply)
 }
 
+func (s *Store) RecordQuizAnswerForAccount(accountID, handle string, a db.QuizAnswer, apply func(before float64) (float64, float64, error)) (before, after, change float64, rated bool, err error) {
+	if s == nil || s.db == nil {
+		return 0, 0, 0, false, fmt.Errorf("no database")
+	}
+	playerID, err := s.db.EnsureAccountPlayer(accountID, handle)
+	if err != nil {
+		return 0, 0, 0, false, err
+	}
+	a.AccountID, a.PlayerID = accountID, playerID
+	return s.db.RecordQuizAnswer(a, apply)
+}
+
 // RandomQuizPosition returns a curated position for ranked quiz mode.
 // An empty tier or family draws from the whole bank, including untagged rows.
 func (s *Store) RandomQuizPosition(tier, family string) (*db.QuizPosition, error) {

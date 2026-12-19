@@ -21,6 +21,14 @@ func newID() string {
 // matchLength 0 is a money game. A positive length starts a match at 0–0.
 // The usual match to request is 7. Crawford is on: a 1-point match starts as Crawford.
 func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int, human bg.Color, style bg.Style) (*Session, error) {
+	return s.startForAccount("", diff, seed, matchLength, human, style)
+}
+
+func (s *Store) StartForAccount(accountID string, diff bg.Difficulty, seed *int64, matchLength int, human bg.Color, style bg.Style) (*Session, error) {
+	return s.startForAccount(accountID, diff, seed, matchLength, human, style)
+}
+
+func (s *Store) startForAccount(accountID string, diff bg.Difficulty, seed *int64, matchLength int, human bg.Color, style bg.Style) (*Session, error) {
 	if !diff.Valid() {
 		diff = bg.DiffPly2Full
 	}
@@ -37,15 +45,16 @@ func (s *Store) Start(diff bg.Difficulty, seed *int64, matchLength int, human bg
 	bot := bg.Bot{Diff: diff, Style: style}
 	now := time.Now()
 	sess := &Session{
-		ID:      newID(),
-		Created: now,
-		used:    now,
-		Diff:    diff,
-		bot:     bot,
-		BotName: bot.Name(),
-		Seed:    chosen,
-		rng:     newDiceRNG(chosen),
-		Human:   human,
+		ID:        newID(),
+		AccountID: accountID,
+		Created:   now,
+		used:      now,
+		Diff:      diff,
+		bot:       bot,
+		BotName:   bot.Name(),
+		Seed:      chosen,
+		rng:       newDiceRNG(chosen),
+		Human:     human,
 	}
 	if matchLength > 0 {
 		sess.MatchLength = matchLength
@@ -150,6 +159,14 @@ func (sess *Session) adoptMatch() {
 // LoadXGID starts (or resets) a session from an XGID position.
 // human is White unless it is Black. If the bot is on roll, it plays through.
 func (s *Store) LoadXGID(xgid string, diff bg.Difficulty, human bg.Color, style bg.Style) (*Session, error) {
+	return s.loadXGIDForAccount("", xgid, diff, human, style)
+}
+
+func (s *Store) LoadXGIDForAccount(accountID, xgid string, diff bg.Difficulty, human bg.Color, style bg.Style) (*Session, error) {
+	return s.loadXGIDForAccount(accountID, xgid, diff, human, style)
+}
+
+func (s *Store) loadXGIDForAccount(accountID, xgid string, diff bg.Difficulty, human bg.Color, style bg.Style) (*Session, error) {
 	if !diff.Valid() {
 		diff = bg.DiffPly2Full
 	}
@@ -164,14 +181,15 @@ func (s *Store) LoadXGID(xgid string, diff bg.Difficulty, human bg.Color, style 
 	bot := bg.Bot{Diff: diff, Style: style}
 	now := time.Now()
 	sess := &Session{
-		ID:      newID(),
-		Created: now,
-		used:    now,
-		Diff:    diff,
-		bot:     bot,
-		Seed:    chosen,
-		rng:     newDiceRNG(chosen),
-		Human:   human,
+		ID:        newID(),
+		AccountID: accountID,
+		Created:   now,
+		used:      now,
+		Diff:      diff,
+		bot:       bot,
+		Seed:      chosen,
+		rng:       newDiceRNG(chosen),
+		Human:     human,
 	}
 	// A side with no dice may double before rolling. The human waits for
 	// /double or /roll. The bot decides in resolveTurnsLocked.

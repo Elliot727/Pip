@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -311,6 +312,36 @@ FROM rating ORDER BY rating DESC`)
 	return out, rows.Err()
 }
 
+// ListRatingsForAccount returns the signed-in player's rating and the shared
+// bot ladder, without exposing another account's private rating row.
+func (d *DB) ListRatingsForAccount(accountID string) (*RatingSummary, error) {
+	if accountID == "" {
+		return nil, fmt.Errorf("account id is required")
+	}
+	playerID := "account:" + accountID
+	players, err := d.ListRatings()
+	if err != nil {
+		return nil, err
+	}
+	filtered := make([]PlayerRating, 0, len(players))
+	for _, p := range players {
+		if p.Kind == "bot" || p.ID == playerID {
+			filtered = append(filtered, p)
+		}
+	}
+	pairs, err := d.ListPairStats(false)
+	if err != nil {
+		return nil, err
+	}
+	filteredPairs := pairs[:0]
+	for _, p := range pairs {
+		if p.PlayerA == playerID || p.PlayerB == playerID || (strings.HasPrefix(p.PlayerA, "bot:") && strings.HasPrefix(p.PlayerB, "bot:")) {
+			filteredPairs = append(filteredPairs, p)
+		}
+	}
+	return &RatingSummary{Players: filtered, Pairs: filteredPairs}, nil
+}
+
 // WriteMatch applies pre-computed Glicko values for both players + pair_stats.
 // Caller computes new ratings. winnerSide is "white" or "black".
 func (d *DB) WriteMatch(
@@ -516,6 +547,7 @@ ON CONFLICT (player_a, player_b) DO UPDATE SET
 
 // RatingHistory is the human rating and RD after one finished rated game.
 type RatingHistory struct {
+	AccountID  string  `json:"-"`
 	GameID     string  `json:"gameId"`
 	GameNumber int     `json:"gameNumber"`
 	PlayedAt   int64   `json:"playedAt"`
@@ -529,6 +561,9 @@ type RatingHistory struct {
 // playedAt defaults to now. GameNumber 0 is stored as 1. Rows are unique on
 // (game_id, game_number) so a match can keep one row per game.
 func (d *DB) AppendRatingHistory(h RatingHistory) error {
+	if h.AccountID != "" {
+		return d.appendRatingHistoryForAccount(h)
+	}
 	played := h.PlayedAt
 	if played == 0 {
 		played = time.Now().Unix()
@@ -544,16 +579,45 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`,
 	return err
 }
 
+func (d *DB) appendRatingHistoryForAccount(h RatingHistory) error {
+	played := h.PlayedAt
+	if played == 0 {
+		played = time.Now().Unix()
+	}
+	n := h.GameNumber
+	if n <= 0 {
+		n = 1
+	}
+	_, err := d.exec(`INSERT INTO rating_history (account_id, game_id, game_number, played_at, bot, result, rating, rd) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, h.AccountID, h.GameID, n, played, h.Bot, h.Result, h.Rating, h.RD)
+	return err
+}
+
 // ListHumanRatingHistory returns the most recent limit rows, oldest first.
 // limit uses the same default and cap as the game history list.
 func (d *DB) ListHumanRatingHistory(limit int) ([]RatingHistory, error) {
+	return d.listHumanRatingHistory("", limit)
+}
+
+func (d *DB) ListHumanRatingHistoryForAccount(accountID string, limit int) ([]RatingHistory, error) {
+	if accountID == "" {
+		return nil, fmt.Errorf("account id is required")
+	}
+	return d.listHumanRatingHistory(accountID, limit)
+}
+
+func (d *DB) listHumanRatingHistory(accountID string, limit int) ([]RatingHistory, error) {
 	if limit <= 0 || limit > HistoryMaxLimit {
 		limit = HistoryDefaultLimit
 	}
-	rows, err := d.query(`
-SELECT game_id, game_number, played_at, bot, result, rating, rd FROM (
-  SELECT * FROM rating_history ORDER BY played_at DESC, id DESC LIMIT ?
-) ORDER BY played_at ASC, id ASC`, limit)
+	query := `SELECT game_id, game_number, played_at, bot, result, rating, rd FROM (SELECT * FROM rating_history`
+	args := []any{}
+	if accountID != "" {
+		query += ` WHERE account_id=?`
+		args = append(args, accountID)
+	}
+	query += ` ORDER BY played_at DESC, id DESC LIMIT ?) ORDER BY played_at ASC, id ASC`
+	args = append(args, limit)
+	rows, err := d.query(query, args...)
 	if err != nil {
 		return nil, err
 	}

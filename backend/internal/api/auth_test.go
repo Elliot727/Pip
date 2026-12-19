@@ -167,3 +167,11 @@ func assertNoSecrets(t *testing.T, body []byte) {
 		}
 	}
 }
+
+func TestAuthenticatedServerRequiresSignInForWorkspace(t *testing.T) {
+	h := NewAuthenticated(game.NewStore(nil)).Handler()
+	rec := doJSON(t, h, http.MethodGet, "/api/v1/history", nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("workspace status %d, want %d: %s", rec.Code, http.StatusUnauthorized, rec.Body.String())
+	}
+}

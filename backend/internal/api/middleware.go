@@ -110,6 +110,18 @@ func limitBody(n int64) func(http.Handler) http.Handler {
 	}
 }
 
+func (s *Server) requireWorkspaceSignIn(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s != nil && s.RequireAuth && strings.HasPrefix(r.URL.Path, "/api/v1/") {
+			if _, err := s.accountFromRequest(r); err != nil {
+				writeErr(w, http.StatusUnauthorized, "sign in required")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func bodyTooLarge(err error) bool {
 	var maxBytes *http.MaxBytesError
 	return errors.As(err, &maxBytes)

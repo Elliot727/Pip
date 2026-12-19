@@ -14,14 +14,15 @@ import (
 )
 
 type Session struct {
-	ID       string    `json:"id"`
-	Board    bg.Board  `json:"-"`
-	Created  time.Time `json:"created"`
-	used     time.Time
-	BotName  string `json:"botName"`
-	Message  string `json:"message,omitempty"`
-	GameOver bool   `json:"gameOver"`
-	Winner   string `json:"winner,omitempty"` // white|black|none
+	ID        string    `json:"id"`
+	AccountID string    `json:"-"`
+	Board     bg.Board  `json:"-"`
+	Created   time.Time `json:"created"`
+	used      time.Time
+	BotName   string `json:"botName"`
+	Message   string `json:"message,omitempty"`
+	GameOver  bool   `json:"gameOver"`
+	Winner    string `json:"winner,omitempty"` // white|black|none
 	// Result is "" for a normal finish and "resigned" when the human resigns.
 	Result string `json:"-"`
 	// Source is "" for live games, "import" for match-file imports (unrated).
@@ -229,4 +230,16 @@ func (s *Store) Get(id string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.lookup(id)
+}
+
+// GetForAccount prevents one signed-in player from acting on another player's
+// in-memory game.
+func (s *Store) GetForAccount(accountID, id string) (*Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, err := s.lookup(id)
+	if err != nil || sess.AccountID != accountID {
+		return nil, fmt.Errorf("game not found")
+	}
+	return sess, nil
 }
